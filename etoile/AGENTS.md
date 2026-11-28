@@ -52,6 +52,12 @@ npx eslint src/features/people             # lint your own files
   - It exits 1 when the page answered with an error or sent the browser somewhere else (to
     sign-in, say): the picture is saved, but it is not a picture of your page. `--allow-errors`
     if an error page is what you meant to shoot.
+  - **Another day.** `--days 23` looks at the page as if it were 23 days from now (a fresh
+    account's example plan starts 23 days out, so that is its travel day; `--days 33` is after
+    it); `--now 2026-12-19T15:00:00Z` names the moment. Outside production a cookie named
+    `etoile_now` makes `requestNow()` answer that time (`src/lib/request.ts`); a Playwright spec
+    sets the same cookie with `context.addCookies` and the browser's clock with
+    `page.clock.setFixedTime`. Server actions still use the real clock.
   - A long page is captured whole, with the fixed tab bar (or the rail) at the foot of the
     picture, as the drawn screens show it: the tool makes the window as tall as the page.
   - Hold each picture next to the drawn screen it corresponds to (`design-final/*.png` in the
