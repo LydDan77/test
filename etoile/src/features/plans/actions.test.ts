@@ -26,7 +26,7 @@ import { createTestDb, type TestDb } from "@/db/testing";
 import { bookingDetailsSchema, emptyBookingDetails, rsvpQuestionsSchema, siteSectionsSchema, type PlaceRef } from "@/lib/domain";
 import { newId } from "@/lib/ids";
 import { addDays, localDateOf } from "@/lib/time";
-import { archivePlan, createPlan, deletePlan, duplicatePlan, removeExamplePlan, restoreExamplePlan, restorePlan, updatePlan } from "./actions";
+import { archivePlan, createPlan, deletePlan, duplicatePlan, removeExamplePlan, restoreExamplePlan, restorePlan, setTaskDone, updatePlan } from "./actions";
 import { findPlanData } from "./queries";
 import { planViewFrom } from "./view";
 import { seedExamplePlan } from "./seed";
@@ -709,5 +709,93 @@ describe("a plan made close to its dates", () => {
     const after = (await findPlanData(lydia, planId))!;
     expect(after.plan.replyDeadline).toBe(addDays(inDays(200), -21));
     expect(after.tasks.find((task) => task.ruleKey === "template:dietary")?.dueDate).toBe(addDays(inDays(200), -14));
+  });
+});
+
+describe("leaving for Trips when the screen a form was sent from is about to go", () => {
+  it("deletes the plan and goes to Trips instead of refreshing a page that no longer exists", async () => {
+    const planId = await created({ template: "trip", place: place(lisbon), title: "Gone from its own screen" });
+    await expect(deletePlan(null, form({ planId, leave: "trips" }))).rejects.toThrow("REDIRECT /plans");
+    expect(await planRow(planId)).toBeUndefined();
+    expect(refresh).toHaveBeenCalledTimes(1); // createPlan's own, and no second one
+  });
+
+  it("removes the example and goes to Trips", async () => {
+    const mine = (await seedExamplePlan(lydia)).planId!;
+    await expect(removeExamplePlan(null, form({ leave: "trips" }))).rejects.toThrow("REDIRECT /plans");
+    expect(await planRow(mine)).toBeUndefined();
+    expect((await t.db.select().from(schema.users).where(eq(schema.users.id, lydia.id)))[0].exampleState).toBe("removed");
+  });
+
+  it("goes nowhere a browser names: anything but the one word is ignored", async () => {
+    const planId = await created({ template: "trip", place: place(lisbon), title: "Stays put" });
+    expect(await deletePlan(null, form({ planId, leave: "https://evil.example" }))).toEqual({ ok: true });
+    expect(await planRow(planId)).toBeUndefined();
+  });
+
+  it("still refuses another person's plan before anything else", async () => {
+    const planId = await created({ template: "trip", place: place(orlando), title: "Not yours either" });
+    as(mallory);
+    await expect(deletePlan(null, form({ planId, leave: "trips" }))).rejects.toThrow("NOT_FOUND");
+    expect(await planRow(planId)).toBeDefined();
+  });
+});
+
+describe("setTaskDone", () => {
+  const tasksOf = (planId: string) => t.db.select().from(schema.tasks).where(eq(schema.tasks.planId, planId));
+
+  it("ticks a to-do off from the trip, which takes it out of things left, and can bring it back", async () => {
+    const planId = await created({ template: "family_event", place: place(orlando), startDate: inDays(60), endDate: inDays(64), people: "4" });
+    const task = (await tasksOf(planId)).find((row) => row.ruleKey === "template:dietary")!;
+    const leftBefore = planViewFrom((await findPlanData(lydia, planId))!, lydia, { now: new Date() }).thingsLeft;
+    const thing = leftBefore.items.find((item) => item.target.taskId === task.id)!;
+    expect(thing).toMatchObject({ kind: "task", actionLabel: "Mark done", target: { tool: "hub", href: `/plans/${planId}` } });
+    refresh.mockClear();
+
+    expect(await setTaskDone(null, form({ planId, taskId: task.id }))).toEqual({ ok: true, taskId: task.id, done: true });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    const done = (await tasksOf(planId)).find((row) => row.id === task.id)!;
+    expect(done.done).toBe(true);
+    expect(done.doneAt).toBeInstanceOf(Date);
+    const leftAfter = planViewFrom((await findPlanData(lydia, planId))!, lydia, { now: new Date() }).thingsLeft;
+    expect(leftAfter.count).toBe(leftBefore.count - 1);
+    expect(leftAfter.items.some((item) => item.target.taskId === task.id)).toBe(false);
+
+    // Twice is harmless, and "false" undoes it.
+    expect(await setTaskDone(null, form({ planId, taskId: task.id, done: "true" }))).toMatchObject({ ok: true, done: true });
+    expect(await setTaskDone(null, form({ planId, taskId: task.id, done: "false" }))).toEqual({ ok: true, taskId: task.id, done: false });
+    const undone = (await tasksOf(planId)).find((row) => row.id === task.id)!;
+    expect(undone).toMatchObject({ done: false, doneAt: null });
+  });
+
+  it("says a plain sentence for an id that is not a to-do of this plan, and changes nothing", async () => {
+    const planId = await created({ template: "trip", place: place(lisbon), startDate: inDays(40), endDate: inDays(44) });
+    const other = await created({ template: "trip", place: place(austin), startDate: inDays(70), endDate: inDays(72) });
+    const theirs = (await tasksOf(other))[0];
+
+    // Junk never reaches the database.
+    expect(await setTaskDone(null, form({ planId, taskId: "'; drop table tasks; --" }))).toMatchObject({ ok: false, error: "Choose the to-do again", fieldErrors: { taskId: ["Choose the to-do again"] } });
+    expect(await setTaskDone(null, form({ planId, taskId: "" }))).toMatchObject({ ok: false });
+    expect(await setTaskDone(null, form({ planId, taskId: theirs.id, done: "perhaps" }))).toMatchObject({ ok: false, error: "Say whether it is done" });
+    // A real to-do, of another of her own plans: it is not part of this one.
+    expect(await setTaskDone(null, form({ planId, taskId: theirs.id }))).toMatchObject({ ok: false, error: "That to-do is no longer part of this plan." });
+    expect((await tasksOf(other)).every((row) => !row.done)).toBe(true);
+    expect((await tasksOf(planId)).every((row) => !row.done)).toBe(true);
+  });
+
+  it("never touches a to-do in another person's plan", async () => {
+    const planId = await created({ template: "trip", place: place(orlando), startDate: inDays(40), endDate: inDays(44) });
+    const task = (await tasksOf(planId))[0];
+    as(mallory);
+    await expect(setTaskDone(null, form({ planId, taskId: task.id }))).rejects.toThrow("NOT_FOUND");
+    // Nor by naming her own plan with the other person's to-do.
+    const hers = await created({ template: "trip", place: place(lisbon), startDate: inDays(40), endDate: inDays(44) });
+    expect(await setTaskDone(null, form({ planId: hers, taskId: task.id }))).toMatchObject({ ok: false, error: "That to-do is no longer part of this plan." });
+    expect((await tasksOf(planId)).find((row) => row.id === task.id)!.done).toBe(false);
+  });
+
+  it("needs someone signed in", async () => {
+    session.user = null;
+    await expect(setTaskDone(null, form({ planId: "x", taskId: "y" }))).rejects.toThrow("REDIRECT /sign-in");
   });
 });

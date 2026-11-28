@@ -46,7 +46,7 @@ export { conflictsRule } from "./conflicts";
 export { deadlinesRule, severityForUrgency } from "./deadlines";
 export { betterFlightDayRule, holidayTravelRule, HOLIDAY_WINDOWS } from "./holiday-travel";
 export { holidaysRule, usHolidaysBetween } from "./holidays";
-export { airportLeadMinutes, leaveByRule } from "./leave-by";
+export { airportLeadMinutes, leaveByPlans, leaveByRule, type LeaveByPlan } from "./leave-by";
 export { newsRule, newsMaxAgeHours, sameStory, DISRUPTION_WORDS } from "./news";
 export { peopleRule } from "./people";
 export { shippingRule, RETURN_WINDOW_DAYS, SHIP_BY_WINDOW_DAYS } from "./shipping";

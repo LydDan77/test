@@ -1,0 +1,156 @@
+// What every kind's spec needs: reading a form's values, and the fields every booking has
+// (the confirmation code, the price). Server-side; no React.
+
+import type { Person } from "@/db/schema";
+import type { Proposal, ProposalField } from "@/lib/booking";
+import { formatMoney, minorUnitDigits, parseMoneyInput, placeRefSchema, type Money, type PlaceRef } from "@/lib/domain";
+import { compareDates, formatDate, isLocalDate, utcToZoned, zonedToUtc, type InstantInput } from "@/lib/time";
+import type { BookingView, FieldSpec, FormValues } from "../types";
+
+export const upperFirst = (text: string) => (text ? text.charAt(0).toLocaleUpperCase("en-US") + text.slice(1) : text);
+
+/** A proposal's lines by key. */
+export function fieldsByKey(search: Proposal): Record<string, ProposalField | undefined> {
+  return Object.fromEntries(search.fields.map((field) => [field.key, field]));
+}
+
+/** "Lydia, Rob and Theo" for ids, first names, in the plan's own order. Ids the plan does not know are skipped. */
+export function firstNamesOf(view: Pick<BookingView, "data">, personIds: readonly string[]): string {
+  const names = view.data.people.filter((person) => personIds.includes(person.id)).map((person) => person.name.trim().split(/\s+/)[0]);
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** Everyone who has not said no, as tick boxes. */
+export function peopleChoices(view: Pick<BookingView, "data">): { id: string; name: string }[] {
+  return view.data.people.filter((person) => person.rsvpStatus !== "no").map((person) => ({ id: person.id, name: person.name }));
+}
+
+/** Ids sent by a form ("a,b,c"), kept only when they are people of this plan. */
+export function readPeople(text: string | undefined, people: readonly Pick<Person, "id">[]): string[] {
+  const known = new Set(people.map((person) => person.id));
+  return [...new Set((text ?? "").split(",").map((id) => id.trim()).filter((id) => known.has(id)))];
+}
+
+/** A place sent by a PlaceField or an AirportField (JSON), or null when nothing was chosen from the list. */
+export function readPlace(text: string | undefined): PlaceRef | null {
+  if (!text) return null;
+  try {
+    const parsed = placeRefSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export const placeValue = (place: PlaceRef | null | undefined): string => (place ? JSON.stringify(place) : "");
+
+/** The local date and time of an instant where it happens. */
+export function localParts(at: InstantInput, tz: string): { date: string; time: string } {
+  const zoned = utcToZoned(at, tz);
+  return { date: zoned.date, time: zoned.time };
+}
+
+/** "Sat, Dec 19". */
+export const dayText = (date: string) => formatDate(date, { weekday: true });
+
+/**
+ * A day and a time typed in a form, as an instant at a place. Both left empty is "not said"
+ * (null, and no mistake unless `required`). One without the other, or something that is not a
+ * date, is a sentence under its field.
+ */
+export function readWhen(
+  values: FormValues,
+  names: { date: string; time: string },
+  tz: string,
+  errors: Record<string, string>,
+  words: { day: string; time: string; required?: boolean },
+): Date | null {
+  const date = (values[names.date] ?? "").trim();
+  const time = (values[names.time] ?? "").trim();
+  if (!date && !time) {
+    if (words.required) errors[names.date] = words.day;
+    return null;
+  }
+  if (!date || !isLocalDate(date)) {
+    errors[names.date] = words.day;
+    return null;
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+    errors[names.time] = words.time;
+    return null;
+  }
+  try {
+    return zonedToUtc(`${date}T${time}`, tz);
+  } catch {
+    errors[names.time] = words.time;
+    return null;
+  }
+}
+
+/** A local date typed in a form, or null with a sentence when it is not one. */
+export function readDate(values: FormValues, name: string, errors: Record<string, string>, sentence: string, required = true): string | null {
+  const date = (values[name] ?? "").trim();
+  if (!date) {
+    if (required) errors[name] = sentence;
+    return null;
+  }
+  if (!isLocalDate(date)) {
+    errors[name] = sentence;
+    return null;
+  }
+  return date;
+}
+
+export { compareDates };
+
+// --- the fields every booking has ---------------------------------------------------------------
+
+/** The confirmation code and the way out when there is none. */
+export function codeFields(label = "Confirmation number", placeholder = "K7QX2M"): FieldSpec[] {
+  return [
+    { type: "text", name: "code", label, placeholder, upper: true },
+    { type: "check", name: "noCode", label: "No code", sub: "It didn’t come with one" },
+  ];
+}
+
+/** The code a form sent, or null when she ticked that there is none. A sentence under the field when neither. */
+export function readCode(values: FormValues, errors: Record<string, string>, what = "confirmation number"): string | null {
+  const code = (values.code ?? "").trim().replace(/\s+/g, " ");
+  if (code) {
+    if (code.length > 40) errors.code = `That’s too long for a ${what}. It’s usually six letters and numbers, like K7QX2M.`;
+    return code.slice(0, 40);
+  }
+  if (values.noCode !== "on") errors.code = `Enter the ${what}, or tick No code.`;
+  return null;
+}
+
+export function priceField(currency: string): FieldSpec {
+  return { type: "money", name: "price", label: "What did it cost?", optional: true, currency, hint: "We’ll add it under Money." };
+}
+
+/** The price a form sent, or null when it was left empty. A sentence under the field when it is not one amount. */
+export function readPrice(values: FormValues, currency: string, errors: Record<string, string>): Money | null {
+  const text = (values.price ?? "").trim();
+  if (!text) return null;
+  const money = parseMoneyInput(text, currency);
+  if (!money || money.amount < 0) {
+    errors.price = "Enter one amount, like 412.80.";
+    return null;
+  }
+  return money;
+}
+
+/** Money as a person would type it back into the field: "412.80". */
+export function moneyText(money: Money | null | undefined): string {
+  if (!money) return "";
+  const digits = minorUnitDigits(money.currency);
+  return (money.amount / 10 ** digits).toFixed(digits);
+}
+
+export { formatMoney };
+
+/** The first of the parser's warnings that are about dates read loosely: those fields get "Check this". */
+export function datesNeedACheck(warnings: readonly string[]): boolean {
+  return warnings.some((warning) => /doesn't say the year|month first|doesn't read like/i.test(warning));
+}

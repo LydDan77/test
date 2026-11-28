@@ -27,7 +27,7 @@ import { HTTP_DEFAULTS } from "@/lib/intel/http";
 import { json, stubFetch, type FetchStub } from "@/lib/intel/providers/test-support";
 import type { ThingLeft } from "@/lib/readiness";
 import { templateConfig } from "@/lib/templates";
-import { HOME_CLOCKS_SHOWN, loadHomeView, loadNeedsYouCount, needsYouFrom, partOfDay, type HomeView, type NeedsYouItem } from "./queries";
+import { HOME_CLOCKS_SHOWN, loadClockReadings, loadHomeBase, loadHomeHeadsUpPart, loadHomeView, loadNeedsYouCount, needsYouFrom, partOfDay, type HomeView, type NeedsYouItem } from "./queries";
 
 // A Thursday afternoon in Minneapolis (3:30 PM), 23 days before the example plan starts.
 // No live signals: every outside source is down.
@@ -359,6 +359,137 @@ describe("when Heads up fails altogether", () => {
     } finally {
       errors.mockRestore();
     }
+  });
+});
+
+describe("Home in three pieces, so nothing waits on an outside source", () => {
+  it("has the greeting, the plate and the clocks from the database alone", async () => {
+    const base = await loadHomeBase(lydia, { now: NOW });
+    // Not one request left the building.
+    expect(fetched.calls).toEqual([]);
+    expect(vi.mocked(loadHomeHeadsUp)).not.toHaveBeenCalled();
+    expect(base).not.toHaveProperty("headsUp");
+    expect(base.greeting).toEqual(home.greeting);
+    expect(base.needsYou).toEqual(home.needsYou);
+    expect(base.next).toEqual(home.next);
+    expect(base.sharePage).toEqual(home.sharePage);
+    // The clocks already say the time and who is there; their weather comes later.
+    expect(base.clocks.map((clock) => [clock.name, clock.time.primary, clock.who?.line])).toEqual([
+      ["Minneapolis", "3:30 PM", "You and 4 others"],
+      ["Orlando", "4:30 PM", "All 9 of you, Dec 19"],
+    ]);
+    for (const clock of base.clocks) {
+      expect(clock).not.toHaveProperty("sky");
+      expect(clock).not.toHaveProperty("reading");
+    }
+  });
+
+  it("adds up to the whole view: the base, the Heads up notes and the clocks' weather", async () => {
+    const base = await loadHomeBase(lydia, { now: NOW });
+    const [headsUp, readings] = await Promise.all([loadHomeHeadsUpPart(lydia, { now: NOW }), loadClockReadings(lydia, base.clocks, { now: NOW })]);
+    expect(headsUp.items.map((item) => item.key)).toEqual(home.headsUp.items.map((item) => item.key));
+    expect(headsUp).toMatchObject({ failed: false, needsYouCount: home.headsUp.needsYouCount, unavailable: home.headsUp.unavailable });
+    expect(readings).toHaveLength(base.clocks.length);
+    expect(readings).toEqual(home.clocks.map((clock) => clock.reading));
+    const { headsUp: _headsUp, clocks, ...rest } = home;
+    void _headsUp;
+    const { clocks: baseClocks, ...baseRest } = base;
+    expect(baseRest).toEqual(rest);
+    expect(baseClocks).toEqual(clocks.map(({ sky: _sky, reading: _reading, ...clock }) => (void _sky, void _reading, clock)));
+  });
+
+  it("asks for no weather when she turned it off, and for none past the fourth clock", async () => {
+    const base = await loadHomeBase(lydia, { now: NOW });
+    expect(await loadClockReadings({ ...lydia, clockShowsWeather: false }, base.clocks, { now: NOW })).toEqual([null, null]);
+    expect(fetched.calls).toEqual([]);
+    const six = Array.from({ length: 6 }, () => base.clocks[0]);
+    const readings = await loadClockReadings(lydia, six, { now: NOW });
+    expect(readings.slice(HOME_CLOCKS_SHOWN)).toEqual([null, null]);
+    expect(readings.slice(0, HOME_CLOCKS_SHOWN).every((reading) => reading !== null)).toBe(true);
+  });
+
+  it("says Heads up is not available when it fails, by itself", async () => {
+    vi.mocked(loadHomeHeadsUp).mockRejectedValueOnce(new Error("down"));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await loadHomeHeadsUpPart(lydia, { now: NOW })).toMatchObject({ failed: true, items: [], allClear: null, unavailable: ["Heads up"] });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+});
+
+describe("the example plan on Home", () => {
+  it("is marked as the example, and as her only plan while it is", () => {
+    expect(home.example).toEqual({ planId, href: `/plans/${planId}`, onlyPlan: true });
+    expect(home.next!.plan.isExample).toBe(true);
+    expect(home.keptCount).toBe(0);
+  });
+
+  it("is no longer her only plan once she has made one, and is not on Home once it is removed", async () => {
+    const maker = await addUser("maker@example.com", "Mo Maker");
+    const exampleId = (await seedExamplePlan(maker, { now: NOW })).planId!;
+    const [own] = await t.db.insert(schema.plans).values({ ownerId: maker.id, template: "trip", title: "My own trip", origin: HOME, tz: HOME.tz }).returning();
+    expect((await loadHomeBase(maker, { now: NOW })).example).toEqual({ planId: exampleId, href: `/plans/${exampleId}`, onlyPlan: false });
+    await t.db.delete(schema.plans).where(eq(schema.plans.id, exampleId));
+    const after = await loadHomeBase(maker, { now: NOW });
+    expect(after.example).toBeNull();
+    expect(after.next!.plan.id).toBe(own.id);
+  });
+
+  it("counts the trips that are over", async () => {
+    const been = await addUser("been@example.com", "Bea Been");
+    const base = { ownerId: been.id, template: "trip" as const, origin: HOME, tz: HOME.tz };
+    await t.db.insert(schema.plans).values([
+      { ...base, title: "Last month", startDate: "2026-10-20", endDate: "2026-10-22" },
+      { ...base, title: "Last spring", startDate: "2026-04-02", endDate: "2026-04-05" },
+      { ...base, title: "Put away", startDate: "2026-09-01", endDate: "2026-09-03", archivedAt: NOW },
+    ]);
+    const view = await loadHomeBase(been, { now: NOW });
+    expect(view).toMatchObject({ keptCount: 2, firstRun: null, next: null, example: null, travelDay: null });
+  });
+});
+
+describe("travel day", () => {
+  // The example starts Sat Dec 19. 8:12 AM in Minneapolis that morning.
+  const MORNING = new Date("2026-12-19T14:12:00Z");
+
+  it("is not set on an ordinary day", () => {
+    expect(home.travelDay).toBeNull();
+  });
+
+  it("is set on the day she sets out, for the plan that is next, with the time Heads up gives", async () => {
+    const base = await loadHomeBase(lydia, { now: MORNING });
+    expect(base.next!.plan).toMatchObject({ id: planId, status: "in_progress", countdown: "Today" });
+    expect(base.travelDay).toMatchObject({
+      plan: { id: planId, title: "Hartley Family Christmas" },
+      direction: "there",
+      dateText: "Sat Dec 19",
+      leave: { label: "Leave home by", timeText: "8:40 AM", fromNow: "28 min from now" },
+    });
+    expect(base.travelDay!.figure).toEqual(base.next!.figure);
+    expect(base.travelDay!.thingsLeft.headline).toBe(base.next!.thingsLeft.headline);
+    // The Heads up tab says the same time, in words.
+    const tab = await loadHeadsUp(lydia, { now: MORNING });
+    const note = tab.sections.flatMap((section) => section.items).find((item) => item.ruleId === "A9");
+    expect(note?.headline).toBe(`Leave by about ${base.travelDay!.leave!.timeText} for your 11:45 AM flight.`);
+    // Nothing of her plan's private rows rides along.
+    const everything = JSON.stringify(base);
+    for (const secret of ["GH7K2M", "HA-4417K29", "Front door code", "heron-dock-22", "lydia.hartley@example.com", "612-555-0142", "guestToken"]) expect(everything, secret).not.toContain(secret);
+  });
+
+  it("is over the day after: Home is Home again, with the trip under way", async () => {
+    const base = await loadHomeBase(lydia, { now: new Date("2026-12-20T15:00:00Z") });
+    expect(base.travelDay).toBeNull();
+    expect(base.next!.plan).toMatchObject({ id: planId, status: "in_progress", countdown: "Happening now" });
+  });
+
+  it("is only ever about her own plans", async () => {
+    // Somebody else's example starts today; hers is 23 days out.
+    const other = await addUser("other.traveler@example.com", "Otto Other");
+    await seedExamplePlan(other, { now: new Date("2026-11-03T21:30:00Z") });
+    expect((await loadHomeBase(other, { now: NOW })).travelDay).toMatchObject({ direction: "there", date: "2026-11-26" });
+    expect((await loadHomeBase(lydia, { now: NOW })).travelDay).toBeNull();
   });
 });
 

@@ -1,0 +1,63 @@
+import { ArrowRight, BellRing, PlaneLanding, Send, UserRoundPlus, UsersRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Section, SectionHead, SectionSub } from "@/components/ui/section";
+import { capitalize } from "@/lib/templates";
+import { ArrivalsSection, WayHomeSection } from "./arrivals-section";
+import type { PeopleScreen } from "./load";
+import { HouseholdCards, PeopleAfter, PeopleFlow } from "./parts";
+import { JustMeButton } from "./small-controls";
+
+// Who's coming: one sentence ("7 of 9 are coming. Dana and Chris haven't replied."), the one
+// thing to do about it, then everyone by household, then how everyone arrives.
+
+const ICONS = { add: UserRoundPlus, send: Send, nudge: BellRing, arrive: PlaneLanding } as const;
+
+export function PeopleListScreen({ screen }: { screen: PeopleScreen }) {
+  const { view, model } = screen;
+  const { routes, action } = model;
+  const { travel } = view.people;
+  const missing = travel.counts.missingSomething;
+
+  return (
+    <PeopleFlow
+      screen={screen}
+      back="trip"
+      title={model.sentence.title}
+      lead={model.sentence.lead}
+      after={<PeopleAfter screen={screen} />}
+      action={
+        action ? (
+          <Button kind="primary" size="main" href={action.href} icon={ICONS[action.icon]} iconEnd={action.icon === "add" ? undefined : ArrowRight}>
+            {action.label}
+          </Button>
+        ) : undefined
+      }
+    >
+      {model.justYou && view.plan.people > 1 ? (
+        <Section gap="tight" aria-label="Only you">
+          <JustMeButton planId={view.plan.id} />
+        </Section>
+      ) : null}
+
+      <Section aria-labelledby="h-who">
+        <SectionHead
+          id="h-who"
+          title={model.work ? "Where everyone stands" : model.justYou ? "On the list" : capitalize(model.households.every((household) => household.solo) ? view.words.people : view.words.parties)}
+          link={action?.icon === "add" ? undefined : { href: routes.add(), label: "Add people" }}
+        />
+        {model.work && model.people.length > 1 ? (
+          <SectionSub>{missing === 0 ? "Everyone has what they need." : `${missing} of ${travel.counts.total} still ${missing === 1 ? "needs" : "need"} something sorted.`}</SectionSub>
+        ) : null}
+        <HouseholdCards households={model.households} words={view.words} />
+        {!model.justYou && action?.icon !== "send" && action?.icon !== "nudge" ? (
+          <Button href={routes.send} icon={UsersRound} block className="mt-3">
+            Links and words to send
+          </Button>
+        ) : null}
+      </Section>
+
+      <ArrivalsSection screen={screen} />
+      <WayHomeSection screen={screen} />
+    </PeopleFlow>
+  );
+}

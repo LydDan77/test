@@ -1,33 +1,52 @@
-import { BriefcaseBusiness, House, Luggage } from "lucide-react";
-import type { Metadata, Route } from "next";
-import { Page } from "@/components/shell/page";
-import { ChoiceRow } from "@/components/ui/rows";
-import { ScreenTitle, Section } from "@/components/ui/section";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { ChooseKind, ChooseWorkMode, NewPlanLoading, NewPlanSteps } from "@/features/plans/new-plan-screens";
+import { requireUser } from "@/lib/auth";
+import { PLAN_TEMPLATES, WORK_MODES, type PlanTemplate, type WorkMode } from "@/lib/domain";
+import { requestNow } from "@/lib/request";
+import { templateConfig } from "@/lib/templates";
+import { localDateOf } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Plan something new" };
 
-// PLACEHOLDER for the New tab (DESIGN.md section 10: "New opens 'What would you like to plan?'
-// with the three choices"). The three choices are the drawn ones (9-first-run.png); each leads
-// to this same address with the kind of plan in `?template=`. Whoever builds the new-plan flow
-// replaces this page and decides what comes after the choice.
+// New: "What would you like to plan?" with the three choices, then four plain questions and
+// the new trip (product spec 5.3 and 6.1). The address says where she is:
+//
+//   /plans/new                                   the three choices
+//   /plans/new?template=work                     work: traveling, or hosting?
+//   /plans/new?template=trip[&step=2]            the questions (the flow keeps what was typed)
 
-const CHOICES = [
-  { template: "trip", icon: Luggage, title: "A trip", sub: "Flights, a place to stay, a car" },
-  { template: "family_event", icon: House, title: "A family get-together", sub: "A page to share, who’s coming, what to bring" },
-  { template: "work", icon: BriefcaseBusiness, title: "Work travel", sub: "Your own trip, or a whole team’s" },
-] as const;
-
-export default function NewPlanPage() {
+export default function NewPlanPage({ searchParams }: PageProps<"/plans/new">) {
   return (
-    <Page>
-      <ScreenTitle title="What would you like to plan?">Pick one. Everything can be changed later.</ScreenTitle>
-      <Section gap="tight" aria-label="Kinds of plan">
-        <div className="flex flex-col gap-2.5">
-          {CHOICES.map((choice) => (
-            <ChoiceRow key={choice.template} href={`/plans/new?template=${choice.template}` as Route} icon={choice.icon} title={choice.title} sub={choice.sub} />
-          ))}
-        </div>
-      </Section>
-    </Page>
+    <Suspense fallback={<NewPlanLoading />}>
+      <Loaded searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+
+async function Loaded({ searchParams }: Pick<PageProps<"/plans/new">, "searchParams">) {
+  const params = await searchParams;
+  const asked = one(params.template);
+  const template = (PLAN_TEMPLATES as readonly string[]).includes(asked ?? "") ? (asked as PlanTemplate) : null;
+  if (!template) return <ChooseKind />;
+
+  const mode = one(params.mode);
+  const workMode = template === "work" && (WORK_MODES as readonly string[]).includes(mode ?? "") ? (mode as WorkMode) : null;
+  if (template === "work" && !workMode) return <ChooseWorkMode />;
+
+  const user = await requireUser("/plans/new");
+  const now = await requestNow();
+  return (
+    <NewPlanSteps
+      // A different kind of plan is a different flow: nothing typed for one carries into another.
+      key={`${template}-${workMode ?? ""}`}
+      template={template}
+      workMode={workMode}
+      home={{ name: user.home.name, tz: user.home.tz }}
+      today={localDateOf(now, user.home.tz)}
+      defaultPeople={templateConfig({ template, workMode }).defaultPeopleCount}
+    />
   );
 }

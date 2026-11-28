@@ -2,6 +2,7 @@
 
 import { and, eq, inArray } from "drizzle-orm";
 import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import type { NewPerson, NewTask, Plan } from "@/db/schema";
@@ -20,7 +21,7 @@ import {
   type BookingKind,
   type PlaceRef,
 } from "@/lib/domain";
-import { newId } from "@/lib/ids";
+import { isId, newId } from "@/lib/ids";
 import { defaultReplyDeadline, seededTasksFor, templateConfig } from "@/lib/templates";
 import { localDateOf } from "@/lib/time";
 import {
@@ -593,8 +594,17 @@ async function removePlan(userId: string, plan: Pick<Plan, "id" | "isExample">):
 }
 
 /**
+ * A form on one of the plan's own screens (the trip, its settings) sends `leave=trips`: the
+ * screen it was sent from is about to stop existing, so instead of refreshing it (which would
+ * show "not found" for a moment) the person is taken to Trips. Never an address from the browser.
+ */
+function leavesForTrips(formData: FormData | undefined): boolean {
+  return formData !== undefined && formText(formData, "leave") === "trips";
+}
+
+/**
  * Deletes a plan for good, with its people, replies, bookings, schedule, money and share page.
- * Field: `planId`. There is no undo: ask first.
+ * Fields: `planId`, and optionally `leave=trips` (see leavesForTrips). There is no undo: ask first.
  */
 export async function deletePlan(_prev: PlanRemovedResult | null, formData: FormData): Promise<PlanRemovedResult> {
   const user = await requireUser();
@@ -602,16 +612,17 @@ export async function deletePlan(_prev: PlanRemovedResult | null, formData: Form
   await removePlan(user.id, plan);
   // Its clock went with it; another plan for the same place may now show its own.
   await syncPlanClocks(user);
+  if (leavesForTrips(formData)) redirect("/plans");
   refresh();
   return ok();
 }
 
 /**
- * Removes the example plan in one go. No fields: a person has at most one. Succeeds when it is
- * already gone, so a double tap is harmless.
+ * Removes the example plan in one go. A person has at most one, so it needs no id. Succeeds
+ * when it is already gone, so a double tap is harmless. Optional field: `leave=trips`, sent from
+ * the example's own screen (see leavesForTrips).
  */
-export async function removeExamplePlan(_prev: PlanRemovedResult | null, _formData?: FormData): Promise<PlanRemovedResult> {
-  void _formData;
+export async function removeExamplePlan(_prev: PlanRemovedResult | null, formData?: FormData): Promise<PlanRemovedResult> {
   const user = await requireUser();
   const db = await getDb();
   await db.transaction(async (tx) => {
@@ -619,6 +630,7 @@ export async function removeExamplePlan(_prev: PlanRemovedResult | null, _formDa
     await tx.update(schema.users).set({ exampleState: "removed" }).where(eq(schema.users.id, user.id));
   });
   await syncPlanClocks(user);
+  if (leavesForTrips(formData)) redirect("/plans");
   refresh();
   return ok();
 }
@@ -634,4 +646,39 @@ export async function restoreExamplePlan(_prev: PlanResult | null, _formData?: F
   if (!seeded.planId) return fail("We could not bring the example back. Try again in a moment.");
   refresh();
   return ok({ planId: seeded.planId });
+}
+
+// --- to-dos on the trip ---------------------------------------------------------------------------
+
+const taskDoneSchema = z.object({
+  taskId: z.string().refine(isId, "Choose the to-do again"),
+  done: z.enum(["true", "false"], "Say whether it is done"),
+});
+
+export type TaskDoneResult = ActionResult<{ taskId: string; done: boolean }>;
+
+/**
+ * Ticks a to-do off from the trip ("Mark done" on a thing left), or brings it back.
+ * Fields: `planId`, `taskId`, and `done` ("true", the default, or "false" to undo).
+ * The to-do must belong to the plan; one that is gone gets a plain sentence, not an error page.
+ */
+export async function setTaskDone(_prev: TaskDoneResult | null, formData: FormData): Promise<TaskDoneResult> {
+  const user = await requireUser();
+  const plan = await requirePlan(user, formText(formData, "planId"));
+
+  const values = { taskId: formText(formData, "taskId"), done: formText(formData, "done") || "true" };
+  const parsed = taskDoneSchema.safeParse(values);
+  if (!parsed.success) return invalid(parsed.error, values);
+  const done = parsed.data.done === "true";
+
+  // The id came from the browser: it only counts if the to-do is part of this plan.
+  const db = await getDb();
+  const mine = and(eq(schema.tasks.id, parsed.data.taskId), eq(schema.tasks.planId, plan.id));
+  const [task] = await db.select({ id: schema.tasks.id, done: schema.tasks.done }).from(schema.tasks).where(mine).limit(1);
+  if (!task) return fail("That to-do is no longer part of this plan.", { values });
+
+  if (task.done !== done) await db.update(schema.tasks).set({ done, doneAt: done ? new Date() : null }).where(mine);
+
+  refresh();
+  return ok({ taskId: task.id, done });
 }

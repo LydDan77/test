@@ -15,10 +15,22 @@ import "server-only";
 //   home.sharePage             // the next plan's page
 //   home.firstRun              // set when there are no plans at all
 //
+//   home.travelDay             // set on the day she travels: Home becomes Travel day
+//   home.example               // the example plan, while it is on Home
+//
 // Everything about a plan comes from planViewFrom() in @/features/plans/view, the same wiring
 // each plan's own screens use, so Home and a plan's hub can never disagree about a count, a
 // date or a sentence. Reads the database and may wait briefly on the weather and Heads up
 // sources, so call it inside <Suspense>. It never fails because an outside source did.
+//
+// Home's screen does not wait for all of it at once. The same view comes in three pieces, so
+// the greeting and the plate never wait on an outside source:
+//
+//   const base = await loadHomeBase(user, { now });                        // her plans and clocks: the database only
+//   const headsUp = await loadHomeHeadsUpPart(user, { now });              // waits on the Heads up sources
+//   const readings = await loadClockReadings(user, base.clocks, { now });  // waits on the weather
+//
+// loadHomeView() is those three put together.
 
 import { listClocks, type ClockListItem } from "@/features/clock/queries";
 import { isSameClockPlace } from "@/features/clock/rules";
@@ -26,6 +38,7 @@ import { loadHomeHeadsUp, type HomeHeadsUp } from "@/features/heads-up/queries";
 import { findPlanData, listPlans, type PlanListItem } from "@/features/plans/queries";
 import { NEEDS_YOU_PLAN_LIMIT, plansThatCanNeedYou } from "@/features/plans/status";
 import { planViewFrom, type PlanSharePage, type PlanSummary, type PlanView, type PlanViewer } from "@/features/plans/view";
+import { travelDayFrom, type TravelDayView } from "@/features/travel-day/view";
 import type { SessionUser } from "@/lib/auth";
 import { getCurrentConditions } from "@/lib/intel/providers";
 import { clockSky, type ClockSky, type CurrentConditionsSignal, type SourceResult } from "@/lib/intel/signals";
@@ -185,6 +198,15 @@ export type HomeSharePage = Pick<PlanSharePage, "slug" | "path" | "title" | "sta
   manageHref: string;
 };
 
+/** The example plan every account starts with, while it is one of the plans Home shows. */
+export type HomeExample = {
+  planId: string;
+  /** Its own screen: `/plans/<id>`. */
+  href: string;
+  /** True when it is her only plan: she has not planned anything of her own yet. */
+  onlyPlan: boolean;
+};
+
 export type HomeView = {
   /** The moment everything here was worked out for. */
   now: Date;
@@ -194,6 +216,16 @@ export type HomeView = {
    * `canShowExample` is true when she removed the example and can have it back.
    */
   firstRun: { canShowExample: boolean } | null;
+  /** The example plan, while it is on Home: mark it "Example". Null once it is removed or over. */
+  example: HomeExample | null;
+  /**
+   * Set on a day she travels (the day a trip starts, the day she goes home): Home becomes
+   * Travel day, in the same place. It is about the first of her plans that has one today,
+   * which is `next` unless two trips overlap. Null on every other day.
+   */
+  travelDay: TravelDayView | null;
+  /** How many of her plans are over: the number of trips kept in Your sky. */
+  keptCount: number;
   needsYou: HomeNeedsYou;
   /** The plan that is happening now, or the soonest one coming up, or failing those her newest plan without dates. Null with no plans. */
   next: HomeNextPlan | null;
@@ -207,6 +239,15 @@ export type HomeView = {
   /** The next plan's page. Null when there is no next plan or it has no page. */
   sharePage: HomeSharePage | null;
 };
+
+/** A clock before its weather has been asked for: everything a clock shows except its sky's weather. */
+export type HomeClockNow = Omit<HomeClock, "sky" | "reading">;
+
+/**
+ * Home without the two parts that wait on outside sources: her plans, the greeting, what needs
+ * her, travel day, and the clocks with their times and who is there (no weather yet).
+ */
+export type HomeBase = Omit<HomeView, "clocks" | "headsUp"> & { clocks: HomeClockNow[] };
 
 /** The most plans Home reads in full: the next one and the rows under "Also coming up". The same plans Heads up counts under "Needs you". */
 export const HOME_PLAN_LIMIT = NEEDS_YOU_PLAN_LIMIT;
@@ -293,7 +334,7 @@ const ON_HOME = new Set<PlanListItem["status"]>(["in_progress", "upcoming", "dra
 type LoadedPlan = { data: PlanData; view: PlanView<"sharePage"> };
 
 /** Her plans that Home shows, read in full, in the order lists show them. */
-async function loadHomePlans(user: HomeViewer, now: Date): Promise<{ loaded: LoadedPlan[]; total: number; anyPlan: boolean }> {
+async function loadHomePlans(user: HomeViewer, now: Date): Promise<{ loaded: LoadedPlan[]; total: number; list: PlanListItem[] }> {
   const list = await listPlans(user, { now });
   const wanted = list.filter((plan) => ON_HOME.has(plan.status));
   // The one selection Heads up makes too (plansThatCanNeedYou), so both count the same plans.
@@ -301,7 +342,7 @@ async function loadHomePlans(user: HomeViewer, now: Date): Promise<{ loaded: Loa
   const loaded = rows
     .filter((data): data is PlanData => data !== null)
     .map((data) => ({ data, view: planViewFrom(data, user, { now, include: ["sharePage"] }) }));
-  return { loaded, total: wanted.length, anyPlan: list.length > 0 };
+  return { loaded, total: wanted.length, list };
 }
 
 function rowOf(view: PlanView<"sharePage">): HomePlanRow {
@@ -386,7 +427,7 @@ function peopleAt(clock: ClockListItem, plans: readonly LoadedPlan[], now: Date)
 }
 
 /** One clock's weather, without ever holding Home up or breaking it. */
-async function readingFor(clock: ClockListItem, user: HomeViewer, now: Date): Promise<SourceResult<CurrentConditionsSignal> | null> {
+async function readingFor(clock: Pick<ClockListItem, "place">, user: HomeViewer, now: Date): Promise<SourceResult<CurrentConditionsSignal> | null> {
   if (!user.clockShowsWeather || clock.place.lat === undefined || clock.place.lon === undefined) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const slow = new Promise<null>((resolve) => {
@@ -399,24 +440,41 @@ async function readingFor(clock: ClockListItem, user: HomeViewer, now: Date): Pr
   }
 }
 
-async function loadClocks(user: HomeViewer, plans: readonly LoadedPlan[], now: Date): Promise<HomeClock[]> {
+/** The clocks as they stand before any weather is asked for: the database only. */
+async function loadClocksNow(user: HomeViewer, plans: readonly LoadedPlan[], now: Date): Promise<HomeClockNow[]> {
   const clocks = await listClocks(user, { now });
-  const readings = await Promise.all(clocks.map((clock, index) => (index < HOME_CLOCKS_SHOWN ? readingFor(clock, user, now) : null)));
   const options = clockOptionsFor(user, "clock");
-  return clocks.map((clock, index): HomeClock => ({
+  return clocks.map((clock): HomeClockNow => ({
     ...clock,
     time: formatClock(now, clock.tz, options),
     offset: clock.isHome ? null : offsetFromHome(clock.tz, user.home.tz, now),
     dayRelation: clock.isHome ? null : dayRelation(clock.tz, user.home.tz, now),
     who: peopleAt(clock, plans, now),
-    sky: clockSky(readings[index], clock.place, now),
-    reading: readings[index],
   }));
+}
+
+/**
+ * The weather behind the clocks Home shows: one reading per clock, in the order given, for the
+ * first four. Null for a clock that was not asked about (she turned the clocks' weather off,
+ * the place has no coordinates, or it is past the fourth). Waits on the weather sources for at
+ * most a few seconds each and never throws: stream it in its own <Suspense>.
+ *
+ *   const readings = await loadClockReadings(user, base.clocks, { now });
+ *   <ClockPane reading={readings[index]} … />
+ */
+export async function loadClockReadings(user: HomeViewer, clocks: readonly Pick<ClockListItem, "place">[], options: HomeOptions): Promise<(SourceResult<CurrentConditionsSignal> | null)[]> {
+  return Promise.all(clocks.map((clock, index) => (index < HOME_CLOCKS_SHOWN ? readingFor(clock, user, options.now) : null)));
 }
 
 // --- Heads up -------------------------------------------------------------------------------------
 
-async function loadHeadsUpSafely(user: HomeViewer, now: Date): Promise<HomeHeadsUpPart> {
+/**
+ * The top Heads up notes across her plans. The one part of Home that waits on the Heads up
+ * sources (weather, airports, news): stream it in its own <Suspense>. It always comes back; if
+ * all of it fails, `failed` is true and the list is empty.
+ */
+export async function loadHomeHeadsUpPart(user: HomeViewer, options: HomeOptions): Promise<HomeHeadsUpPart> {
+  const { now } = options;
   try {
     return { ...(await loadHomeHeadsUp(user, { now })), failed: false };
   } catch (error) {
@@ -433,6 +491,55 @@ function nextOf(view: PlanView<"sharePage">): HomeNextPlan {
   return { plan, words, holiday, thingsLeft, progress, tools, figure, whosComing };
 }
 
+/** Travel day is looked for in a plan that is under way, or starts today or tomorrow (a flight the evening before). */
+function mayTravelToday(view: PlanView<"sharePage">): boolean {
+  const { status, daysToGo } = view.plan;
+  return status === "in_progress" || (status === "upcoming" && daysToGo !== null && daysToGo <= 1);
+}
+
+/**
+ * Home, from the database alone: everything but Heads up and the clocks' weather.
+ *
+ *   const base = await loadHomeBase(user, { now: await requestNow() });
+ *   if (base.firstRun) return <FirstRun … />;
+ *   if (base.travelDay) return <TravelDay … />;
+ *
+ * Reads her plans and her clocks and touches no network, so the greeting and the plate are on
+ * screen at once. The parts that wait come from loadHomeHeadsUpPart() and loadClockReadings().
+ */
+export async function loadHomeBase(user: HomeViewer, options: HomeOptions): Promise<HomeBase> {
+  const { now } = options;
+  const { loaded, total, list } = await loadHomePlans(user, now);
+  const clocks = await loadClocksNow(user, loaded, now);
+
+  const found: NeedsYouItem[] = [];
+  for (const { view } of loaded) {
+    if (view.thingsLeft.next) found.push({ planId: view.plan.id, planTitle: view.plan.title, thing: view.thingsLeft.next });
+  }
+  let travel: TravelDayView | null = null;
+  for (const { data, view } of loaded) {
+    if (!mayTravelToday(view)) continue;
+    travel = travelDayFrom(data, user, now);
+    if (travel) break;
+  }
+  const example = loaded.find(({ view }) => view.plan.isExample);
+  const [first, ...rest] = loaded;
+  return {
+    now,
+    greeting: greetingFor(user, now),
+    firstRun: list.length > 0 ? null : { canShowExample: user.exampleState === "removed" },
+    example: example ? { planId: example.view.plan.id, href: example.view.plan.href, onlyPlan: list.length === 1 } : null,
+    travelDay: travel,
+    keptCount: list.filter((plan) => plan.status === "past").length,
+    needsYou: needsYouFrom(found, loaded.length),
+    next: first ? nextOf(first.view) : null,
+    alsoComingUp: rest.map(({ view }) => rowOf(view)),
+    morePlans: Math.max(0, total - loaded.length),
+    clocks,
+    sharePage: first ? sharePageOf(first.view) : null,
+  };
+}
+
 /**
  * Everything Home shows.
  *
@@ -446,29 +553,17 @@ function nextOf(view: PlanView<"sharePage">): HomeNextPlan {
  *   reading when a weather source has one, the estimate (plain day or night) when not.
  * - `headsUp` has the top notes across plans. A source that is down is named in
  *   `headsUp.unavailable`; if all of it fails, `headsUp.failed` is true and the rest of Home is whole.
+ *
+ * This is the whole view in one call, which waits for the outside sources too. Home's screen
+ * asks for the same three pieces one by one so that nothing waits on them: loadHomeBase(),
+ * loadHomeHeadsUpPart() and loadClockReadings().
  */
 export async function loadHomeView(user: HomeViewer, options: HomeOptions): Promise<HomeView> {
   const { now } = options;
-  const [{ loaded, total, anyPlan }, headsUp] = await Promise.all([loadHomePlans(user, now), loadHeadsUpSafely(user, now)]);
-  const clocks = await loadClocks(user, loaded, now);
-
-  const found: NeedsYouItem[] = [];
-  for (const { view } of loaded) {
-    if (view.thingsLeft.next) found.push({ planId: view.plan.id, planTitle: view.plan.title, thing: view.thingsLeft.next });
-  }
-  const [first, ...rest] = loaded;
-  return {
-    now,
-    greeting: greetingFor(user, now),
-    firstRun: anyPlan ? null : { canShowExample: user.exampleState === "removed" },
-    needsYou: needsYouFrom(found, loaded.length),
-    next: first ? nextOf(first.view) : null,
-    alsoComingUp: rest.map(({ view }) => rowOf(view)),
-    morePlans: Math.max(0, total - loaded.length),
-    clocks,
-    headsUp,
-    sharePage: first ? sharePageOf(first.view) : null,
-  };
+  const [base, headsUp] = await Promise.all([loadHomeBase(user, options), loadHomeHeadsUpPart(user, options)]);
+  const readings = await loadClockReadings(user, base.clocks, options);
+  const clocks = base.clocks.map((clock, index): HomeClock => ({ ...clock, sky: clockSky(readings[index], clock.place, now), reading: readings[index] }));
+  return { ...base, clocks, headsUp };
 }
 
 /**

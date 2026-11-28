@@ -121,3 +121,76 @@ export function suggestPlanTitle(input: TitleInput): string {
   if (input.workMode === "event") return place ? `Work event in ${place}` : "Work event";
   return place ? `Work trip to ${place}` : "Work trip";
 }
+
+// --- the steps of the new-plan flow ---------------------------------------------------------------
+
+/**
+ * The three numbered questions of the flow: where, when, who. A fourth screen follows them, with
+ * all three ticked: the plan's name, suggested, and everything that was said, to look over.
+ */
+export const NEW_PLAN_STEPS = ["Where", "When", "Who"] as const;
+/** The screen the flow is on: 1 to 3 are the questions, 4 is the name and the look-over. */
+export type NewPlanStep = 1 | 2 | 3 | 4;
+
+/** Which step a field of createPlan belongs to, so a mistake the server finds is shown where it was made. */
+const STEP_OF_FIELD: Record<string, NewPlanStep> = {
+  place: 1,
+  placeText: 1,
+  origin: 1,
+  startDate: 2,
+  endDate: 2,
+  people: 3,
+  names: 3,
+  title: 4,
+};
+
+/** The earliest step that holds one of these mistakes; the last step when none of them is a field's. */
+export function stepWithMistake(fieldErrors: Record<string, string[] | undefined> | undefined): NewPlanStep {
+  let first: NewPlanStep = 4;
+  for (const [field, messages] of Object.entries(fieldErrors ?? {})) {
+    const step = STEP_OF_FIELD[field];
+    if (step && messages && messages.length > 0 && step < first) first = step;
+  }
+  return first;
+}
+
+export type DateAnswers = { startDate: string; endDate: string; unsure: boolean };
+
+/**
+ * What is wrong with the "when" step, as sentences for its two fields; an empty object when it
+ * is fine. The server checks the same things again (the order of the dates); the flow adds two
+ * a person can only get wrong by accident: no date at all without saying "not sure yet", and
+ * dates that have already passed (a mistyped year).
+ */
+export function dateMistakes(answers: DateAnswers, today: string): { startDate?: string; endDate?: string } {
+  if (answers.unsure) return {};
+  const { startDate, endDate } = answers;
+  if (!startDate && !endDate) return { startDate: "Choose the first day, or tick “Not sure yet”." };
+  if (!startDate) return { startDate: "Choose the first day too." };
+  if (endDate && endDate < startDate) return { endDate: "The last day cannot be before the first." };
+  if ((endDate || startDate) < today) return { [endDate ? "endDate" : "startDate"]: "That day has already passed. Check the year." };
+  return {};
+}
+
+const hours = (count: number) => `${count} ${count === 1 ? "hour" : "hours"}`;
+
+/**
+ * One line of proof under the dates: "Orlando is 1 hour ahead of Minneapolis." `minutes` is how
+ * far the place's clocks are ahead of home's (offsetFromHome(place.tz, home.tz, at).minutes).
+ */
+export function timeDifferenceSentence(place: string, home: string, minutes: number): string {
+  if (minutes === 0) return `${place} keeps the same time as ${home}.`;
+  const abs = Math.abs(minutes);
+  const whole = Math.floor(abs / 60);
+  const rest = abs % 60;
+  const amount = whole === 0 ? `${rest} minutes` : rest === 0 ? hours(whole) : `${hours(whole)} ${rest} minutes`;
+  return `${place} is ${amount} ${minutes > 0 ? "ahead of" : "behind"} ${home}.`;
+}
+
+/** "Megan, Tom and Ben"; past four names, "Megan, Tom, Ben and 6 more". */
+export function nameList(names: readonly string[], max = 4): string {
+  if (names.length === 0) return "";
+  if (names.length === 1) return names[0];
+  if (names.length <= max) return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${names.slice(0, max - 1).join(", ")} and ${names.length - (max - 1)} more`;
+}
