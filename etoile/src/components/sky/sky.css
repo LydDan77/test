@@ -115,12 +115,13 @@
     inset: 0;
     pointer-events: none;
   }
-  .sk-ring {
+  .sk-stars > .sk-rings > .sk-ring {
     position: absolute;
+    inset: auto;
     display: none;
-    box-sizing: border-box;
-    border-style: solid;
-    border-radius: 50%;
+    width: auto;
+    height: auto;
+    overflow: visible;
     opacity: 0;
   }
   /* From 960 a figure's box is not the one it was drawn for on the server (Home's plate is two
@@ -1366,12 +1367,12 @@
   .motion .sk-stars[data-rings] .cs-pulse {
     opacity: 0;
   }
-  .motion .sk-ring {
+  .motion .sk-stars > .sk-rings > .sk-ring {
     display: block;
     will-change: transform, opacity;
     animation: sk-pulse var(--t-pulse) cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
   }
-  .motion .sk-ring-2 {
+  .motion .sk-stars > .sk-rings > .sk-ring-2 {
     animation-delay: calc(var(--t-pulse) / 2);
   }
   .motion .sk-stars[data-away] .cs-pulse,

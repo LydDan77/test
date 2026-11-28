@@ -284,6 +284,12 @@ export type ToolBooking = {
   actBy: ActByDates;
   /** The provider buttons for this booking's own search. Empty once it is settled. */
   links: HandoffLink[];
+  /**
+   * This booking's own search, as lines to show and change: what the plan would propose, with
+   * everything the booking already says laid over it (`links` are built from it). Its `key` is
+   * the key of the proposal it grew from ("flight:from:SEA", "car:main"). Null once it is settled.
+   */
+  search: Proposal | null;
 };
 
 export type BookingTool<K extends SearchKind = SearchKind> = {

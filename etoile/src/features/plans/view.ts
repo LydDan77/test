@@ -29,6 +29,7 @@ import {
   actByFor,
   handoffLinks,
   planHolidayPeriod,
+  proposalForBooking,
   proposeSearch,
   suggestNextSteps,
   type ActByDates,
@@ -350,13 +351,16 @@ function bookingToolOf<K extends SearchKind>(w: Wiring, kind: K): BookingTool<K>
     .filter((booking) => booking.kind === kind && counts(booking))
     .map((booking) => {
       const settled = isSettled(booking);
+      // The booking as a search: the lines a tool shows with Change, and what its links carry.
+      const search = settled ? null : proposalForBooking(booking, w.booking);
       return {
         bookingId: booking.id,
         title: booking.title,
         statusLabel: STATUS_LABELS[booking.status],
         settled,
         actBy: actByOf(w, kind, booking),
-        links: settled ? [] : handoffLinks(booking, w.booking),
+        links: search ? handoffLinks(search, w.booking) : [],
+        search,
       };
     });
   return { kind, tool: TOOL_FOR_KIND[kind], proposals, bookings, actBy: actByOf(w, kind, null) };

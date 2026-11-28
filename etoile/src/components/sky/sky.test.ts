@@ -470,7 +470,7 @@ describe("motion (DESIGN.md section 11)", () => {
     const pulse = rules.filter((rule) => /animation\s*:\s*sk-pulse/.test(rule.body)).map((rule) => rule.selector);
     expect(pulse.length).toBe(2);
     expect(pulse).toContain(".motion .sk-stars[data-live]:not([data-rings]) .cs-pulse");
-    expect(pulse).toContain(".motion .sk-ring");
+    expect(pulse).toContain(".motion .sk-stars > .sk-rings > .sk-ring");
     // a thumbnail is drawn by <ConstellationFigure>, which is marked still and never live
     const thumb = renderToString(h(PlanThumbnail, { place: PLACES.austin, night: WHEN.kickoffFirstNight, seed: SEEDS.kickoff, stars: kickoffThings() }));
     expect(thumb).toContain('data-still=""');

@@ -185,13 +185,16 @@ export function Constellation({ seed, stars, width, height, options, wide, frame
     <div ref={ref} className={cx("sk-stars", seen && "is-seen", box.fitted && "is-fitted", className)} data-live="" data-rings={ring ? "" : undefined} aria-busy={pending || undefined}>
       {shape && ring ? (
         <span className="sk-rings" aria-hidden="true">
-          {[ring.width, ring.width2].map((stroke, i) => (
-            <span
-              key={i}
-              className={i === 0 ? "sk-ring" : "sk-ring sk-ring-2"}
-              style={{ left: shape.cx - ring.r, top: shape.cy - ring.r, width: ring.r * 2, height: ring.r * 2, borderWidth: stroke, borderColor: STAR_COLOURS.gold }}
-            />
-          ))}
+          {[ring.width, ring.width2].map((stroke, i) => {
+            // each ring is a small picture of its own (so its stroke is drawn exactly as the
+            // drawing's is), moved as one element
+            const half = ring.r + stroke;
+            return (
+              <svg key={i} className={i === 0 ? "sk-ring" : "sk-ring sk-ring-2"} width={half * 2} height={half * 2} viewBox={`${-half} ${-half} ${half * 2} ${half * 2}`} style={{ left: shape.cx - half, top: shape.cy - half }} focusable="false">
+                <circle r={ring.r} fill="none" stroke={STAR_COLOURS.gold} strokeWidth={stroke} />
+              </svg>
+            );
+          })}
         </span>
       ) : null}
       <ConstellationDrawing layout={layout} id={id} label={sentence} href={pending ? undefined : href} hrefLabel={hrefLabel} draw={drawing} />
