@@ -475,11 +475,16 @@ test("the tabs reach every page of the signed-in app, on a phone and on a wide s
   // usually one; the count itself belongs to the Home feature.)
   await page.goto("/heads-up");
   await expect(page.getByRole("heading", { name: "Heads up", level: 1 })).toBeVisible();
-  const tabName = (await nav.getByRole("link", { name: /^Heads up/ }).getAttribute("aria-label")) ?? (await nav.getByRole("link", { name: /^Heads up/ }).innerText());
+  // The page's sentence and the tab's badge each stream in on their own, so neither is read
+  // once and trusted: the sentence is waited for, then the badge is expected to agree with it.
+  const sentence = page.locator("main p").filter({ hasText: /^(Nothing needs you right now\.|Just one thing needs you\.|\w+ things need you\.)/ });
+  await expect(sentence).toBeVisible();
+  const said = (await sentence.innerText()).trim();
+  const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+  const count = said.startsWith("Nothing") ? 0 : said.startsWith("Just one") ? 1 : Math.max(WORDS.indexOf(said.split(" ")[0]), Number(said.split(" ")[0]) || 0);
   const badge = nav.getByLabel(/^\d+ needs? you$/);
-  const count = (await badge.count()) === 0 ? 0 : Number((await badge.innerText()).trim());
-  const sentence = count === 0 ? /^Nothing needs you right now\./ : count === 1 ? /^Just one thing needs you\./ : /^\w+ things need you\./;
-  await expect(page.getByText(sentence), `the tab says "${tabName.replace(/\s+/g, " ")}"`).toBeVisible();
+  if (count === 0) await expect(badge, `the page says "${said}"`).toHaveCount(0);
+  else await expect(badge, `the page says "${said}"`).toHaveText(String(count));
   // You: the person's own page, reached from the tab and from the initial in the top bar.
   await nav.getByRole("link", { name: "You", exact: true }).click();
   await expect(page).toHaveURL("/you");
