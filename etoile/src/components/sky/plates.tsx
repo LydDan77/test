@@ -387,7 +387,8 @@ export function FirstRunPlate({ place, night, title = "Every plan starts as a fe
   return (
     <section className={cx("sk-plate sk-hero sk-empty", className)} data-roomy={roomy ? "" : undefined} aria-label={label}>
       <Sky width={358} height={226} options={options} />
-      <MarkLit className="sk-mark-big" />
+      {/* sized here with utilities: MarkLit sets its own size with utilities, which a rule in sky.css cannot outweigh */}
+      <MarkLit className={cx("sk-mark-big", roomy && "rail:h-[264px] rail:w-[330px]")} />
       <p className="sk-empty-words">
         <b>{title}</b> {children}
       </p>

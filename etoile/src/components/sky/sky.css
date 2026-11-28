@@ -1188,10 +1188,6 @@
       min-height: 30rem;
       padding-bottom: 40px;
     }
-    .sk-empty[data-roomy] .sk-mark-big {
-      width: 330px;
-      height: 264px;
-    }
     .sk-empty[data-roomy] .sk-empty-words {
       max-width: 26rem;
       font-size: var(--text-17);
@@ -1329,6 +1325,10 @@
   /* a sky that is off screen holds still: its twinkle and whatever is falling */
   .motion .sk-sky[data-away] .twinkle,
   .motion .sk-sky[data-away] .sk-wx-fall {
+    animation-play-state: paused;
+  }
+  /* …and so does the colon of the clock that stands on it */
+  .motion .sk-sky[data-away] ~ * .sk-colon {
     animation-play-state: paused;
   }
   /* the clock: the colon dims and returns on a 2s step; when the minute turns, the digits drop in and the 24-hour time follows */

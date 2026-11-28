@@ -3,7 +3,7 @@ import "server-only";
 import { isIP } from "node:net";
 import { ipAddress } from "@vercel/functions";
 import { io } from "next/cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 /**
  * The current time, on the server. Use this instead of a bare `new Date()` in a Server
@@ -18,7 +18,39 @@ import { headers } from "next/headers";
  */
 export async function requestNow(): Promise<Date> {
   await io();
+  if (pretendTimeAllowed()) {
+    const pretend = (await cookies()).get(PRETEND_NOW_COOKIE)?.value;
+    const at = pretend ? pretendNowFrom(pretend) : null;
+    if (at) return at;
+  }
   return new Date();
+}
+
+/**
+ * For looking at a screen on another day (travel day, the week after a trip): outside
+ * production, a cookie named `etoile_now` holding an ISO time makes requestNow() answer that
+ * time for pages. `node scripts/shot.mjs <path> --now 2026-12-19T15:00:00Z` (or `--days 23`)
+ * sets it, and an end-to-end spec can set it with `context.addCookies`. Server actions and
+ * route handlers that call `new Date()` are not affected, and a deployed app ignores the cookie
+ * (set E2E_TIME_TRAVEL=1 to allow it for a production build under test, never on a real site).
+ */
+export const PRETEND_NOW_COOKIE = "etoile_now";
+
+function pretendTimeAllowed(env: Record<string, string | undefined> = process.env): boolean {
+  return env.NODE_ENV !== "production" || env.E2E_TIME_TRAVEL === "1";
+}
+
+/** The instant a pretend-time cookie names, or null when it is not a full ISO date and time. */
+export function pretendNowFrom(value: string): Date | null {
+  let text: string;
+  try {
+    text = decodeURIComponent(value).trim();
+  } catch {
+    return null;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(text)) return null;
+  const at = new Date(text);
+  return Number.isNaN(at.getTime()) ? null : at;
 }
 
 /** What clientIp() gives when no trustworthy address is known. Every such request shares it. */

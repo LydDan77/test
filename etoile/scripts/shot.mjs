@@ -32,6 +32,10 @@
 //   --signed-out       do not sign in at all
 //   --allow-errors     exit 0 even when the page is an error page or a redirect
 //   --tz <zone>        browser time zone (default America/Chicago)
+//   --now <ISO time>   look at the page as if it were this moment (2026-12-19T15:00:00Z): the
+//                      server's clock for pages (the etoile_now cookie) and the browser's clock
+//   --days <n>         the same, n days from now at this time of day (a fresh account's example
+//                      plan starts 23 days out: --days 23 is its travel day, --days 33 after it)
 //   --wait <ms>        extra time to wait before each screenshot (default 0)
 //   --out <dir>        where to save (default: $SHOTS_DIR, or the session's shots folder)
 //
@@ -76,11 +80,12 @@ function usage(message) {
   if (message) console.error(`shot: ${message}\n`);
   console.error("usage: node scripts/shot.mjs <path> [--name label] [--exact] [--user existing@email]");
   console.error("       [--password text] [--signed-out] [--allow-errors] [--tz zone] [--wait ms] [--out dir]");
+  console.error("       [--now ISO-time | --days n]");
   process.exit(message ? 2 : 0);
 }
 
 function parseArgs(argv) {
-  const options = { path: null, name: null, exact: false, user: null, password: TEST_PASSWORD, signedOut: false, allowErrors: false, tz: "America/Chicago", wait: 0, out: null };
+  const options = { path: null, name: null, exact: false, user: null, password: TEST_PASSWORD, signedOut: false, allowErrors: false, tz: "America/Chicago", wait: 0, out: null, now: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -98,6 +103,15 @@ function parseArgs(argv) {
     else if (arg === "--tz") options.tz = value();
     else if (arg === "--wait") options.wait = Number(value());
     else if (arg === "--out") options.out = value();
+    else if (arg === "--now") {
+      const at = new Date(value());
+      if (Number.isNaN(at.getTime())) usage("--now needs an ISO time, for example 2026-12-19T15:00:00Z");
+      options.now = at;
+    } else if (arg === "--days") {
+      const days = Number(value());
+      if (!Number.isFinite(days)) usage("--days needs a number");
+      options.now = new Date(Date.now() + days * 86_400_000);
+    }
     else if (arg.startsWith("--")) usage(`unknown option ${arg}`);
     else if (options.path === null) options.path = arg;
     else usage(`unexpected argument ${arg}`);
@@ -314,7 +328,9 @@ async function main() {
     for (const [device, settings] of Object.entries(VIEWPORTS)) {
       for (const colorScheme of SCHEMES) {
         const context = await browser.newContext({ ...common, ...settings, colorScheme, storageState });
+        if (options.now) await context.addCookies([{ name: "etoile_now", value: options.now.toISOString(), url: BASE_URL }]);
         const page = await context.newPage();
+        if (options.now) await page.clock.setFixedTime(options.now);
         page.on("pageerror", (error) => problems.add(`page error: ${error.message}`));
         page.on("console", (message) => {
           if (message.type() === "error") problems.add(`console error: ${message.text()}`);

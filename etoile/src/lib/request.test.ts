@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const requestHeaders = new Map<string, string>();
 vi.mock("next/headers", () => ({
   headers: async () => ({ get: (name: string) => requestHeaders.get(name.toLowerCase()) ?? null }),
+  cookies: async () => ({ get: () => undefined }),
 }));
 
-import { UNKNOWN_ADDRESS, clientIp, clientIpFrom, normalizeAddress, platformTimeZone } from "./request";
+import { UNKNOWN_ADDRESS, clientIp, clientIpFrom, normalizeAddress, platformTimeZone, pretendNowFrom } from "./request";
 
 const reader = (values: Record<string, string>) => ({ get: (name: string) => values[name.toLowerCase()] ?? null });
 
@@ -107,5 +108,20 @@ describe("clientIp", () => {
     expect(await platformTimeZone()).toBeNull();
     requestHeaders.set("x-vercel-ip-timezone", " America/Denver ");
     expect(await platformTimeZone()).toBe("America/Denver");
+  });
+});
+
+describe("pretendNowFrom", () => {
+  it("reads a full ISO time, with Z or an offset", () => {
+    expect(pretendNowFrom("2026-12-19T15:00:00Z")?.toISOString()).toBe("2026-12-19T15:00:00.000Z");
+    expect(pretendNowFrom("2026-12-19T15:00:00.000Z")?.toISOString()).toBe("2026-12-19T15:00:00.000Z");
+    expect(pretendNowFrom("2026-12-19T09:00:00-06:00")?.toISOString()).toBe("2026-12-19T15:00:00.000Z");
+    expect(pretendNowFrom(encodeURIComponent("2026-12-19T15:00:00Z"))?.toISOString()).toBe("2026-12-19T15:00:00.000Z");
+  });
+
+  it("answers null for anything else", () => {
+    for (const value of ["", "tomorrow", "2026-12-19", "2026-12-19T15:00:00", "1766156400000", "%E0%A4%A", "2026-13-45T99:00:00Z"]) {
+      expect(pretendNowFrom(value), value).toBeNull();
+    }
   });
 });

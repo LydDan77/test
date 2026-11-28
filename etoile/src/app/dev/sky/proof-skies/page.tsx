@@ -19,7 +19,7 @@ const KINDS: [HorizonKind, string, string, { lat: number; lon: number; seed: num
   ["mountains", "Mountains", "Denver", { lat: 39.74, lon: -104.99, seed: 15, at: "2027-02-13T00:58:00Z" }],
   ["desert", "Desert", "Phoenix", { lat: 33.45, lon: -112.07, seed: 19, at: "2027-03-20T02:12:00Z" }],
   ["snow", "Snow country", "Lutsen", { lat: 47.65, lon: -90.71, seed: 23, at: "2027-01-30T23:44:00Z" }],
-  ["plains", "Open plains (added in the app)", "Omaha", { lat: 41.26, lon: -95.93, seed: 29, at: "2026-09-13T00:55:00Z" }],
+  ["plains", "Open plains (not in the design; not yet given to any place)", "Omaha", { lat: 41.26, lon: -95.93, seed: 29, at: "2026-09-13T00:55:00Z" }],
   ["lake", "A plain lake", "Annecy", { lat: 45.9, lon: 6.13, seed: 17, at: "2026-08-14T19:10:00Z" }],
 ];
 

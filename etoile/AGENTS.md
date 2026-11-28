@@ -106,8 +106,20 @@ the words people see) and the drawn screens beside it. This is the short version
 your sky.**
 
 **Look before you build:** open `/dev/kit` (every component, every state; `/dev/kit/flow` is one
-whole step of a flow) and `/dev/sky` (skies, constellations, clocks). Each component's file
-starts with what it is for and how to call it.
+whole step of a flow) and `/dev/sky` (skies, constellations, clocks; `/dev/sky/home` is the whole
+of Home as drawn, inside the shell; `/dev/sky/trip`, `/dev/sky/page`, `/dev/sky/your-sky`,
+`/dev/sky/keepsake` the other drawn screens' sky parts). Each component's file starts with what
+it is for and how to call it. Real screens built this way: Home (`src/features/home/home.tsx`),
+Trips, Heads up, You and Your sky (`src/app/(app)/`), the landing page.
+
+The system has two halves and they are joined: paper (`ui/`, `shell/`, `brand/`) and sky
+(`sky/`, with its pure halves `src/lib/sky` and `src/lib/constellation`). A paper component
+that shows a picture takes it as a slot and the sky half fills it: `<PlanRow thumb>` and
+`<PageCard thumb>` take a `<PlanThumbnail>`, `<NoteRow lead>` and `<ItemCard lead>` a
+`<SmallSky>`, `<PictureCard picture>` a `<PlacePicture>`, `<FlowScaffold after>` an
+`<AfterCard>`. Never leave a slot as flat night. Parts both halves show exist once: the time
+lockup (`sky/lockup.tsx`, drawn by a clock and by `<Time variant="lockup">`), the glass tag
+(`.sk-glass`, drawn by `<GlassTag>` and by the sky's own tags), `countWord()`.
 
 ### The ten rules (DESIGN.md section 14)
 
@@ -151,6 +163,14 @@ starts with what it is for and how to call it.
   height). Figtree is the default. `moment` puts a line in Fraunces: only for moments at 20px
   and up (the greeting, a trip's name, the question in a step). `font-code` is the mono, for the
   24-hour time and web addresses. Type is in rem, so a person's larger text setting is kept.
+  - A size brings its token's line height. Where the design gives a size another one, say both:
+    `rail:text-24 rail:leading-[1.42]`. A bare `rail:text-24` quietly tightens the line.
+  - `moment` is a utility, and a utility beats a component rule. So a Fraunces line inside a
+    sky does not take `moment`: its `sk-` rule in `sky.css` sets the family (a kept trip's name
+    is italic 400, a cover's name is tighter). On paper, change a moment line with utilities.
+  - Boxes around words are in rem too (`min-h-[1.625rem]`, never `h-[26px]`): at 200% text the
+    words must still be inside their glass, their block, their bar. Nothing is cut with an
+    ellipsis that a person needs to read (a flow's bar and a toast wrap instead).
 - **Space:** Tailwind's numbers are fixed steps of 4px (`p-4` is 16, `gap-3` is 12, `mt-7` is
   28). The page's side margin is 16; a card's padding is 16; sections are 28 apart.
 - **Shape and depth:** `rounded-sheet` 28, `rounded-card` 24, `rounded-tile` 20, `rounded-chip`
@@ -160,6 +180,18 @@ starts with what it is for and how to call it.
 - **Touch:** nothing pressable under 44px either way (`min-h-11`); a card's own button is 52;
   the one main button is 56 (`<Button size="main">`).
 - **Motion:** behind `motion:` always (`motion:animate-rise`, `motion:transition-transform`).
+  Anything that loops (a sky's twinkle and weather, the ring of the star that needs you) is
+  paused while it is off screen, and a picture drawn once on the server (a thumbnail, a small
+  sky) does not move at all. If the page's scripts never arrive, `motion` is taken away after
+  five seconds, so no picture waits for ever to draw itself.
+- **Focus:** the ring is `--focus`: `--star-ink` on paper, pale starlight (`--focus-sky`) for
+  anything pressed inside a sky, in both themes. Do not remove it. A ring drawn by hand (on a
+  wrapper, on a peer) is `outline-3 outline-offset-3 outline-focus`. The page's foot is covered
+  by the tab bar or a flow's pinned button: `scroll-padding-bottom` on `<html>` keeps a focused
+  control clear of it.
+- **Contrast themes:** edges here are box-shadows, which forced-colours mode removes. The block
+  at the foot of `globals.css` gives fields, buttons, cards and plates an outline back. A new
+  shape that says "chosen" with a fill takes `data-mark=""`.
 
 ### Which component to reach for
 
@@ -176,10 +208,10 @@ for another site add `external` (it opens in a new tab).
 | The one action of a screen or step | `<Button kind="primary" size="main">` on paper, `kind="light"` on a sky |
 | A quieter action; "Paste confirmation"; the other answer on a sky | `<Button>` (soft), `kind="outline"`, `kind="glass"` (`<ButtonPair>` for two side by side) |
 | Back, close, share; "Change"; "See everything…" | `<RoundButton>`, `<ChangeButton what>`, `<MoreButton>` |
-| A button that is working | `<Button busy busyLabel="Opening Kayak…">` (no spinners) |
+| A button that is working | `<Button busy busyLabel="Opening Kayak…">` (no spinners). It is `aria-disabled`, not `disabled`, so the keyboard's focus stays on it |
 | Where something stands | `<Status kind="done\|going\|wait\|none\|plain\|next">words</Status>`: always a word plus a shape |
 | A tool as a tile; the grid of tiles | `<ToolTile>`, `<Tiles>`; names, icons and order from `TOOLS` / `toolMeta()` (`ui/tools`) |
-| A thing to do or to know, as a card | `<ItemCard>`; `next` for the one gold card; `why` and `from` on Heads up |
+| A thing to do or to know, as a card | `<ItemCard>`; `next` for the one gold card; `why` and `from` on Heads up; its icon from `noteIcon(item.category)`, and for a note about a place `lead={<SmallSky …><NoteIcon category /></SmallSky>}` (`ui/note-icons`) |
 | A plain card; a card that opens with a picture; the family's page on Home; "Questions?" | `<Card>`, `<PictureCard>`, `<PageCard>`, `<WhoCard>`, `<AskCard>` |
 | Rows in one card | `<RowList>` with `<NoteRow>`, `<DayRow>`, `<BringRow>`, `<StopRow>`; `<WhoIsList>` + `<WhoIsRow>`; `<PeopleGrid>` + `<PersonCell>` |
 | What the app already knows, with Change and the reason | `<LookList>` + `<LookRow because change>` |
@@ -190,25 +222,56 @@ for another site add `external` (it opens in a new tab).
 | Typing | `<TextInput>`, `<TextArea>`, `<DateInput>`, `<TimeInput>`, `<MoneyInput>`, `<Select>`, `<NumberStepper>`, in a `<FieldStack>`; each takes `label`, `hint`, `error`, `optional` |
 | A place or an airport (gives a `PlaceRef`) | `<PlaceField>`, `<AirportField>` (`ui/place-field`, client) |
 | One of a few; on or off | `<RadioCards>` (one tap), `<Segmented>`, `<Switch>`, `<Checkbox>` |
-| A time | `<Time at tz user>` in a sentence; `variant="lockup"` standing alone (`size="s"` a stop, `"l"` the one big time) |
+| A time | `<Time at tz user>` in a sentence; `variant="lockup"` standing alone (`size="s"` a stop, `"l"` the one big time). The words a screen reader hears are inside the `<time>`: never put an `aria-label` on one |
 | A value to paste elsewhere | `<CopyChip label value mono>` |
 | A tag on a sky; a reason; a small label; a web address | `<GlassTag>`, `<Hint>`, `<Tag>`, `<Mono>` |
 | People as initials | `<Avatar>`, `<AvatarStack>` (always with the names written out) |
 | Nothing here yet; something went wrong; loading | `<EmptyState>`, `<ErrorState>`, `<Loading>` around `<SkeletonCard>` / `<SkeletonRows>` / `<SkeletonTiles>` |
 | The logo; the one closing line of a screen | `<Wordmark>`, `<Mark>` (`brand/mark`); `<ClosingLine mark={<Mark size="s" />}>` |
-| The plate of someone with no plan yet (first run, the landing page) | `<FirstPlate sky={…}>` (`brand/first-plate`) |
-| A sky, a constellation, a clock, a thumbnail, the keepsake | `src/components/sky/` (see `/dev/sky`) |
 | Light or dark | `<ThemeChoice>` |
 
+The sky half, all from `@/components/sky` (see `/dev/sky`). What to give them comes from the pure
+halves: a place with `skyPlace(plan.destination, { date })` and its moment with
+`firstNightAt(place, plan.startDate, now)` (`@/lib/sky`); a plan's stars with `seedFromId(plan.id)`
+and `planThingStars()` / `planPeopleStars()` (`@/lib/constellation`; a `PlanView` already carries
+`figure.stars`).
+
+| You need | Use |
+| --- | --- |
+| Home's night card: the next trip, the tag, the one button | `<HomePlate place night seed stars href name where meta left caption action roomy>` |
+| A trip's cover; the top of the family's page | `<TripCover>`; `<InvitationPlate>` with `<CornerLink>` |
+| The world clock | `<WorldClock roomy>` around `<ClockPane place home homeTz who reading now clock href>`; `<AddPlacePane>` beside a lone home clock; `<NowClock>` on a guest's page |
+| A plan's small picture (92px), or the page's (112 by 152) | `<PlanThumbnail>`, `size="page"` |
+| What a step will change, in a flow | `<AfterCard>` in `<FlowScaffold after>` |
+| A place by day; the sky behind a note's icon | `<PlacePicture place noon>`; `<SmallSky place at>` |
+| Travel day's "Leave home by" | `<LeavePlate>` |
+| Someone with no plan yet (first run, the landing page) | `<FirstRunPlate place night>`; with no place it is the same sky over nowhere in particular |
+| Your sky | `<YourSkyStrip href home trips>` on Home, Trips and You; `<YourSky>` / `<YourSkyEmpty>` are whole screens (below) |
+| The keepsake | `<KeepsakeCard>` on screen; `keepsakeSvg()` (`sky/keepsake-image`) is the 1080 by 1350 picture that is sent, served at `/plans/<id>/keepsake` |
+| A figure or a sky by itself | `<Constellation>` (live: fitted to its box, links, motion) or `<ConstellationFigure>` (still, server); `<Sky>` or `<SkyStill>` |
+| A plan whose things are still loading | `pending` on `<Constellation>`, `<ConstellationFigure>`, `<HomePlate>`, `<PlanThumbnail>`, with `pendingStars(seed, count)`: every slot a faint point, no lines. Never show a lit star before it is known to be lit |
+
+- A figure's box is given its height by whoever places it (every `sk-…-stars` class does): the
+  picture is laid over the box and never sizes it.
+- Links are typed routes here as well (`href: Route`).
+
 - **Server by default.** Client components: `Sheet`, `useToast`, `PlaceField`, `AirportField`,
-  `NumberStepper`, `CopyChip`, `ThemeChoice`. An icon (a function) cannot be passed from a
-  server component to a client one: render those from a client component.
+  `NumberStepper`, `CopyChip`, `ThemeChoice`; in the sky, `Sky`, `Constellation` and the clocks
+  (they measure their box, or tick). An icon (a function) cannot be passed from a server
+  component to a client one: render those from a client component.
 - `<RadioCards>`, `<Segmented>`, `<Switch>` and `<Checkbox>` are real inputs: they work in a
   plain `<form action={…}>`. Pass `onChange` only from a client component.
 - A sentence shown by a component keeps "Dec 5" and "10 AM" on one line by itself. For text you
   lay out yourself: `keepTogether()` (`ui/text`); `countWord()` spells a count ("Two").
 
 ### Laying out a screen
+
+**Home.** `<Page roomy>`, then in this order (it is also the order the keyboard meets them):
+`<ScreenTitle roomy>`, `<HomePlate roomy>`, the world clock, the bookings (`<Tiles roomy>`), a
+`<div className="wide:col-start-2 wide:row-span-2">` holding Heads up, the plan's page and "Also
+coming up", then Your sky. Every section is `<Section gap="roomy">` with `<SectionHead roomy>`.
+From 1340 `<Page roomy>` is two columns: place each part with `wide:col-start-1` or
+`wide:col-start-2` exactly as `src/app/dev/sky/home/page.tsx` does.
 
 **A list screen (a tab: Trips, Heads up, You).** The page function stays synchronous; data
 streams inside `<Suspense>` with skeletons as the fallback.
@@ -268,7 +331,18 @@ screen; fill in everything the app already knows and let the person change it.
 - A failure is `icon` plus `title` plus `lead` on the same scaffold, a filled "Try again", a soft
   alternative, then "What we're holding for you" as a `<LookList>`. Nothing is a toast.
 - The shell hides its tabs for any address under `/plans/<id>/…` and for any screen that renders
-  `<FlowScaffold>` or `<StandaloneScreen>` (Your sky, the world clock).
+  `<FlowScaffold>` or `<StandaloneScreen>` (the world clock). `<YourSky>` and `<YourSkyEmpty>`
+  are whole screens of their own: each brings its `<main>`, asks the tabs to step aside and
+  paints the page behind its 430px column night. Use one as the page itself; do not wrap it in
+  `<Page>` or `<StandaloneScreen>`.
+- How the tabs step aside: `<Standalone />` (`shell/chrome`) counts itself on `<html>`
+  (`data-bare`; `<Standalone night />` also `data-night`) and one rule in `globals.css` answers.
+  It is not React state, on purpose: do not hide the bar from a context or a prop. Never write
+  `html:has(…)` for something a screen asks of the page: Next keeps the page you came from in
+  the document, hidden, and it would go on asking.
+- In the document the tabs come before the page (from 960 they are the first thing on screen),
+  after a "Skip to the page" link. Lay a screen out in the order it is read: do not reorder
+  with CSS `order`.
 
 ### Words, and access for everyone
 
@@ -285,6 +359,10 @@ screen; fill in everything the app already knows and let the person change it.
 - The count on the Heads up tab comes from `needsYouCount()` in
   `src/components/shell/needs-you.ts`, which asks `loadNeedsYouCount()` of the Home feature: the
   same set Home's sentence counts. Change what "needs you" means there, not in the shell.
+- The system has its own browser spec, `e2e/kit.spec.ts` (the tabs stepping aside over twenty
+  loads, Home's plate at four widths, the sheet, a place field, the stepper, a busy button,
+  copy, the toast, large text, a contrast theme). If you change a part it covers, run it:
+  `E2E_MODE=dev npx playwright test e2e/kit.spec.ts`.
 
 ### Adding to the system
 
