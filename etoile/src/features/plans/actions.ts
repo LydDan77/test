@@ -22,6 +22,7 @@ import {
 } from "@/lib/domain";
 import { newId } from "@/lib/ids";
 import { defaultReplyDeadline, seededTasksFor, templateConfig } from "@/lib/templates";
+import { localDateOf } from "@/lib/time";
 import {
   defaultUnpublishOn,
   draftSite,
@@ -180,7 +181,10 @@ export async function createPlan(_prev: PlanResult | null, formData: FormData): 
     replyDeadline: null as string | null,
     isExample: false,
   };
-  plan.replyDeadline = defaultReplyDeadline(plan);
+  // "Today" for the person making the plan is today at home. Nothing a new plan starts with is
+  // dated before it: no reply deadline that has already passed, no to-do already overdue.
+  const today = localDateOf(now, origin.tz);
+  plan.replyDeadline = defaultReplyDeadline(plan, today);
 
   const { parties, people } = startingPeople(plan, user, named, now);
   // The count asked for and the names given can disagree; the larger is the better guess.
@@ -193,9 +197,9 @@ export async function createPlan(_prev: PlanResult | null, formData: FormData): 
       await tx.insert(schema.parties).values(parties);
       await tx.insert(schema.people).values(people);
       if (plan.kindsInUse.length > 0) await tx.insert(schema.bookings).values(plan.kindsInUse.map((kind) => neededBooking(plan, kind)));
-      const tasks = seededTaskRows(plan);
+      const tasks = seededTaskRows(plan, today);
       if (tasks.length > 0) await tx.insert(schema.tasks).values(tasks);
-      await tx.insert(schema.sites).values(draftSite(plan, slug, user.name));
+      await tx.insert(schema.sites).values(draftSite(plan, slug, user.name, today));
     }),
   );
   await syncPlanClocks(user, { now });
@@ -335,9 +339,13 @@ export async function updatePlan(_prev: PlanResult | null, formData: FormData): 
 
   // The reply deadline: what the person sent; otherwise it keeps following the dates for as
   // long as it is still the one the app worked out (or was never set).
-  const oldDefaultDeadline = defaultReplyDeadline(plan);
+  // "The one the app worked out" is the usual date, or the later one given to a plan that was
+  // made close to its first day. A new date is never one that has already passed.
+  const madeOn = localDateOf(plan.createdAt, plan.origin.tz);
+  const today = localDateOf(new Date(), next.origin.tz);
+  const wasDefault = plan.replyDeadline === defaultReplyDeadline(plan) || plan.replyDeadline === defaultReplyDeadline(plan, madeOn);
   if (input.replyDeadline !== undefined) next.replyDeadline = input.replyDeadline || null;
-  else if (plan.replyDeadline === oldDefaultDeadline) next.replyDeadline = defaultReplyDeadline(next);
+  else if (wasDefault && (next.startDate !== plan.startDate || next.template !== plan.template || next.workMode !== plan.workMode)) next.replyDeadline = defaultReplyDeadline(next, today);
 
   const datesChanged = next.startDate !== plan.startDate || next.endDate !== plan.endDate;
   const newKinds = next.kindsInUse.filter((kind) => !plan.kindsInUse.includes(kind));
@@ -373,8 +381,11 @@ export async function updatePlan(_prev: PlanResult | null, formData: FormData): 
 
     // The template's tasks keep the due dates the person gave them and follow the plan in the rest.
     if (datesChanged) {
+      // A task still follows the plan while its date is the one the app gave it: the usual
+      // date, or today's date on the day the plan was made close to its first day.
       const before = new Map(seededTasksFor(plan).map((task) => [task.ruleKey, task.dueDate]));
-      const after = new Map(seededTasksFor(next).map((task) => [task.ruleKey, task.dueDate]));
+      const beforeLate = new Map(seededTasksFor(plan, madeOn).map((task) => [task.ruleKey, task.dueDate]));
+      const after = new Map(seededTasksFor(next, today).map((task) => [task.ruleKey, task.dueDate]));
       const tasks = await tx
         .select({ id: schema.tasks.id, ruleKey: schema.tasks.ruleKey, dueDate: schema.tasks.dueDate })
         .from(schema.tasks)
@@ -382,7 +393,8 @@ export async function updatePlan(_prev: PlanResult | null, formData: FormData): 
       for (const task of tasks) {
         if (!task.ruleKey || !after.has(task.ruleKey)) continue;
         const due = after.get(task.ruleKey) ?? null;
-        if (task.dueDate === (before.get(task.ruleKey) ?? null) && task.dueDate !== due) {
+        const wasTheApps = task.dueDate === (before.get(task.ruleKey) ?? null) || task.dueDate === (beforeLate.get(task.ruleKey) ?? null);
+        if (wasTheApps && task.dueDate !== due) {
           await tx.update(schema.tasks).set({ dueDate: due }).where(eq(schema.tasks.id, task.id));
         }
       }

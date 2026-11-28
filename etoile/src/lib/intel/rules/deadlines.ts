@@ -13,7 +13,7 @@
 // ride are in ./people.
 
 import type { Booking } from "@/db/schema";
-import type { BookingKind } from "@/lib/domain";
+import { isSiteLive, type BookingKind } from "@/lib/domain";
 import { settleUpPlan } from "@/lib/money";
 import { counts, isSettled } from "@/lib/people/shared";
 import { clockText, dayText } from "@/lib/people/text";
@@ -92,7 +92,9 @@ export function deadlinesRule(facts: DeadlinesInput): RuleItem[] {
   const spoken = new Set<string>();
 
   if (facts.phase !== "after") {
-    for (const thing of facts.readiness.thingsLeft) {
+    // Bookings before to-dos, so a to-do about a booking that already has an item can step aside.
+    const things = [...facts.readiness.thingsLeft].sort((a, b) => Number(a.kind === "task") - Number(b.kind === "task"));
+    for (const thing of things) {
       if (thing.waiting) continue;
       const level = severityForUrgency(thing.urgency);
       const bookingId = thing.target.bookingId;
@@ -157,11 +159,11 @@ export function deadlinesRule(facts: DeadlinesInput): RuleItem[] {
         );
         continue;
       }
-      // The page is still a draft while people are being invited, or a month out: D15. Never more than a note.
+      // People are being invited and the page is not published: D15. Never more than a note.
       if (thing.kind === "page") {
         const inviting = data.people.some((person) => person.rsvpStatus !== "not_invited" && person.role !== "organizer");
-        if (!level && !inviting) continue;
-        items.push({ ...itemFromThing(thing, facts, { ruleId: "D15", category: "deadline", severity: "info", explain: "People are being invited, or the plan is a month away, and the page is not published." }), bucket: { rank: 1, label: "page not published" } });
+        if (!inviting) continue;
+        items.push({ ...itemFromThing(thing, facts, { ruleId: "D15", category: "deadline", severity: "info", explain: "People are being invited and the page with the details is not published." }), bucket: { rank: 1, label: "page not published" } });
       }
     }
 
@@ -171,7 +173,8 @@ export function deadlinesRule(facts: DeadlinesInput): RuleItem[] {
       const booking = data.bookings.find((candidate) => candidate.id === handoff.bookingId);
       if (!booking || !counts(booking) || isSettled(booking) || spoken.has(booking.id)) continue;
       spoken.add(booking.id);
-      const looked = formatDate(localDateOf(handoff.openedAt, plan.tz));
+      // She looked from home: the day is the day it was there, not at the destination.
+      const looked = formatDate(localDateOf(handoff.openedAt, plan.origin.tz));
       items.push({
         ruleId: "D2",
         subject: `left:${TOOL_OF_KIND[booking.kind]}:${booking.id}`,
@@ -218,8 +221,10 @@ export function deadlinesRule(facts: DeadlinesInput): RuleItem[] {
 
   // D16: for a week after the plan, what is left to wrap up.
   if (facts.phase === "after" && facts.daysAfterEnd !== null && facts.daysAfterEnd <= 7) {
+    // The plan's own way of settling (households for a family get-together): the payments the Money tool counts.
     const settle = settleUpPlan(data);
-    const pageUp = data.site?.status === "published";
+    // Up means up for a visitor: a page at or past its take-down day has already come down.
+    const pageUp = data.site ? isSiteLive(data.site, facts.today) : false;
     const todo: string[] = [];
     if (!settle.settled) todo.push(settle.payments.length === 1 ? "1 payment would settle the money" : `${settle.payments.length} payments would settle the money`);
     if (pageUp) todo.push("the page is still up");

@@ -1,17 +1,20 @@
-// Send ahead (product spec 10.5: D7 to D10). One item per shipment, saying where it stands.
+// Send ahead (product spec 10.5: D7 to D10, and four notes of this app's own, D17 to D20).
+// One item per shipment, saying where it stands.
 //
-//   not sent yet, ship-by within 14 days            a note: "Send the box by Thu, Dec 10."
-//   5 days before ship-by, the place not asked yet  D7, "worth a look": ask whether it will accept a parcel
-//   the day before ship-by                          D8, "worth a look": pack and label it
-//   ship-by is today, or has passed                 D9, "important", with a faster service that still works
-//   on its way                                      a note with the day it should arrive
-//   a day after it was due, not marked as arrived   D10, "worth a look"
-//   arrived at a pickup point                       "worth a look": collect it within the days it is kept
-//   the carrier reports a problem                   "important"
+//   D17  not sent yet, ship-by within 14 days            a note: "Send the box by Thu, Dec 10."
+//   D7   5 days before ship-by, the place not asked yet  "worth a look": ask whether it will accept a parcel
+//   D8   the day before ship-by                          "worth a look": pack and label it
+//   D9   ship-by is today, or has passed                 "important", with a faster service that still works
+//   D18  on its way                                      a note with the day it should arrive
+//   D10  a day after it was due, not marked as arrived   "worth a look"
+//   D19  arrived at a pickup point                       "worth a look": collect it within the days it is kept
+//   D20  the parcel is marked as having a problem        "important"
 //
 // The sentences for the nudges come from shipmentStatus() in @/lib/shipping, so this list and
 // the Send ahead screen always say the same thing. The app cannot see where a parcel is: every
 // status here is one the person set.
+//
+// After the plan is over only something sent home is followed, for two weeks.
 
 import { dayText } from "@/lib/people/text";
 import { isPickupPoint, parcelNoun } from "@/lib/shipping";
@@ -19,7 +22,14 @@ import { addDays, diffDays, formatDate, zonedToUtc, type LocalDate } from "@/lib
 import type { BriefingSeverity } from "../briefing-types";
 import { appAction, planHref, planSource, type PlanFacts, type RuleBucket, type RuleItem, type ShipmentFacts } from "./types";
 
-export type ShippingInput = Pick<PlanFacts, "plan" | "now" | "today" | "phase" | "shipments">;
+export type ShippingInput = Pick<PlanFacts, "plan" | "now" | "phase" | "daysAfterEnd" | "shipments"> & Partial<Pick<PlanFacts, "today">>;
+
+/**
+ * After the plan, something sent home is still worth following for this many days. The Heads
+ * up page and Home keep a finished plan in view for as long (see activePlans in
+ * src/features/heads-up/queries.ts), or this note would never reach them.
+ */
+export const RETURN_WINDOW_DAYS = 14;
 
 /** From this many days before the ship-by date, an unsent parcel is mentioned. */
 export const SHIP_BY_WINDOW_DAYS = 14;
@@ -48,7 +58,7 @@ function tell(shipment: ShipmentFacts, today: LocalDate): Told | null {
 
   if (status.stage === "problem") {
     return {
-      ruleId: "D10",
+      ruleId: "D20",
       severity: "alert",
       bucket: { rank: 6, label: "a problem with the parcel" },
       headline: `There is a problem with ${what}.`,
@@ -102,7 +112,7 @@ function tell(shipment: ShipmentFacts, today: LocalDate): Told | null {
       };
     }
     return {
-      ruleId: "D8",
+      ruleId: "D17",
       severity: "info",
       bucket: { rank: 1, label: "ship-by day within two weeks" },
       headline: `Send ${what} by ${dayText(shipByDate)}.`,
@@ -125,7 +135,7 @@ function tell(shipment: ShipmentFacts, today: LocalDate): Told | null {
       };
     }
     return {
-      ruleId: "D10",
+      ruleId: "D18",
       severity: "info",
       bucket: { rank: 1, label: "on its way" },
       headline: target ? `${your} ${n === 1 ? "is on its way and" : "are on their way and"} should arrive ${dayText(target)}.` : `${your} ${n === 1 ? "is on its way" : "are on their way"}.`,
@@ -138,7 +148,7 @@ function tell(shipment: ShipmentFacts, today: LocalDate): Told | null {
 
   if (status.stage === "delivered" && details.destinationType && isPickupPoint(details.destinationType) && status.nudge) {
     return {
-      ruleId: "D10",
+      ruleId: "D19",
       severity: "caution",
       bucket: { rank: 2, label: "waiting at a pickup point" },
       headline: status.nudge,
@@ -157,11 +167,18 @@ function tell(shipment: ShipmentFacts, today: LocalDate): Told | null {
  *   // [{ ruleId: "D10", headline: "Your box is on its way and should arrive Mon, Dec 21.", action: { label: "Mark as arrived", … }, … }]
  */
 export function shippingRule(facts: ShippingInput): RuleItem[] {
-  const { plan, now, today } = facts;
+  const { plan, now } = facts;
   if (facts.phase === "draft" || facts.phase === "archived") return [];
   const items: RuleItem[] = [];
   for (const shipment of facts.shipments) {
-    const told = tell(shipment, today);
+    // Once the plan is over, what was sent there no longer matters. What was sent home still does, for a while.
+    if (facts.phase === "after" && (shipment.details.direction !== "return" || (facts.daysAfterEnd ?? 0) > RETURN_WINDOW_DAYS)) continue;
+    // A box never sent is no longer worth a word once the day it had to be there has gone.
+    const neededBy = shipment.details.direction === "outbound" ? (shipment.details.arrivalDate ?? plan.startDate) : null;
+    const notGone = shipment.status.stage === "planned" || shipment.status.stage === "packed";
+    if (notGone && neededBy && diffDays(neededBy, shipment.today) > 0) continue;
+    // Each shipment's own today: where it ships from until it has gone.
+    const told = tell(shipment, shipment.today);
     if (!told) continue;
     const label = told.actionLabel ?? shipment.status.action?.label ?? "Open Send ahead";
     items.push({
@@ -172,7 +189,8 @@ export function shippingRule(facts: ShippingInput): RuleItem[] {
       bucket: told.bucket,
       headline: told.headline,
       detail: told.detail,
-      why: `For your ${lowerFirst(shipment.booking.title)}`,
+      // Her own name for it, as she wrote it: "For Theo's skis".
+      why: `For ${shipment.booking.title}`,
       explain: told.explain,
       affects: { bookingId: shipment.booking.id, ...(told.when ? { date: told.when } : {}) },
       when: told.when ? laterOf(zonedToUtc(`${told.when}T17:00`, plan.tz), now) : null,
@@ -186,4 +204,3 @@ export function shippingRule(facts: ShippingInput): RuleItem[] {
 }
 
 const laterOf = (a: Date, b: Date) => (a.getTime() >= b.getTime() ? a : b);
-const lowerFirst = (text: string) => (text ? text[0].toLowerCase() + text.slice(1) : text);

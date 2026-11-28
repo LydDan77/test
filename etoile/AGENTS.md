@@ -14,9 +14,10 @@ Read this before you write anything. It is the short version of the build spec. 
 (project, database, accounts, time library, tooling) exists; everything else is being built by
 several engineers at the same time, in this one tree.
 
-**There is no visual identity yet.** The pages that exist are bare on purpose. Do not add design
-tokens, a component library or styled screens until the build spec's section 2 says the look is
-chosen. Until then a page is semantic HTML, real labels, a few plain utility classes.
+**The look is chosen and built.** Every screen is made from the design system in
+`src/components/` (see "Design: building a screen" below, and the gallery at `/dev/kit`). Do not
+style one-off markup in a feature folder: if a screen needs something the system lacks, add it to
+the system.
 
 ## Commands
 
@@ -51,8 +52,10 @@ npx eslint src/features/people             # lint your own files
   - It exits 1 when the page answered with an error or sent the browser somewhere else (to
     sign-in, say): the picture is saved, but it is not a picture of your page. `--allow-errors`
     if an error page is what you meant to shoot.
-  - A page whose content scrolls inside a full-height shell (a phone layout with a fixed tab
-    bar) is still captured whole: the tool makes the window as tall as the content.
+  - A long page is captured whole, with the fixed tab bar (or the rail) at the foot of the
+    picture, as the drawn screens show it: the tool makes the window as tall as the page.
+  - Hold each picture next to the drawn screen it corresponds to (`design-final/*.png` in the
+    session's scratchpad) and fix the differences.
 - **Do not run** `npm install`, `next build`, `drizzle-kit generate`, `npm run e2e`, or a
   formatter over the whole tree. Dependencies and the database schema are frozen. If you need a
   package or a column, say so in your report. (The schema has three migrations: `0000_init`,
@@ -70,8 +73,10 @@ src/app/                 routes only: page.tsx, layout.tsx, route.ts. Thin. No l
   (app)/                 signed-in app: plans/, plans/[planId]/{flights,stay,car,…}, heads-up/, you/
   (site)/[slug]/         public share pages
   api/                   route handlers: health, typeahead, exports
+  dev/                   /dev/kit and /dev/sky: the design system's galleries (not in production)
 src/features/<feature>/  one folder per feature: components, actions.ts, queries.ts
-src/components/          shared React pieces (ui/ belongs to the design-system task)
+src/components/          the design system: ui/ (components), shell/ (tabs, rail, page column),
+                         brand/ (mark, wordmark), sky/ (skies, constellations, clocks, keepsake)
 src/lib/                 pure logic, no React: time/, domain/, auth/, guest/, cache.ts, rate-limit.ts, …
 src/db/                  schema.ts (frozen), index.ts (getDb), people.ts (removePerson), testing.ts (createTestDb)
 drizzle/                 generated migrations (frozen)
@@ -92,6 +97,202 @@ scripts/                 dev-ensure.sh, shot.mjs
   90 days at most.
 - If the development server shows an error from a file you do not own, wait a minute and try
   again: someone is in the middle of an edit.
+
+## Design: building a screen
+
+The authority is `design-final/DESIGN.md` in the session's scratchpad (everything visual, and
+the words people see) and the drawn screens beside it. This is the short version. The idea:
+**every trip is a constellation; every yes lights a star; when the trip is over you keep it in
+your sky.**
+
+**Look before you build:** open `/dev/kit` (every component, every state; `/dev/kit/flow` is one
+whole step of a flow) and `/dev/sky` (skies, constellations, clocks). Each component's file
+starts with what it is for and how to call it.
+
+### The ten rules (DESIGN.md section 14)
+
+1. **One sentence, one button.** Every screen opens by saying, in words a neighbour would use,
+   the thing to do next, with one filled button. Everything else is quieter.
+2. **A star is a yes.** A thing settled, or a person coming. Never a rating, a favourite, a
+   badge, a bullet, a loading mark or a decoration. For a thing in a plan, lit means a tick and
+   a tick means lit.
+3. **One plan, one figure.** One seed, one row of slots, read by thing or by person. A screen
+   that needs a second shape for the same trip is wrong.
+4. **Stars live in the sky; ticks live on paper.** In a night picture: lit, hollow, ringed. On
+   paper: a word plus a tick, a half circle or a dashed circle (`<Status>`). Only two small
+   stars ever leave the sky (`<StarGlyph>`): the ringed star beside "needs you" and in a flow
+   bar; the lit star in a toast, on "You're coming" and in a flow bar.
+5. **Five kinds of sky, each with one job** (a clock, a plate, a place picture, a small sky,
+   Your sky). Weather falls only in clocks. Gold and lines only on plates and in Your sky.
+6. **Sky for looking, paper for doing.** Lists, forms and choices are dark ink on paper; a sky
+   never carries one. On a sky only these can be pressed: the one white main button, one glass
+   button beside it, round glass buttons in a cover's corners, the gold tag, a named hollow
+   star, a whole picture as one link. A gold tag is always pressable; a tag that cannot be
+   pressed is glass.
+7. **Gold means light, and one thing glows per paper screen:** the first thing that needs you,
+   as its card (`<ItemCard next>`) and, on a trip, as its tool's tile. A second thing that needs
+   you, and anything that is only a suggestion, is a white card with a soft button.
+8. **One constellation at full size per screen,** and under it the same thing as a plain list
+   with buttons. The picture celebrates; the list does the work.
+9. **A figure never rearranges and never moves.** Stars are only added. Only the tag moves.
+10. **Every time that stands on its own is shown both ways** (`<Time variant="lockup">`), the
+    24-hour time smaller, directly beneath; a time inside a sentence is written once
+    (`<Time>`). Every fact from outside says where it came from and when. A city is never cut.
+    Three colours, two typefaces and a mono, ten sizes, steps of four: if a screen needs an
+    eleventh size or a fourth colour, the screen is wrong.
+
+### Tokens, as utilities (`src/app/globals.css`)
+
+- **Colour:** only the tokens exist (`bg-surface`, `text-ink-2`, `border-line`, `bg-next-bg`,
+  `text-on-plate-2` …); there is no default palette. Night (`ink`, `primary`), snow (`bg`,
+  `surface`, `surface-2`, `surface-3`, `line`), starlight (`star`, `star-ink`, `next-*`).
+  Never green, blue or red for a status or an error.
+- **Type:** ten sizes and no others: `text-13 15 17 18 20 24 28 32 40 56` (each carries its line
+  height). Figtree is the default. `moment` puts a line in Fraunces: only for moments at 20px
+  and up (the greeting, a trip's name, the question in a step). `font-code` is the mono, for the
+  24-hour time and web addresses. Type is in rem, so a person's larger text setting is kept.
+- **Space:** Tailwind's numbers are fixed steps of 4px (`p-4` is 16, `gap-3` is 12, `mt-7` is
+  28). The page's side margin is 16; a card's padding is 16; sections are 28 apart.
+- **Shape and depth:** `rounded-sheet` 28, `rounded-card` 24, `rounded-tile` 20, `rounded-chip`
+  14, `rounded-pill`. `shadow-card` (paper), `shadow-sky` (night), `shadow-float` (sheets,
+  toasts). Paper has no borders: an edge is `edge`, `edge-strong`, `edge-next` or `edge-glass`.
+- **Width:** two breakpoints, `rail:` (960) and `wide:` (1340). Nothing else.
+- **Touch:** nothing pressable under 44px either way (`min-h-11`); a card's own button is 52;
+  the one main button is 56 (`<Button size="main">`).
+- **Motion:** behind `motion:` always (`motion:animate-rise`, `motion:transition-transform`).
+
+### Which component to reach for
+
+All in `src/components/ui/` unless said. Give any pressable one an `href` and it is a link;
+without one it is a button (`type="button"` unless you say `submit`). The `href` is a typed
+route, like `<Link>`'s: for a path built from a variable write ``href={`/plans/${id}` as Route}``;
+for another site add `external` (it opens in a new tab).
+
+| You need | Use |
+| --- | --- |
+| A screen with tabs; its column and top bar | `<Page>` (`shell/page`); `<Page roomy>` for Home; under a cover `<Page bar={false} bleed>` with the paper in `<PaperOverCover>` |
+| A screen's title and its one sentence | `<ScreenTitle title>sentence</ScreenTitle>` |
+| A section and its heading (with "See all", or a note like "7 of 9") | `<Section>`, `<SectionHead title link note star big live>`, `<SectionSub>` |
+| The one action of a screen or step | `<Button kind="primary" size="main">` on paper, `kind="light"` on a sky |
+| A quieter action; "Paste confirmation"; the other answer on a sky | `<Button>` (soft), `kind="outline"`, `kind="glass"` (`<ButtonPair>` for two side by side) |
+| Back, close, share; "Change"; "See everything…" | `<RoundButton>`, `<ChangeButton what>`, `<MoreButton>` |
+| A button that is working | `<Button busy busyLabel="Opening Kayak…">` (no spinners) |
+| Where something stands | `<Status kind="done\|going\|wait\|none\|plain\|next">words</Status>`: always a word plus a shape |
+| A tool as a tile; the grid of tiles | `<ToolTile>`, `<Tiles>`; names, icons and order from `TOOLS` / `toolMeta()` (`ui/tools`) |
+| A thing to do or to know, as a card | `<ItemCard>`; `next` for the one gold card; `why` and `from` on Heads up |
+| A plain card; a card that opens with a picture; the family's page on Home; "Questions?" | `<Card>`, `<PictureCard>`, `<PageCard>`, `<WhoCard>`, `<AskCard>` |
+| Rows in one card | `<RowList>` with `<NoteRow>`, `<DayRow>`, `<BringRow>`, `<StopRow>`; `<WhoIsList>` + `<WhoIsRow>`; `<PeopleGrid>` + `<PersonCell>` |
+| What the app already knows, with Change and the reason | `<LookList>` + `<LookRow because change>` |
+| A seller's site to open; one of a few big choices; another plan | `<WhereRow>`, `<ChoiceRow>`, `<PlanRow>` |
+| A guided flow (a tool) | `<FlowScaffold>`; its parts `<FlowBar>`, `<Steps>`, `<FlowIntro>`, `<Assure>`, `<PasteCard>` |
+| A question asked over the screen ("Did you book it?") | `<Sheet>` (`ui/sheet`, client) with up to three `<Answer>` (`ui/sheet-paper`) |
+| Good news that a star has come on | `useToast()` (`ui/toast`); never for a mistake or a failure |
+| Typing | `<TextInput>`, `<TextArea>`, `<DateInput>`, `<TimeInput>`, `<MoneyInput>`, `<Select>`, `<NumberStepper>`, in a `<FieldStack>`; each takes `label`, `hint`, `error`, `optional` |
+| A place or an airport (gives a `PlaceRef`) | `<PlaceField>`, `<AirportField>` (`ui/place-field`, client) |
+| One of a few; on or off | `<RadioCards>` (one tap), `<Segmented>`, `<Switch>`, `<Checkbox>` |
+| A time | `<Time at tz user>` in a sentence; `variant="lockup"` standing alone (`size="s"` a stop, `"l"` the one big time) |
+| A value to paste elsewhere | `<CopyChip label value mono>` |
+| A tag on a sky; a reason; a small label; a web address | `<GlassTag>`, `<Hint>`, `<Tag>`, `<Mono>` |
+| People as initials | `<Avatar>`, `<AvatarStack>` (always with the names written out) |
+| Nothing here yet; something went wrong; loading | `<EmptyState>`, `<ErrorState>`, `<Loading>` around `<SkeletonCard>` / `<SkeletonRows>` / `<SkeletonTiles>` |
+| The logo; the one closing line of a screen | `<Wordmark>`, `<Mark>` (`brand/mark`); `<ClosingLine mark={<Mark size="s" />}>` |
+| The plate of someone with no plan yet (first run, the landing page) | `<FirstPlate sky={…}>` (`brand/first-plate`) |
+| A sky, a constellation, a clock, a thumbnail, the keepsake | `src/components/sky/` (see `/dev/sky`) |
+| Light or dark | `<ThemeChoice>` |
+
+- **Server by default.** Client components: `Sheet`, `useToast`, `PlaceField`, `AirportField`,
+  `NumberStepper`, `CopyChip`, `ThemeChoice`. An icon (a function) cannot be passed from a
+  server component to a client one: render those from a client component.
+- `<RadioCards>`, `<Segmented>`, `<Switch>` and `<Checkbox>` are real inputs: they work in a
+  plain `<form action={…}>`. Pass `onChange` only from a client component.
+- A sentence shown by a component keeps "Dec 5" and "10 AM" on one line by itself. For text you
+  lay out yourself: `keepTogether()` (`ui/text`); `countWord()` spells a count ("Two").
+
+### Laying out a screen
+
+**A list screen (a tab: Trips, Heads up, You).** The page function stays synchronous; data
+streams inside `<Suspense>` with skeletons as the fallback.
+
+```tsx
+<Page>
+  <ScreenTitle title="Heads up">Two things need you. The rest is just good to know.</ScreenTitle>
+  <Section aria-labelledby="h-needs">
+    <SectionHead id="h-needs" title="Needs you" star />
+    <div className="flex flex-col gap-2.5">
+      <ItemCard next icon={Car} title="Book the minivan by Dec 5." text="Holiday rentals in Orlando sell out."
+        why="For your Christmas trip" from="From today's rental prices"
+        action={<Button kind="primary" href={carHref} iconEnd={ArrowRight}>Find a minivan</Button>} />
+      <ItemCard icon={Plane} title="…" action={<Button href={…}>Book their flights</Button>} />
+    </div>
+  </Section>
+  <ClosingLine mark={<Mark size="s" />}>That's everything. We'll tell you if anything changes.</ClosingLine>
+</Page>
+```
+
+Order: the title and its sentence; the one thing that glows first; then sections 28 apart, each
+a heading and one card of rows or a short stack of cards (10 to 12 apart); a closing line at
+most once. Under a cover (a trip), use `<Page bar={false} bleed>` and put everything after the
+cover in `<PaperOverCover>`, the paper that slides over the cover's last 28px.
+
+**A tool screen and a guided flow (`/plans/[planId]/<tool>`).** A tool opens over the trip and
+stands alone: no tabs, 430 wide at every width, back and close in its bar. One question per
+screen; fill in everything the app already knows and let the person change it.
+
+```tsx
+<FlowScaffold tool="Rental car" trip={plan.title} mark="next" backHref={hub} closeHref={hub}
+  steps={["Your trip", "Search", "Save it"]} step={2}
+  title="Ready to search for your minivan."
+  lead="We filled this in from your flights. Change anything that looks off."
+  after={…}      {/* what this will change: the after-card from src/components/sky (the trip's small constellation) */}
+  action={<Button kind="primary" size="main">…</Button>}>  {/* only when the step ends with one button: it is pinned to the bottom */}
+  <Section gap="tight" aria-labelledby="h-look">
+    <SectionHead id="h-look" title="Here's what we'll look for" />
+    <LookList>
+      <LookRow icon={MapPin} label="Pick up" value="Orlando airport (MCO)" sub="Sat Dec 19, 4:30 PM"
+        because="30 minutes after you land" becauseIcon={PlaneLanding} change={{ href: … }} />
+    </LookList>
+    <Assure icon={Sunset}>Sunset is 5:33 PM that day, so you'll drive to the house in daylight.</Assure>
+  </Section>
+  <Section gap="tight">…<WhereRow href={kayakUrl} external name="Kayak" sub="Compares all the rental companies" />…</Section>
+  <Section gap="tight"><PasteCard title="Already booked it?" action={…}>Paste your confirmation and we'll fill in the rest.</PasteCard></Section>
+</FlowScaffold>
+```
+
+- The steps of each tool are in DESIGN.md section 7 ("The steps of each tool"); three or four
+  at most. `mark` is `"next"` when this tool holds the plan's next thing, `"lit"` when
+  everything in it is settled, otherwise the tool's icon (`toolMeta(key).icon`).
+- A tool that has nothing to ask (it is settled) is the same screen without the step line:
+  what is booked as `<LookList>` rows, each with Change, and one soft button for the next thing.
+- When the person comes back from a seller's site, ask one question in a `<Sheet>`: "Did you
+  book it?", with the likely answer first.
+- A failure is `icon` plus `title` plus `lead` on the same scaffold, a filled "Try again", a soft
+  alternative, then "What we're holding for you" as a `<LookList>`. Nothing is a toast.
+- The shell hides its tabs for any address under `/plans/<id>/…` and for any screen that renders
+  `<FlowScaffold>` or `<StandaloneScreen>` (Your sky, the world clock).
+
+### Words, and access for everyone
+
+- Words follow DESIGN.md section 12 and the vocabulary table in the build spec (section 3):
+  Heads up, "3 things left", "Needs you", Stay, Car, Rides, Food, Send ahead, Who's coming,
+  "I'm coming" / "Can't make it", Change (never Edit), Your sky. A button says what will happen
+  ("Find a minivan"), never "Submit" or "OK". Never put the star metaphor in a button, a
+  question or an instruction. Numbers are digits; times are "9:30 AM"; dates are "Sat Dec 19".
+- Focus is always visible (a 3px starlight outline: do not remove it). Every input has a label
+  (the field components wire label, hint and error). A status is a word plus a shape. A mistake
+  is a sentence under its field with a heavier edge, never red. Things that change are
+  announced (`live` on a heading, `role="status"`, `role="alert"`). A sheet is a modal dialog.
+  Pictures have words; decoration is `aria-hidden`.
+- The count on the Heads up tab comes from `needsYouCount()` in
+  `src/components/shell/needs-you.ts`, which asks `loadNeedsYouCount()` of the Home feature: the
+  same set Home's sentence counts. Change what "needs you" means there, not in the shell.
+
+### Adding to the system
+
+If a screen needs a part that does not exist, add a component to `src/components/ui/` (one file,
+a unique name, a comment at the top saying what it is for), built from the tokens and from the
+parts that are there, and add it to `/dev/kit` in every state. Do not write the same cluster of
+utility classes twice in feature code, and do not restyle a system component from outside with
+`className` beyond placing it (margins, width).
 
 ## Pages: static shell, then `<Suspense>`
 
@@ -521,7 +722,11 @@ poles `sunTimes().approximate` is true: write "about 11:40 AM" there.
   never shown by colour alone. Messages that appear use `role="alert"` or `role="status"`.
 - Theme: `data-theme="light" | "dark"` on `<html>` overrides the system setting; absent means
   follow the system. It is kept in `localStorage` under `theme` and applied before first paint by
-  the script in `src/app/layout.tsx`. The `dark:` variant in `globals.css` follows the same rule.
+  the script in `src/app/layout.tsx` (`<ThemeChoice>` is the control). The colour tokens switch
+  by themselves, so components need no `dark:` variant; it exists and follows the same rule.
+- Motion: every animation and transition is written behind the `motion:` variant, which applies
+  only while `<html>` has the class `motion`. The script in `src/app/layout.tsx` leaves the class
+  off when the person has asked for reduced motion.
 - Third-party CSS goes into the `vendor` cascade layer
   (`@import "pkg/style.css" layer(vendor);`), or it overrides every utility class.
 - Every response carries a Content-Security-Policy (`next.config.ts`): scripts, styles, fonts and

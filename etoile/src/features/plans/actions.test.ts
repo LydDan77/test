@@ -28,6 +28,7 @@ import { newId } from "@/lib/ids";
 import { addDays, localDateOf } from "@/lib/time";
 import { archivePlan, createPlan, deletePlan, duplicatePlan, removeExamplePlan, restoreExamplePlan, restorePlan, updatePlan } from "./actions";
 import { findPlanData } from "./queries";
+import { planViewFrom } from "./view";
 import { seedExamplePlan } from "./seed";
 
 const chicago: PlaceRef = { kind: "home", name: "Chicago", countryCode: "US", tz: "America/Chicago" };
@@ -683,5 +684,30 @@ describe("removeExamplePlan", () => {
     // Asking again gives the same one, not a second.
     expect(await restoreExamplePlan(null)).toEqual({ ok: true, planId: back.planId });
     expect((await t.db.select().from(schema.plans).where(eq(schema.plans.ownerId, lydia.id))).filter((plan) => plan.isExample)).toHaveLength(1);
+  });
+});
+
+describe("a plan made close to its dates", () => {
+  it("starts with nothing overdue: no reply deadline in the past, no to-do due before today", async () => {
+    const today = localDateOf(new Date(), "America/Chicago");
+    // Ten days out: the usual reply deadline (21 days before) and "Ask about dietary needs" (14 days before) are both behind us.
+    const planId = await created({ template: "family_event", place: place(orlando), startDate: inDays(10), endDate: inDays(14), people: "4", names: "Mark Hartley\nCarol Okafor" });
+    const data = (await findPlanData(lydia, planId))!;
+    expect(data.plan.replyDeadline! >= today).toBe(true);
+    expect(data.site?.replyDeadline).toBe(data.plan.replyDeadline);
+    const due = data.tasks.map((task) => task.dueDate).filter((date): date is string => date !== null);
+    expect(due.length).toBeGreaterThan(0);
+    expect(due.every((date) => date >= today)).toBe(true);
+    // And things left never says "This was due" on the day it was made.
+    const view = planViewFrom(data, lydia, { now: new Date() });
+    expect(view.thingsLeft.items.filter((thing) => thing.kind === "task").map((thing) => thing.detail).join(" ")).not.toContain("This was due");
+    expect(view.thingsLeft.items.filter((thing) => thing.kind === "people").map((thing) => [thing.sentence, thing.actionLabel])).toEqual([["Invite your guests.", "Copy the invite"]]);
+
+    // Moving the dates out again brings the usual dates back: they still follow the plan.
+    const moved = await updatePlan(null, form({ planId, startDate: inDays(200), endDate: inDays(204) }));
+    expect(moved.ok).toBe(true);
+    const after = (await findPlanData(lydia, planId))!;
+    expect(after.plan.replyDeadline).toBe(addDays(inDays(200), -21));
+    expect(after.tasks.find((task) => task.ruleKey === "template:dietary")?.dueDate).toBe(addDays(inDays(200), -14));
   });
 });

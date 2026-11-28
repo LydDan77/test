@@ -14,8 +14,10 @@
 // timelineFor() to get what guests or the public may see.
 
 import type { Booking, ItineraryItem } from "@/db/schema";
+import { providerName } from "@/lib/booking/providers";
 import {
   flightDesignator,
+  parcelsHaveGone,
   type BookingStatus,
   type ItemVisibility,
   type ItineraryItemType,
@@ -33,10 +35,23 @@ import {
   localDateOf,
   nightsBetween,
   toEpochMs,
+  utcToZoned,
   zonedToUtc,
   type InstantInput,
   type LocalDate,
 } from "@/lib/time";
+
+/**
+ * True when something ends on the same calendar date it starts, at a clock time that is not
+ * later: a flight east over the date line (9:40 PM in Sydney to 10:35 AM in Honolulu), or a
+ * short hop west across a zone line. "9:40 PM – 10:35 AM" reads as the next morning unless the
+ * screen says otherwise.
+ */
+export function endsEarlierOnTheClock(start: ZonedInstant, end: ZonedInstant): boolean {
+  const from = utcToZoned(start.at, start.tz);
+  const to = utcToZoned(end.at, end.tz);
+  return from.date === to.date && to.time <= from.time;
+}
 
 /** What an item is. The first three are hand-made; the rest come from bookings. */
 export type TimelineItemType =
@@ -57,8 +72,13 @@ export type TimelineFlight = {
   destinationIata: string;
   /** Minutes in the air (gate to gate). */
   durationMinutes: number;
-  /** Calendar days between the departure date and the landing date: 1 for a red-eye, -1 eastbound over the date line. */
+  /**
+   * Calendar days between the departure date and the landing date: 1 for a red-eye, -1 eastbound
+   * over the date line. 0 does not always mean "later the same day": see sameDayEarlier.
+   */
   dayShift: number;
+  /** True when it lands on the date it left at a clock time that is not later (east over the date line, usually). */
+  sameDayEarlier: boolean;
   /** A later landing time someone entered by hand. Null when nothing changed. */
   expectedArrival: ZonedInstant | null;
 };
@@ -290,7 +310,9 @@ function fromBooking(booking: Booking, input: ItineraryInput, options: DeriveOpt
             : null;
         const lands =
           dayShift === 0
-            ? ""
+            ? endsEarlierOnTheClock(start, end)
+              ? " Lands the same day, earlier on the clock."
+              : ""
             : dayShift === 1
               ? " Lands the next day."
               : dayShift === -1
@@ -316,6 +338,7 @@ function fromBooking(booking: Booking, input: ItineraryInput, options: DeriveOpt
             destinationIata: segment.destinationIata,
             durationMinutes: minutes,
             dayShift,
+            sameDayEarlier: dayShift === 0 && endsEarlierOnTheClock(start, end),
             expectedArrival: expected,
           },
         });
@@ -411,13 +434,14 @@ function fromBooking(booking: Booking, input: ItineraryInput, options: DeriveOpt
       const route = from && to ? ` from ${from} to ${to}` : from ? ` from ${from}` : to ? ` to ${to}` : "";
       const what =
         d.rideType === "shuttle" ? "Shuttle" : d.rideType === "taxi" ? "Taxi" : driver ? `${driver} drives` : d.rideType === "personal_pickup" ? "Pickup" : "Ride";
-      const provider = booking.provider ?? booking.vendorName;
+      // The registry's name for a stored id ("google_maps" is Google Maps); a typed name as it is.
+      const provider = booking.provider ? upperFirst(providerName(booking.provider)) : booking.vendorName ? upperFirst(booking.vendorName) : null;
       return [
         derived(booking, people, {
           key: `booking:${booking.id}:ride`,
           type: "ride",
           title: `${what}${route}`,
-          detail: provider && !driver ? `${upperFirst(provider)}.` : null,
+          detail: provider && !driver ? `${provider}.` : null,
           start: d.pickupAt,
           localDate: localDateOf(d.pickupAt.at, d.pickupAt.tz),
           tz: d.pickupAt.tz,
@@ -456,8 +480,8 @@ function fromBooking(booking: Booking, input: ItineraryInput, options: DeriveOpt
     case "shipment": {
       const d = booking.details;
       if (!d.shipByDate) return [];
-      const sent = d.parcels.length > 0 && d.parcels.every((p) => p.status === "shipped" || p.status === "delivered" || p.status === "picked_up");
-      if (sent || booking.status === "done") return [];
+      // Sent means it has left her hands, a parcel marked as a problem included.
+      if (parcelsHaveGone(d.parcels) || booking.status === "done") return [];
       const what = shipmentWords(d.shipmentKind, d.parcels.length);
       const home = d.direction === "return";
       return [

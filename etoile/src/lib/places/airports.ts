@@ -8,6 +8,7 @@ import "server-only";
 // reach it through a Server Component, a Server Action or GET /api/airports?q=.
 import data from "@/data/airports.json";
 import type { PlaceRef } from "@/lib/domain";
+import { distanceKm } from "./distance";
 
 export type Airport = {
   iata: string;
@@ -80,16 +81,9 @@ export function searchAirports(query: string, limit = 8): Airport[] {
     .map((s) => s.a);
 }
 
-const EARTH_RADIUS_KM = 6371.0088;
-const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
-
-/** Great-circle distance in kilometres (haversine). */
-export function distanceKm(latA: number, lonA: number, latB: number, lonB: number): number {
-  const dLat = toRadians(latB - latA);
-  const dLon = toRadians(lonB - lonA);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRadians(latA)) * Math.cos(toRadians(latB)) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+// The formula itself lives in ./distance, which has no server-only import, so the pure logic
+// folders and Client Components can use it without loading this table.
+export { distanceKm };
 
 export type NearestAirportsOptions = {
   /**
@@ -137,4 +131,60 @@ export function airportPlace(airport: Airport): PlaceRef {
     tz: airport.timeZone,
     iata: airport.iata,
   };
+}
+
+/** The airport with this code as a PlaceRef (name, city, country, coordinates, zone), or null when the code is not known. */
+export function airportPlaceByIata(code: string): PlaceRef | null {
+  const airport = airportByIata(code);
+  return airport ? airportPlace(airport) : null;
+}
+
+/** Names that are not somewhere to buy a ticket from, whatever the table's size class says. */
+const NOT_AN_AIRLINE_AIRPORT = /heliport|helipad|seaplane|sea plane|air ?base|air force|\bAFB\b|naval|army air|airfield|airstrip|\bRAF\b/i;
+
+/**
+ * Big airports that are not where most people near them fly from: a city or business airport
+ * (Boeing Field, London City, Toronto's island, Teterboro) or the smaller of two (Midway beside
+ * O'Hare, Gimpo beside Incheon). The table has no passenger counts, so this short reviewed
+ * list stands in for them. One of these is only the answer when no other large airport is in
+ * reach. To correct a city, add its second airport here; the test over the largest metros
+ * (main-airport.test.ts) shows the effect.
+ */
+const SECOND_AIRPORTS: ReadonlySet<string> = new Set([
+  // North America
+  "BFI", "TEB", "PDK", "MDW", "DAL", "HOU", "BUR", "YTZ",
+  // Europe
+  "LCY", "CIA", "ORY", "LIN", "BMA",
+  // Asia
+  "GMP", "SHA", "DMK", "TSA", "SZB",
+  // South America
+  "CGH", "SDU", "AEP",
+]);
+
+/** How far the main airport may be from the place it serves. */
+const MAIN_AIRPORT_KM = 120;
+
+/**
+ * The airport most people near a place fly from: the place's own when it is an airport,
+ * otherwise the nearest big airline airport within 120 km, else the nearest medium one, else
+ * the nearest at all within 250 km. Null for a place with no coordinates, or with no airport
+ * that near.
+ *
+ * Every airport in reach is weighed, not just the few nearest: a heliport, a seaplane base or
+ * an air base is never the answer, and a city's second airport (see SECOND_AIRPORTS) only when
+ * there is no other big one. So Seattle gives SEA (not Boeing Field), Los Angeles LAX (not a
+ * heliport), London LHR (not London City).
+ *
+ *   mainAirportNear(user.home)          // "MSP"
+ *   mainAirportNear(plan.destination)   // "MCO"
+ */
+export function mainAirportNear(place: Pick<PlaceRef, "iata" | "lat" | "lon">): string | null {
+  if (place.iata && airportByIata(place.iata)) return place.iata.trim().toUpperCase();
+  if (place.lat === undefined || place.lon === undefined) return null;
+  const near = nearestAirports(place.lat, place.lon, airports.length, { withinKm: 250 }).filter((airport) => !NOT_AN_AIRLINE_AIRPORT.test(airport.name));
+  const inReach = near.filter((airport) => airport.distanceKm <= MAIN_AIRPORT_KM);
+  // rank 7 is a large airport with scheduled service, 5 a medium one.
+  const large = inReach.filter((airport) => airport.rank >= 7);
+  const main = large.find((airport) => !SECOND_AIRPORTS.has(airport.iata)) ?? large[0] ?? near.find((airport) => airport.rank >= 5);
+  return (main ?? near[0])?.iata ?? null;
 }

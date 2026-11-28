@@ -1,30 +1,26 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { signUp } from "@/features/auth/actions";
 import { AuthForm } from "@/features/auth/auth-form";
+import { AuthFormSkeleton, AuthScreen } from "@/features/auth/auth-screen";
 import { getUser } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Create an account" };
 
-// BARE ON PURPOSE: see src/features/auth/auth-form.tsx.
 // The form is rendered at request time, inside <Suspense>, because whether to show it depends
 // on the session: someone who is already signed in is sent to Home instead.
 export default function SignUpPage() {
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
-      <h1 className="text-2xl font-semibold">Create an account</h1>
-      <Suspense fallback={<p>Loading…</p>}>
+    <AuthScreen
+      title="Create an account"
+      lead="Three things and you’re in. We’ll set your home clock from this device."
+      other={{ question: "Already have an account?", label: "Sign in", href: "/sign-in" }}
+    >
+      <Suspense fallback={<AuthFormSkeleton fields={3} />}>
         <SignUpForm />
       </Suspense>
-      <p>
-        Already have an account?{" "}
-        <Link href="/sign-in" className="underline">
-          Sign in
-        </Link>
-      </p>
-    </main>
+    </AuthScreen>
   );
 }
 

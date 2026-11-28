@@ -17,6 +17,7 @@ import type {
   PlaceRef,
   RideType,
   UnfilledField,
+  ZonedInstant,
 } from "@/lib/domain";
 import type { PlanData } from "@/lib/plan-data";
 import type { ProviderId } from "./providers";
@@ -65,6 +66,13 @@ export type BookingContext = {
    * its own. Without it the person is asked which airport.
    */
   nearestAirport?: (place: PlaceRef) => string | null | undefined;
+  /**
+   * Optional: minutes to be at the airport before a flight, for that flight's own day. Wire it
+   * to `airportLeadMinutes` of "@/lib/intel/rules" (the plan view does), so a ride to the
+   * airport and Heads up's "Leave by" allow the same time. Left out: 2 hours, 3 for a flight
+   * to another country.
+   */
+  airportLeadMinutes?: (flight: { departs: ZonedInstant; airport?: PlaceRef; international: boolean }) => number;
   /** Optional free partner identifiers. */
   partnerIds?: PartnerIds;
   /**
@@ -185,7 +193,7 @@ type ProposalCommon = {
    * "meal:arrival-evening:groceries". Safe to use as a React key and to remember a choice by.
    */
   key: string;
-  /** "Flights for the Seattle Hartleys", "Ride from the airport". */
+  /** "Flights for the Seattle Hartleys", "Your flights" (the organizer's own household), "Ride from the airport". */
   title: string;
   /** One line of what will be searched: "SEA to MCO · Sat, Dec 19 – Sun, Dec 27 · 2 adults, 2 children · Economy". */
   summary: string;

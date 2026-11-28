@@ -39,7 +39,8 @@ import {
 } from "@/lib/domain";
 import { newId } from "@/lib/ids";
 import { templateConfig } from "@/lib/templates";
-import { addBusinessDays, addDays, localDateOf, nextBusinessDay, parseLocalDate, zonedToUtc } from "@/lib/time";
+import { shipByFieldsToStore, shipByPlan } from "@/lib/shipping";
+import { addDays, localDateOf, zonedToUtc } from "@/lib/time";
 
 export const EXAMPLE_TITLE = "Hartley Family Christmas";
 /** The page's address; the first account gets it as is, later ones with a short tail. */
@@ -99,12 +100,6 @@ export type ExamplePlanRows = {
   expenses: NewExpense[];
   site: NewSite;
 };
-
-/** The fixed-date days carriers do not deliver: enough to keep the example's box off Christmas Day. */
-function isFixedHoliday(date: string): boolean {
-  const { month, day } = parseLocalDate(date);
-  return (month === 12 && day === 25) || (month === 1 && day === 1) || (month === 7 && day === 4);
-}
 
 function details<K extends BookingKind>(kind: K, input: Record<string, unknown>) {
   const parsed = parseBookingDetails(kind, input);
@@ -220,7 +215,20 @@ export function buildExamplePlan(input: { ownerId: string; slug: string; now: Da
   };
 
   const pickupAt = at(0, "19:15", ET);
-  const boxTarget = nextBusinessDay(first, isFixedHoliday);
+  // The box's dates are the send-ahead arithmetic's own (src/lib/shipping), exactly as the Send
+  // ahead flow would have stored them: a rental house whose host can't hold a box, so it is due
+  // the first delivery day on or after check-in. The app does not know Lydia's ZIP code (her
+  // home is a city), so it plans for the slow end of UPS Ground.
+  const boxShipBy = shipByPlan({
+    destination: "vacation_rental",
+    arrivalDate: first,
+    service: "ups_ground",
+    destinationPostalCode: HOUSE.postalCode,
+    international: false,
+    property: { confirmed: true, holdDays: 0 },
+    shipmentKind: "gift",
+  });
+  const boxTarget = boxShipBy.targetDeliveryDate;
   const dietarySummary = "1 vegetarian, 1 nut allergy";
 
   const bookings: NewBooking[] = [
@@ -408,14 +416,10 @@ export function buildExamplePlan(input: { ownerId: string; slug: string; now: Da
         reservationNumber: "HA-4417K29",
         labelLines: ["Lydia Hartley", "c/o Marisol Vega", "418 Lakeshore Loop", "Windermere, FL 34786"],
         arrivalDate: first,
-        serviceKey: "ups_ground",
-        originPostal: "55406",
-        destinationPostal: "34786",
-        zone: 6,
+        destinationPostal: HOUSE.postalCode,
         international: false,
-        targetDeliveryDate: boxTarget,
-        shipByDate: addBusinessDays(boxTarget, -7),
-        latestRiskyDate: addBusinessDays(boxTarget, -5),
+        // serviceKey, targetDeliveryDate, shipByDate, latestRiskyDate and the standing notes.
+        ...shipByFieldsToStore(boxShipBy),
         propertyAnswers: {
           confirmed: true,
           holdDays: 0,

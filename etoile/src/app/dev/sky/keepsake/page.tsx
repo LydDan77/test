@@ -1,0 +1,31 @@
+import { KeepsakeCard, MoonDot } from "@/components/sky";
+import { PLACES, SEEDS, WHEN, christmasPeople } from "../samples";
+
+// /dev/sky/keepsake: the picture "Send it to the family" sends, as drawn (keepsake.png): the
+// card, and under it the same thing as the one picture that leaves the app, 1080 by 1350
+// (/dev/sky/keepsake/image, from keepsakeSvg()).
+
+export default function SkyKeepsakePage() {
+  return (
+    // the card is 432 by 540 whatever the screen (it is sent at 1080 by 1350); a narrower screen scrolls it
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 overflow-x-auto bg-[#E4E7F0] py-10">
+      <KeepsakeCard
+        place={{ ...PLACES.orlando, extras: { house: 1.25, houseX: 0.5, lights: true } }}
+        night={WHEN.christmasEve}
+        seed={SEEDS.christmas}
+        stars={christmasPeople({ tom: "lit", ben: "lit" })}
+        name="LaFond Family Christmas"
+        where="Orlando, Florida · Dec 19–27, 2026"
+        subject="The LaFond family as a constellation"
+        facts={
+          <>
+            Nine of us. <MoonDot /> A full moon on Christmas Eve.
+          </>
+        }
+      />
+      <a href="/dev/sky/keepsake/image" className="inline-flex min-h-11 items-center text-15 font-bold text-[#0E1730] underline decoration-2 underline-offset-4">
+        The picture that is sent, 1080 by 1350
+      </a>
+    </main>
+  );
+}

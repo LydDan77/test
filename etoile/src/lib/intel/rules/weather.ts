@@ -123,7 +123,8 @@ function dayContext(facts: WeatherInput, signal: PlaceSignal<ForecastSignal>, da
   if (signal.role === "connection_airport") return "the day you connect there";
   if (signal.role === "arrival_airport") return "the day you land";
   const moment = facts.timeline.find((item) => item.isKeyMoment && item.status !== "cancelled" && item.localDate === date);
-  if (moment) return `the day of ${lowerFirst(moment.title)}`;
+  // The title as the person wrote it: lower-casing would spoil "Christmas Eve dinner".
+  if (moment) return `the day of ${moment.title}`;
   if (signal.role === "destination" && date === facts.plan.startDate) return "the day you arrive";
   if (signal.role === "destination" && date === facts.plan.endDate) return "the day you leave";
   return null;
@@ -321,21 +322,39 @@ export function sunsetRule(facts: SunsetInput): RuleItem[] {
       continue; // coordinates or a zone that cannot be used: say nothing
     }
     if (sun.kind !== "normal" || !sun.sunset) continue;
-    const sunset = sun.sunset.getTime();
+    let sunsetAt = sun.sunset;
+    let approximate = sun.approximate;
+    // A landing in the small hours is after the sunset of the evening before: 12:10 AM is as
+    // dark as 11:50 PM. It stops counting an hour before sunrise, when the drive will be in light.
+    let nightBefore = false;
+    if (sun.sunrise && landing < sun.sunrise.getTime()) {
+      if (landing >= sun.sunrise.getTime() - HOUR_MS) continue;
+      try {
+        const eve = sunTimes(where.lat, where.lon, addDays(row.localDate, -1), row.at.tz);
+        if (eve.kind !== "normal" || !eve.sunset) continue;
+        sunsetAt = eve.sunset;
+        approximate = eve.approximate;
+        nightBefore = true;
+      } catch {
+        continue;
+      }
+    }
+    const sunset = sunsetAt.getTime();
     if (landing < sunset - 2 * HOUR_MS) continue;
     seenDays.add(row.localDate);
     const mine = row.personIds.some((id) => facts.data.people.find((person) => person.id === id)?.role === "organizer");
     const who = mine ? "You" : row.firstNames.length > 0 && row.firstNames.length <= 3 ? listOf(row.firstNames) : row.partyName;
     const land = mine || row.headCount !== 1 ? "land" : "lands";
-    const sunsetText = `${sun.approximate ? "about " : ""}${clockText(sun.sunset, row.at.tz, facts.wording)}`;
+    const sunsetText = `${approximate ? "about " : ""}${clockText(sunsetAt, row.at.tz, facts.wording)}`;
+    const landsAt = clockText(row.at.at, row.at.tz, facts.wording);
     items.push({
       ruleId: "W8",
       subject: `sunset:${row.localDate}`,
       category: "weather",
       severity: "info",
       bucket: { rank: 1, label: "landing around sunset" },
-      headline: `${who} ${land} at ${clockText(row.at.at, row.at.tz, facts.wording)} and sunset is ${sunsetText}.`,
-      detail: "Expect the drive from the airport to be in the dark.",
+      headline: nightBefore ? `${who} ${land} at ${landsAt}, and the sun set at ${sunsetText} the evening before.` : `${who} ${land} at ${landsAt} and sunset is ${sunsetText}.`,
+      detail: landing < sunset ? "Expect to arrive after dark." : "It will be dark for the drive from the airport.",
       why: `For ${row.flight?.designator ?? "the flight"} on ${dayText(row.localDate)}`,
       explain: "A flight on your plan lands within two hours of sunset or after it, with a drive still to come.",
       affects: { date: row.localDate, at: row.at, personIds: row.personIds, ...(row.place.iata ? { airport: row.place.iata } : {}), ...(row.flight?.bookingId ? { bookingId: row.flight.bookingId } : {}) },

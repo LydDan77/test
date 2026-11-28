@@ -307,6 +307,21 @@ function bookingIds(...items: TimelineItem[]): string[] {
 
 // --- C4: the car and the flight home --------------------------------------------------------------
 
+/**
+ * Whose flights a car is compared with: the people named on it (drivers and riders). A car that
+ * names nobody is the organizer's household's when the plan has several households (the same
+ * choice the Car tool makes when it proposes one), so another household's earlier landing or
+ * flight home is never held against it. An empty list means anyone's flight counts: a plan
+ * with one household, or with no organizer to go by.
+ */
+function carRiders(ctx: Ctx, booking: Booking): string[] {
+  const car = detailsOf(booking, "car");
+  const named = [...new Set([...(car?.driverPersonIds ?? []), ...booking.personIds])];
+  if (named.length > 0 || ctx.input.parties.length <= 1) return named;
+  const organizer = ctx.input.people.find((person) => person.role === "organizer");
+  return organizer ? ctx.input.people.filter((person) => person.partyId === organizer.partyId).map((person) => person.id) : [];
+}
+
 function carReturn(ctx: Ctx): Conflict[] {
   const found: Conflict[] = [];
   const flights = ctx.live.filter((item) => item.type === "flight" && item.start && item.flight);
@@ -314,7 +329,7 @@ function carReturn(ctx: Ctx): Conflict[] {
     const car = detailsOf(booking, "car");
     if (!car || !counts(booking) || !isUnderway(booking) || !car.returnAt) continue;
     const returnAt = car.returnAt;
-    const carPeople = [...new Set([...car.driverPersonIds, ...booking.personIds])];
+    const carPeople = carRiders(ctx, booking);
     const where = car.returnPlace ?? car.pickupPlace;
     const after = car.pickupAt ? ms(car.pickupAt) : ms(returnAt) - 24 * HOUR;
     const flight = flights
@@ -334,7 +349,7 @@ function carReturn(ctx: Ctx): Conflict[] {
       level: "caution",
       sentence:
         gap < 0
-          ? `The car is due back at ${clock(ctx, returnAt)} on ${dayText(localDateOf(returnAt.at, returnAt.tz))}, after ${flight.flight!.designator} leaves at ${clock(ctx, flight.start!)}.`
+          ? `The car is due back at ${clock(ctx, returnAt)} on ${dayText(localDateOf(returnAt.at, returnAt.tz))}, after ${flight.flight!.designator} leaves ${flight.localDate === localDateOf(returnAt.at, returnAt.tz) ? "" : `on ${dayText(flight.localDate)} `}at ${clock(ctx, flight.start!)}.`
           : `Only ${durationWords(gap / MINUTE)} between returning the car and ${flight.flight!.designator} leaving at ${clock(ctx, flight.start!)}.`,
       action: `Move the return to ${better} or earlier.`,
       date: flight.localDate,
@@ -501,11 +516,23 @@ function seats(ctx: Ctx): Conflict[] {
 function landsAnotherDay(ctx: Ctx): Conflict[] {
   const found: Conflict[] = [];
   for (const item of ctx.live) {
-    if (item.type !== "flight" || !item.flight || !item.end || item.flight.dayShift === 0) continue;
-    const landsOn = localDateOf(item.end.at, item.end.tz);
+    if (item.type !== "flight" || !item.flight || !item.start || !item.end) continue;
     const shift = item.flight.dayShift;
+    // The same date at an earlier clock time is worth a word only for a real jump of the
+    // calendar (the date line: clocks half a day or more apart), not for a hop over a zone line.
+    const overDateLine = shift === 0 && item.flight.sameDayEarlier && Math.abs(offsetMinutes(item.end.at, item.end.tz) - offsetMinutes(item.start.at, item.start.tz)) >= 12 * 60;
+    if (shift === 0 && !overDateLine) continue;
+    const landsOn = localDateOf(item.end.at, item.end.tz);
     const relation =
-      shift === 1 ? "the day after you leave" : shift > 1 ? `${shift} days after you leave` : shift === -1 ? "the calendar day before you leave" : `${-shift} calendar days before you leave`;
+      shift === 0
+        ? "the same day you leave, after crossing the date line"
+        : shift === 1
+          ? "the day after you leave"
+          : shift > 1
+            ? `${shift} days after you leave`
+            : shift === -1
+              ? "the calendar day before you leave"
+              : `${-shift} calendar days before you leave`;
     found.push({
       key: `lands_another_day:${item.key}`,
       kind: "lands_another_day",
@@ -530,8 +557,11 @@ function clocksChange(ctx: Ctx): Conflict[] {
   const found: Conflict[] = [];
   const noon = (date: LocalDate) => zonedToUtc(`${date}T12:00`, plan.tz).getTime();
   const place = plan.destination?.name ?? "the plan's place";
+  // From noon the day before the plan to noon the day after it, so a change in the small hours
+  // of the first day, late on the last day or on a one-day plan is seen. Only changes that
+  // fall on a day of the plan are reported.
   // Bounded so a plan with far-apart dates typed by mistake cannot spin here.
-  for (let date = plan.startDate, n = 0; compareDates(date, plan.endDate) < 0 && n < 400; date = addDays(date, 1), n++) {
+  for (let date = addDays(plan.startDate, -1), n = 0; compareDates(date, plan.endDate) <= 0 && n < 400; date = addDays(date, 1), n++) {
     const next = addDays(date, 1);
     const before = offsetMinutes(noon(date), plan.tz);
     const after = offsetMinutes(noon(next), plan.tz);
@@ -545,6 +575,7 @@ function clocksChange(ctx: Ctx): Conflict[] {
       else high = middle;
     }
     const on = localDateOf(high, plan.tz);
+    if (compareDates(on, plan.startDate) < 0 || compareDates(on, plan.endDate) > 0) continue;
     const by = durationWords(Math.abs(after - before));
     found.push({
       key: `clocks_change:${on}`,
@@ -595,7 +626,7 @@ function pickupsBeforeLanding(ctx: Ctx): Conflict[] {
 
     const car = detailsOf(booking, "car");
     if (car?.pickupAt && car.pickupPlace?.iata) {
-      const carPeople = [...new Set([...car.driverPersonIds, ...booking.personIds])];
+      const carPeople = carRiders(ctx, booking);
       const atAirport = landings.filter(
         (row) => row.place.iata === car.pickupPlace!.iata && (carPeople.length === 0 || shared(carPeople, row.personIds).length > 0),
       );

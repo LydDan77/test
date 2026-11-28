@@ -35,6 +35,27 @@ export type ContentFlag = (typeof CONTENT_FLAGS)[number];
 export const PARCEL_STATUSES = ["planned", "packed", "shipped", "delivered", "picked_up", "problem"] as const;
 export type ParcelStatus = (typeof PARCEL_STATUSES)[number];
 
+/**
+ * The statuses of a parcel that has left her hands. "problem" is one of them: it is what she
+ * sets when the carrier reports trouble with a parcel that was sent, so a parcel with a problem
+ * must never be read as "still to send".
+ */
+export const PARCEL_GONE_STATUSES: readonly ParcelStatus[] = ["shipped", "delivered", "picked_up", "problem"];
+
+/**
+ * True when a send-ahead has gone: it has at least one parcel and every one of them has been
+ * sent (shipped, delivered, picked up, or sent and marked as a problem). The one reading of
+ * "has it been sent" for things left, next steps, the schedule and the ship-by line.
+ */
+export function parcelsHaveGone(parcels: readonly { status: ParcelStatus }[]): boolean {
+  return parcels.length > 0 && parcels.every((parcel) => PARCEL_GONE_STATUSES.includes(parcel.status));
+}
+
+/** True when any parcel of a send-ahead is marked as a problem. */
+export function parcelsHaveProblem(parcels: readonly { status: ParcelStatus }[]): boolean {
+  return parcels.some((parcel) => parcel.status === "problem");
+}
+
 export const shipmentContentSchema = z.object({
   description: shortText(200),
   quantity: z.number().int().min(1).max(999).default(1),

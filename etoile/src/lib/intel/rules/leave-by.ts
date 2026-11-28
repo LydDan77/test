@@ -13,11 +13,11 @@
 //
 // A note; "worth a look" once leaving is under 90 minutes away. The arithmetic is shown.
 
-import { estimateDriveMinutes, mapsLinks } from "@/lib/booking";
-import type { PlaceRef } from "@/lib/domain";
+import { estimateDriveMinutes, mapsLinks, stayPlace } from "@/lib/booking";
+import type { PlaceRef, ZonedInstant } from "@/lib/domain";
 import { leaveBy } from "@/lib/itinerary";
 import { clockText } from "@/lib/people/text";
-import { toEpochMs, utcToZoned } from "@/lib/time";
+import { localDateOf, toEpochMs, utcToZoned } from "@/lib/time";
 import { isOrganizersFlight, isUnitedStates, planPlace } from "./context";
 import { arrivalMinutes, type TrafficSeverity } from "./holiday-engine";
 import { holidayTravelAdvice } from "./holiday-overrides";
@@ -36,9 +36,32 @@ function minutesOfDay(hhmm: string): number {
   return hour * 60 + minute;
 }
 
-/** Where they set out from: home on the way there, the stay on the way back. */
+/**
+ * Minutes to be at the airport before a flight leaves: two hours, three for a flight abroad,
+ * plus 30 on a heavy flying day and 60 on a severe one (the holiday rules, US airports only).
+ *
+ * The one source for this number. Heads up's "Leave by" uses it, and the Rides tool does too
+ * when it is passed as `BookingContext.airportLeadMinutes` (the plan view wires it), so the
+ * two never give different times for the same flight.
+ *
+ *   airportLeadMinutes({ departs: run.at, airport: run.airportPlace, international: run.international })   // 150
+ */
+export function airportLeadMinutes(flight: { departs: ZonedInstant; airport?: Pick<PlaceRef, "countryCode" | "tz"> | null; international: boolean }): number {
+  const us = isUnitedStates(flight.airport ?? { tz: flight.departs.tz });
+  const flying = us ? holidayTravelAdvice(localDateOf(flight.departs.at, flight.departs.tz), "fly") : null;
+  return arrivalMinutes({ international: flight.international, severity: flying?.period ? flying.severity : "low" });
+}
+
+/**
+ * Where they set out from: home on the way there; on the way back, where they are staying (the
+ * same stay the Rides tool plans from), and the destination only when no stay has a place with
+ * coordinates on record.
+ */
 function startingPlace(leg: FlightLeg, facts: LeaveByRuleInput): PlaceRef | null {
-  if (leg.way === "home") return planPlace(facts.data);
+  if (leg.way === "home") {
+    const stay = stayPlace(facts.data);
+    return stay && stay.lat !== undefined && stay.lon !== undefined ? stay : planPlace(facts.data);
+  }
   const person = facts.data.people.find((candidate) => leg.personIds.includes(candidate.id) && candidate.role === "organizer") ?? facts.data.people.find((candidate) => leg.personIds.includes(candidate.id));
   const party = person ? facts.data.parties.find((candidate) => candidate.id === person.partyId) : undefined;
   return party?.origin ?? facts.plan.origin;
@@ -68,8 +91,7 @@ export function leaveByRule(facts: LeaveByRuleInput): RuleItem[] {
 
     // The holiday rules speak for US airports only; elsewhere the plain two or three hours apply.
     const us = isUnitedStates({ countryCode: airport.country });
-    const flying = us ? holidayTravelAdvice(leg.departDate, "fly") : null;
-    const lead = arrivalMinutes({ international: leg.international === true, severity: flying?.period ? flying.severity : "low" });
+    const lead = airportLeadMinutes({ departs: leg.departs, airport: { countryCode: airport.country, tz: airport.timeZone }, international: leg.international === true });
     const roads = us ? holidayTravelAdvice(leg.departDate, "drive") : null;
 
     const options = { wording, flightLabel: leg.designator, fromHome: leg.way !== "home" };

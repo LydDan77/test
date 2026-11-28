@@ -5,6 +5,7 @@
 // reach; official alerts only in the last week; airport status only for a flight that leaves
 // within a day; news only in the last month. Places close to each other share one request.
 
+import { distanceKm } from "@/lib/places/distance";
 import { addDays, compareDates, diffDays, localDateOf, toEpochMs, type LocalDate } from "@/lib/time";
 import type { PlaceRole } from "../briefing-types";
 import { flightsInAirportWindow } from "./airports";
@@ -51,14 +52,13 @@ const NOTHING: SignalNeeds = { forecasts: [], typicalWeather: null, weatherAlert
 const SAME_PLACE_KM = 40;
 
 function kmBetween(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLon = (b.lon - a.lon) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+  return distanceKm(a.lat, a.lon, b.lat, b.lon);
 }
 
 const keyOf = (lat: number, lon: number) => `${lat.toFixed(2)},${lon.toFixed(2)}`;
+
+/** When two needs are for the same place, the one that says more about why it matters keeps its name. */
+const ROLE_RANK: Record<PlaceRole, number> = { destination: 5, stop: 4, connection_airport: 3, departure_airport: 2, arrival_airport: 1 };
 
 /** Adds a need, or widens the dates of one already there for (nearly) the same place. */
 function add(list: PlaceNeed[], need: PlaceNeed): void {
@@ -66,6 +66,11 @@ function add(list: PlaceNeed[], need: PlaceNeed): void {
   if (!near) {
     list.push(need);
     return;
+  }
+  if (ROLE_RANK[need.role] > ROLE_RANK[near.role]) {
+    near.role = need.role;
+    near.label = need.label;
+    near.airport = need.airport;
   }
   if (compareDates(need.dates.from, near.dates.from) < 0) near.dates = { ...near.dates, from: need.dates.from };
   if (compareDates(need.dates.to, near.dates.to) > 0) near.dates = { ...near.dates, to: need.dates.to };

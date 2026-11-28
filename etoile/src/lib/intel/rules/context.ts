@@ -5,15 +5,14 @@
 // readiness, booking, shipping) and adds only what the rules need on top (flight legs, travel
 // days). Nothing here fetches anything.
 
-import type { Booking } from "@/db/schema";
-import { actByFor, holidayPeriodTouching, type ActByDates, type HolidayPeriod } from "@/lib/booking";
-import { flightDesignator, type ActBy, type BookingKind, type PlaceRef, type ShipmentDetails } from "@/lib/domain";
+import { actByFor, planHolidayPeriod, type ActByDates, type HolidayPeriod } from "@/lib/booking";
+import { flightDesignator, parcelsHaveGone, type ActBy, type BookingKind, type PlaceRef, type ShipmentDetails } from "@/lib/domain";
 import { deriveItinerary, detectConflicts } from "@/lib/itinerary";
-import { flightEnds, flightPassengerIds, firstNames, listOf, resolveArrivals, type ArrivalRow } from "@/lib/people";
+import { flightClues, flightEnds, flightPassengerIds, firstNames, listOf, resolveArrivals, type ArrivalRow } from "@/lib/people";
 import { counts, isConnection, isSettled, isUnderway } from "@/lib/people/shared";
 import type { PlanData } from "@/lib/plan-data";
 import { computeReadiness, type ReadinessConfig } from "@/lib/readiness";
-import { isServiceKey, shipByPlan, shipmentStatus, type ShipByPlan } from "@/lib/shipping";
+import { shipByPlanFromDetails, shipmentStatus, type ShipByPlan } from "@/lib/shipping";
 import { templateConfig } from "@/lib/templates";
 import { addDays, compareDates, diffDays, localDateOf, toEpochMs, type LocalDate } from "@/lib/time";
 import type { AirportLookup, BriefingViewer } from "../briefing-types";
@@ -71,20 +70,17 @@ function phaseOf(data: PlanData, today: LocalDate): PlanFacts["phase"] {
   return compareDates(today, plan.endDate ?? plan.startDate) <= 0 ? "during" : "after";
 }
 
-function planHoliday(data: PlanData): HolidayPeriod | null {
-  const { startDate, endDate, origin, destination } = data.plan;
-  if (!startDate) return null;
-  // The same reading as actByFor: a missing country is taken as the United States.
-  const unitedStates = [origin.countryCode, destination?.countryCode].some((code) => code === undefined || code === "US");
-  return holidayPeriodTouching(startDate, endDate, { unitedStates });
-}
+// Which holiday period a plan touches is decided in one place for the whole app:
+// planHolidayPeriod() in @/lib/booking. The book-by dates read the same answer.
+const planHoliday = planHolidayPeriod;
 
 function flightLegs(data: PlanData, airports: AirportLookup): FlightLeg[] {
   const legs: FlightLeg[] = [];
+  const clues = flightClues(data);
   for (const booking of data.bookings) {
     if (booking.details.kind !== "flight" || !isUnderway(booking)) continue;
     const { segments } = booking.details;
-    const ends = flightEnds(booking.details, data.plan);
+    const ends = flightEnds(booking.details, data.plan, clues);
     const personIds = flightPassengerIds(booking, data);
     segments.forEach((segment, index) => {
       const from = airports(segment.originIata);
@@ -219,11 +215,16 @@ function travelDaysOf(data: PlanData, flights: FlightLeg[], rows: { arrivals: Ar
   return days.sort((a, b) => compareDates(a.date, b.date) || (a.mode === b.mode ? 0 : a.mode === "fly" ? -1 : 1));
 }
 
-function shipmentFacts(data: PlanData, today: LocalDate): ShipmentFacts[] {
+function shipmentFacts(data: PlanData, now: Date): ShipmentFacts[] {
   const out: ShipmentFacts[] = [];
+  const atPlan = localDateOf(now, data.plan.tz);
+  const atOrigin = localDateOf(now, data.plan.origin.tz);
   for (const booking of data.bookings) {
     if (booking.details.kind !== "shipment" || !counts(booking)) continue;
     const details: ShipmentDetails = booking.details;
+    // "Today" for a parcel that has not gone is today where she ships it from: home on the way
+    // out, the plan's place on the way back. Once it has gone, the day at the plan's place.
+    const today = details.direction === "outbound" && !parcelsHaveGone(details.parcels) ? atOrigin : atPlan;
     const status = shipmentStatus({
       parcels: details.parcels,
       today,
@@ -234,33 +235,47 @@ function shipmentFacts(data: PlanData, today: LocalDate): ShipmentFacts[] {
       arrivalDate: details.arrivalDate,
       propertyConfirmed: details.propertyAnswers?.confirmed,
     });
-    let shipBy: ShipByPlan | null = null;
     const notGone = status.stage === "planned" || status.stage === "packed";
-    if (notGone && details.destinationType && details.arrivalDate && isServiceKey(details.serviceKey)) {
-      try {
-        shipBy = shipByPlan({
-          destination: details.destinationType,
-          arrivalDate: details.arrivalDate,
-          service: details.serviceKey,
-          originPostalCode: details.originPostal,
-          destinationPostalCode: details.destinationPostal,
-          zone: details.zone,
-          international: details.international,
-          property: details.propertyAnswers,
-          today,
-          shipmentKind: details.shipmentKind,
-          parcels: details.parcels,
-        });
-      } catch {
-        shipBy = null; // a date on record that is not a date: the stored dates still speak
-      }
-    }
-    out.push({ booking, details, status, shipBy });
+    // Re-run from what the shipment has on record. Null when it says too little: the stored dates still speak.
+    const shipBy: ShipByPlan | null = notGone ? shipByPlanFromDetails(details, { today }) : null;
+    out.push({ booking, details, status, shipBy, today });
   }
   return out;
 }
 
 const NO_AIRPORTS: AirportLookup = () => null;
+
+/**
+ * The settings "things left" is worked out with here: the template's own, plus book-by dates for
+ * every kind of booking the plan uses and whether its dates touch a holiday.
+ *
+ *   computeReadiness(data, readinessConfigFor(data, now), now)
+ *
+ * A booking only carries book-by dates of its own once someone has set them. Without the dates
+ * passed here, a car that still needs booking would never read as late. A plan's hub that wants
+ * to say exactly what Heads up says should use this config rather than templateConfig(plan) alone.
+ */
+export function readinessConfigFor(data: PlanData, now: Date, holiday: HolidayPeriod | null = planHoliday(data)): ReadinessConfig {
+  const { plan } = data;
+  const kinds = new Set<BookingKind>(plan.kindsInUse);
+  for (const booking of data.bookings) if (counts(booking)) kinds.add(booking.kind);
+  const kindDates: Partial<Record<BookingKind, ActBy>> = {};
+  for (const kind of kinds) {
+    // Send ahead keeps its own dates on each shipment.
+    if (kind === "shipment") continue;
+    const dates = actByFor(kind, data, null, now);
+    if (dates.recommended || dates.hard) kindDates[kind] = { recommended: dates.recommended, hard: dates.hard, opensOn: dates.opensOn };
+  }
+  // And the dates of each booking that is still open, so a thing's last day is the day the
+  // tool's own tile gives (its pick-up, its delivery day, its check-in), not the plan's first day.
+  const bookingActBy: Record<string, ActBy> = {};
+  for (const booking of data.bookings) {
+    if (!counts(booking) || isSettled(booking) || booking.kind === "shipment") continue;
+    const dates = actByFor(booking.kind, data, booking, now);
+    if (dates.recommended || dates.hard || dates.opensOn) bookingActBy[booking.id] = { recommended: dates.recommended, hard: dates.hard, opensOn: dates.opensOn };
+  }
+  return { ...templateConfig(plan), actBy: kindDates, bookingActBy, holidayPeriod: holiday !== null };
+}
 
 /**
  * Reads a plan for the heads-up rules.
@@ -288,14 +303,7 @@ export function planFacts(data: PlanData, options: PlanFactsOptions): PlanFacts 
   for (const booking of data.bookings) {
     if (counts(booking)) actBy.set(booking.id, actByFor(booking.kind, data, booking, now));
   }
-  // For a kind the plan uses with nothing on record yet, "things left" needs dates from somewhere.
-  const kindDates: Partial<Record<BookingKind, ActBy>> = {};
-  for (const kind of plan.kindsInUse) {
-    if (data.bookings.some((booking: Booking) => booking.kind === kind && counts(booking))) continue;
-    const dates = actByFor(kind, data, null, now);
-    kindDates[kind] = { recommended: dates.recommended, hard: dates.hard, opensOn: dates.opensOn };
-  }
-  const config: ReadinessConfig = { ...templateConfig(plan), actBy: kindDates, holidayPeriod: holiday !== null };
+  const config = readinessConfigFor(data, now, holiday);
   const readiness = computeReadiness(data, config, now, { wording });
 
   const flights = flightLegs(data, airports);
@@ -313,7 +321,7 @@ export function planFacts(data: PlanData, options: PlanFactsOptions): PlanFacts 
     readiness,
     board,
     actBy,
-    shipments: shipmentFacts(data, today),
+    shipments: shipmentFacts(data, now),
     flights,
     travelDays: travelDaysOf(data, flights, { arrivals: board.arrivals.rows, departures: board.departures.rows }, airports),
     holiday,

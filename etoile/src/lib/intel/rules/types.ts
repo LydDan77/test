@@ -148,6 +148,12 @@ export type ShipmentFacts = {
   status: ShipmentStatus;
   /** The ship-by arithmetic, when the shipment has enough on record to work it out and has not shipped yet. */
   shipBy: ShipByPlan | null;
+  /**
+   * The day that counts as today for this shipment: today where it ships from while it has not
+   * gone (home for a box going out), today at the plan's place otherwise. The Send ahead screen
+   * and "things left" read the same day.
+   */
+  today: LocalDate;
 };
 
 /**

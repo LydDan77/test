@@ -81,9 +81,11 @@ export const SECTION_TITLES: Record<BriefingSectionKey, string> = {
 
 /**
  * The rule that produced an item (product spec 10.5): W weather, A airports, H holidays and
- * roads, G travel advisories, N news, D deadlines, C schedule conflicts, P people. "C9" is a
- * schedule problem the spec's list does not number. For "Why am I seeing this?" and for tests;
- * never shown as it is.
+ * roads, G travel advisories, N news, D deadlines, C schedule conflicts, P people. A few are
+ * this app's own: "D0" is a plan's next thing when no dated rule has spoken about it yet, "C9"
+ * is a schedule problem the spec's list does not number, and "D17" to
+ * "D20" are the Send ahead notes (ship-by day coming, on its way, waiting at a pickup point, a
+ * problem with the parcel). For "Why am I seeing this?" and for tests; never shown as it is.
  */
 export type RuleId = `${"W" | "A" | "H" | "G" | "N" | "D" | "C" | "P"}${number}`;
 
@@ -143,7 +145,11 @@ export type BriefingItem = {
   ruleId: RuleId;
   category: BriefingCategory;
   severity: BriefingSeverity;
-  /** The group it is listed in. */
+  /**
+   * The group it is listed in. "needs_you" is one item per plan: the plan's next thing, the
+   * same one Home's sentence and the tab's badge count. Everything else is "good_to_know" (the
+   * serious ones first) or "in_the_news".
+   */
   section: BriefingSectionKey;
   /** One sentence, at most 110 characters: "Find the minivan." */
   headline: string;
@@ -196,11 +202,22 @@ export type BriefingSection = {
 export type AllClear = {
   /** "All clear" */
   headline: string;
-  /** "Nothing needs you right now." With no plans at all: what Heads up watches, and how to switch it on. */
+  /** "Nothing needs you right now." With no plans, or none with dates: what Heads up watches and how to switch it on (ALL_CLEAR_WORDS). */
   detail: string;
   /** What will be looked at next and when: "Next look: the forecast for your dates, from Fri, Dec 4." Null when nothing is coming. */
   next: { text: string; on: LocalDate; planId: string } | null;
 };
+
+/** The words of the all-clear line, in one place. */
+export const ALL_CLEAR_WORDS = {
+  headline: "All clear",
+  /** There are plans with dates, and nothing in them needs the person. */
+  nothing: "Nothing needs you right now.",
+  /** There are no plans at all. */
+  noPlans: "Heads up watches weather, airports, holidays and deadlines for your plans. Make a plan to switch it on.",
+  /** There are plans, but none has dates yet. */
+  noDates: "Heads up starts watching once a plan has dates.",
+} as const;
 
 /** The Heads up items of one plan, for its hub. */
 export type PlanBriefing = {
@@ -233,7 +250,7 @@ export type Briefing = {
   counts: {
     /** Open items in all three groups. */
     open: number;
-    /** Open items in "Needs you". Use it for a badge on the Heads up tab. */
+    /** Open items in "Needs you": one per plan that has a next thing. The same number as Home's sentence and the badge on the Heads up tab. */
     needsYou: number;
   };
   /** Set when "Needs you" is empty: show its one line instead of an empty group. */

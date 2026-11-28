@@ -2,7 +2,9 @@
 // looked at for a plan, so an empty list still says what is coming. Pure.
 
 import { dayText } from "@/lib/people/text";
+import type { ThingLeft } from "@/lib/readiness";
 import { addDays, compareDates, type LocalDate } from "@/lib/time";
+import { isMissingTravel } from "./deadlines";
 import { HOLIDAY_WINDOWS } from "./holiday-travel";
 import { holidayTravelAdvice } from "./holiday-overrides";
 import { SHIP_BY_WINDOW_DAYS } from "./shipping";
@@ -53,11 +55,14 @@ export function nextLook(facts: NextLookInput): NextLook | null {
     add(addDays(day.date, -window.caution), what);
   }
 
-  // The plan's own dates: a deadline coming into its last week, an order window opening.
+  // The plan's own dates: a book-by day coming into its last week, an order window opening, a to-do coming due.
   for (const thing of facts.readiness.thingsLeft) {
-    if (!thing.dueBy) continue;
-    if (thing.waiting) add(thing.dueBy, lowerFirst(thing.sentence.replace(/\.$/, "")));
-    else if (thing.urgency === 1) add(addDays(thing.dueBy, -7), `a date coming up: ${lowerFirst(thing.sentence.replace(/\.$/, ""))}`);
+    if (!thing.dueBy || isMissingTravel(thing)) continue;
+    const what = WHAT[thing.kind];
+    if (!what) continue;
+    if (thing.waiting) add(thing.dueBy, thing.kind === "food" ? "the order window opening for food" : what);
+    else if (thing.kind === "task") add(addDays(thing.dueBy, -3), what);
+    else if (thing.urgency === 1) add(addDays(thing.dueBy, -7), what);
   }
   for (const shipment of facts.shipments) {
     const { shipByDate, targetDeliveryDate } = shipment.details;
@@ -73,4 +78,12 @@ export function nextLook(facts: NextLookInput): NextLook | null {
   return { on: first.on, planId: plan.id, text: `Next look: ${first.what}, on ${dayText(first.on)}.` };
 }
 
-const lowerFirst = (text: string) => (text ? text[0].toLowerCase() + text.slice(1) : text);
+/** What a dated "thing left" is called in a next-look line. Kinds left out here are not dated for Heads up. */
+const WHAT: Partial<Record<ThingLeft["kind"], string>> = {
+  flights: "the day to book flights by",
+  stay: "the day to book a place to stay by",
+  car: "the day to book the car by",
+  rides: "a ride that needs reserving",
+  food: "a food order that is due",
+  task: "a to-do coming due",
+};

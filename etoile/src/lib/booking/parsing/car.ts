@@ -3,7 +3,7 @@
 import type { VehicleClass } from "@/lib/domain";
 import { compareDates } from "@/lib/time";
 import { findAddresses, findName } from "./common";
-import { findDates, findTimes, type DateHit, type TimeHit } from "./dates";
+import { findDates, findTimes, isSideTime, type DateHit, type TimeHit } from "./dates";
 import { valueAfterLabel, type Prepared } from "./text";
 
 export type CarReading = {
@@ -77,10 +77,32 @@ function withoutDateTime(line: string, lineStart: number, dates: DateHit[], time
   return out.replace(new RegExp(`^${edge}`, "i"), "").replace(new RegExp(`${edge}$`, "i"), "").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * The pick-up or return time among a label's lines. The counter's opening hours are not it
+ * ("Open 24 hours, counter closes 11:30 PM"). The time printed with the date is: on the date's
+ * own line. Failing that, the one time there is. Two different times with nothing to choose
+ * between them give no time: the field is left empty and the person is asked.
+ */
+function timeAmong(text: string, own: TimeHit[], date: DateHit | undefined): { time?: string; unsure: boolean } {
+  if (own.length === 0) return { unsure: false };
+  if (date) {
+    const lineStart = text.lastIndexOf("\n", date.index) + 1;
+    const lineEnd = text.indexOf("\n", date.index) === -1 ? text.length : text.indexOf("\n", date.index);
+    const beside = own.filter((hit) => hit.index >= lineStart && hit.index < lineEnd);
+    // "Sat, Dec 19, 2026 at 5:00 PM": the time after the date; "5:00 PM on Sat, Dec 19": the one before it.
+    const chosen = beside.find((hit) => hit.index > date.index) ?? beside[0];
+    if (chosen) return { time: chosen.time, unsure: false };
+  }
+  const distinct = [...new Set(own.map((hit) => hit.time))];
+  return distinct.length === 1 ? { time: distinct[0], unsure: false } : { unsure: true };
+}
+
 function readEnd(prepared: Prepared, label: RegExp, other: RegExp, dates: DateHit[], times: TimeHit[]): End {
-  const { lines } = prepared;
+  const { lines, text } = prepared;
   const starts = offsets(lines);
   const end: End = {};
+  // Set once two times could each be the one: no later line is allowed to settle it by chance.
+  let unsure = false;
   for (let i = 0; i < lines.length; i++) {
     const match = label.exec(lines[i]);
     if (!match) continue;
@@ -92,8 +114,14 @@ function readEnd(prepared: Prepared, label: RegExp, other: RegExp, dates: DateHi
     const rest = lines[i].slice(match[0].length);
     const sub = /^\s*(location|place|address|branch|date|time|on|at)?/i.exec(rest)?.[1]?.toLowerCase();
 
-    end.date ??= dates.find((hit) => hit.index >= from && hit.index < to && hit.date)?.date ?? undefined;
-    end.time ??= times.find((hit) => hit.index >= from && hit.index < to)?.time;
+    const dated = dates.find((hit) => hit.index >= from && hit.index < to && hit.date);
+    end.date ??= dated?.date ?? undefined;
+    if (!end.time && !unsure) {
+      const own = times.filter((hit) => hit.index >= from && hit.index < to && !isSideTime(text, hit));
+      const found = timeAmong(text, own, dated);
+      end.time = found.time;
+      unsure = found.unsure;
+    }
 
     if (!end.place && sub !== "date" && sub !== "time") {
       // The place is the first of these lines that still says something once the date and time are taken out.
@@ -107,7 +135,7 @@ function readEnd(prepared: Prepared, label: RegExp, other: RegExp, dates: DateHi
         }
       }
     }
-    if (end.place && end.date && end.time) break;
+    if (end.place && end.date && (end.time || unsure)) break;
   }
   return end;
 }

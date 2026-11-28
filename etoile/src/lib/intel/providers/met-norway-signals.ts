@@ -64,11 +64,11 @@ const NO_CODE = -1;
 export function conditionForSymbol(symbol: string | null | undefined, mmPerHour: number | null = null): WeatherCondition {
   if (!symbol) return describeWeatherCode(NO_CODE);
   const base = symbol.trim().toLowerCase().replace(/_(day|night|polartwilight)$/, "");
-  if (base in DRY) return describeWeatherCode(DRY[base]);
+  if (Object.hasOwn(DRY, base)) return describeWeatherCode(DRY[base]);
 
   const saysHeavy = base.startsWith("heavy");
   const rate = mmPerHour !== null && Number.isFinite(mmPerHour) && mmPerHour >= 0 ? mmPerHour : null;
-  // Twelve "…andthunder" symbols, two of them misspelt by the service: all are thunderstorms.
+  // Eighteen "…andthunder" symbols, two of them misspelt by the service: all are thunderstorms.
   if (base.endsWith("andthunder")) return describeWeatherCode((rate !== null ? rate >= FALLING.rain.limits[1] : saysHeavy) ? 97 : 95);
 
   const parts = /^(light|heavy)?(rain|sleet|snow)(showers)?$/.exec(base);

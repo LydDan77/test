@@ -19,18 +19,22 @@
 import type { Arrival, Booking, Party, Person } from "@/db/schema";
 import type { ArrivalDirection, ArrivalMode, ArrivalSource, ArrivalStatus, FlightSegment, ZonedInstant } from "@/lib/domain";
 import { flightDesignator } from "@/lib/domain";
+import { providerName } from "@/lib/booking/providers";
 import type { PlanData } from "@/lib/plan-data";
 import { compareDates, localDateOf, toEpochMs, type InstantInput, type LocalDate } from "@/lib/time";
 import {
   counts,
   detailsOf,
+  flightClues,
   flightEnds,
   flightPassengerIds,
   isExpected,
   isSettled,
   journeyEnd,
   journeyStart,
+  rentalCarFor,
   statusCredit,
+  type FlightClues,
 } from "./shared";
 import {
   clockText,
@@ -215,7 +219,11 @@ export type MissingTravel = {
 export type RideCounts = {
   /** People travelling (those who live there are not counted). */
   people: number;
+  /** People whose ride is settled: someone is driving, it is booked, or they need none (own car, rental car). */
   haveRides: number;
+  /** People with a ride that is planned but not settled yet: no driver named, or not reserved. */
+  planned: number;
+  /** People who asked for a ride and have nothing arranged. */
   needRide: number;
   /** People whose household has not said whether it needs a ride. */
   notKnown: number;
@@ -228,7 +236,7 @@ export type BoardDay = {
   /** "Sat, Dec 19". */
   label: string;
   isToday: boolean;
-  /** "9 arriving Saturday · 6 have rides · 3 need a ride". */
+  /** "9 arriving Saturday · 6 have rides · 3 need a ride". A ride that is only planned is said apart: "· 4 planned, not settled ·". */
   summary: string;
   counts: RideCounts;
   /** By airport (or "By road"), each sorted by time. */
@@ -274,6 +282,8 @@ type Context = {
   partiesById: Map<string, Party>;
   bookingsById: Map<string, Booking>;
   membersByParty: Map<string, Person[]>;
+  /** The airports the plan is known to use, for telling a one-way there from a one-way home. */
+  clues: FlightClues;
 };
 
 /**
@@ -306,6 +316,7 @@ export function resolveArrivals(input: ArrivalsInput, now: InstantInput, options
     partiesById: new Map(input.parties.map((party) => [party.id, party])),
     bookingsById: new Map(input.bookings.map((booking) => [booking.id, booking])),
     membersByParty,
+    clues: flightClues(input),
   };
   const arrivals = buildSide(ctx, "arrival");
   const departures = buildSide(ctx, "departure");
@@ -360,7 +371,7 @@ function buildSide(ctx: Context, direction: ArrivalDirection): BoardSide {
   for (const booking of ctx.input.bookings) {
     const details = detailsOf(booking, "flight");
     if (!details || !isSettled(booking) || details.segments.length === 0) continue;
-    const index = flightEnds(details, ctx.input.plan)[direction];
+    const index = flightEnds(details, ctx.input.plan, ctx.clues)[direction];
     if (index === null) continue;
     const byParty = new Map<string, Person[]>();
     for (const personId of flightPassengerIds(booking, ctx.input)) {
@@ -449,7 +460,7 @@ function linkedFlight(ctx: Context, arrival: Arrival): LinkedFlight | null {
   if (!booking || !counts(booking)) return null;
   const details = detailsOf(booking, "flight");
   if (!details || details.segments.length === 0) return null;
-  const index = arrival.segmentIndex ?? flightEnds(details, ctx.input.plan)[arrival.direction];
+  const index = arrival.segmentIndex ?? flightEnds(details, ctx.input.plan, ctx.clues)[arrival.direction];
   if (index === null || index < 0 || index >= details.segments.length) return null;
   return { booking, segments: details.segments, index };
 }
@@ -660,6 +671,8 @@ function resolveRide(ctx: Context, query: RideQuery): BoardRide {
   if (need === "rental_car") return ride("rental_car", "Renting a car", null);
   if (need === "own_car") return ride("own_car", "Own car", null);
   if (need === "not_needed") return ride("not_needed", "No ride needed", null);
+  // Nobody has said, and a rental car is waiting at their airport: that is the ride.
+  if (need === "unknown" && rentalCarFor(ctx.input, query)) return ride("rental_car", "Renting a car", null);
 
   const rideBooking = findRideBooking(ctx, query);
   const rideDetails = rideBooking ? detailsOf(rideBooking, "ride") : null;
@@ -677,7 +690,9 @@ function resolveRide(ctx: Context, query: RideQuery): BoardRide {
     );
   }
   if (rideBooking && rideDetails) {
-    const provider = rideBooking.provider ?? rideBooking.vendorName;
+    // The registry's name for a stored id ("google_maps" is Google Maps); anything else as typed.
+    const provider = rideBooking.provider ? providerName(rideBooking.provider) : rideBooking.vendorName;
+    // (upperFirst below only matters for a name typed in lower case.)
     const generic =
       rideDetails.rideType === "shuttle"
         ? "Shuttle"
@@ -760,7 +775,9 @@ function bracketRuns(ctx: Context, rows: ArrivalRow[]): PickupRun[] {
   const byPlace = new Map<string, ArrivalRow[]>();
   for (const row of rows) {
     if (!needsCollecting(row)) continue;
-    const key = `${row.localDate}|${row.place.key}`;
+    // By airport only: rows are already in time order, and a trip that meets 11:50 PM can
+    // meet 12:10 AM too. The run carries the date of its first landing.
+    const key = row.place.key;
     const list = byPlace.get(key) ?? [];
     list.push(row);
     byPlace.set(key, list);
@@ -887,12 +904,14 @@ function findMissing(ctx: Context, covered: Set<string>): MissingTravel[] {
 }
 
 function rideCounts(rows: ArrivalRow[]): RideCounts {
-  const result: RideCounts = { people: 0, haveRides: 0, needRide: 0, notKnown: 0 };
+  const result: RideCounts = { people: 0, haveRides: 0, planned: 0, needRide: 0, notKnown: 0 };
   for (const row of rows) {
     if (row.mode === "local" || row.status.value === "cancelled") continue;
     result.people += row.headCount;
     if (row.ride.state === "needs_ride") result.needRide += row.headCount;
     else if (row.ride.state === "unknown") result.notKnown += row.headCount;
+    // A ride that is only planned (no driver yet, not reserved) is not a ride they have.
+    else if (row.ride.credit !== null && row.ride.credit < 1) result.planned += row.headCount;
     else result.haveRides += row.headCount;
   }
   return result;
@@ -903,6 +922,7 @@ function summaryLine(direction: ArrivalDirection, c: RideCounts, date: LocalDate
   const parts = [
     `${c.people} ${verb}${date ? ` ${weekdayName(date)}` : ""}`,
     `${c.haveRides} ${c.haveRides === 1 ? "has a ride" : "have rides"}`,
+    ...(c.planned > 0 ? [`${c.planned} planned, not settled`] : []),
     `${c.needRide} ${c.needRide === 1 ? "needs a ride" : "need a ride"}`,
   ];
   if (c.notKnown > 0) parts.push(`${c.notKnown} not known yet`);

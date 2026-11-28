@@ -67,6 +67,9 @@ export function detectKind(text: string): { kind: ParsedKind | null; margin: num
 
 // --- the code ---------------------------------------------------------------------------------------
 
+// The word on its own, with nothing to say a code follows. It also turns up in subjects and
+// headings ("Flight confirmation - DENVER to ORLANDO"), so it is read more strictly: see findLabelled.
+const BARE_CONFIRMATION = /confirmation/i;
 const STRONG_CODE_LABELS = [
   /confirmation\s*(?:code|number|no\.?|num\.?|#)/i,
   /record locator/i,
@@ -74,12 +77,23 @@ const STRONG_CODE_LABELS = [
   /reservation\s*(?:number|code|no\.?|id|#)/i,
   /\bPNR\b/,
   /\bconf(?:irmation)?\.?\s*(?:#|no\.?)/i,
-  /confirmation/i,
+  BARE_CONFIRMATION,
 ];
 const WEAK_CODE_LABELS = [/itinerary\s*(?:number|no\.?|#)/i, /rental agreement\s*(?:number|no\.?|#)?/i, /reference\s*(?:number|code|no\.?|#)/i, /trip id/i];
 const ORDER_LABELS = [/order\s*(?:number|no\.?|id|#)/i, /\border\b\s*#/i];
 
-const NOT_A_CODE = new Set(["NUMBER", "DETAIL", "STATUS", "PLEASE", "THANKS", "FLIGHT", "TRAVEL", "TICKET", "RETURN", "PICKUP", "CODE", "EMAIL", "BELOW", "ABOVE", "YOUR"]);
+// Capitals that are a word or a place, not a code. An airline's record locator can be any six
+// letters, so this can never be the whole dictionary: it holds the words and the places that
+// turn up beside "confirmation" in subjects and headings.
+const NOT_A_CODE = new Set([
+  "NUMBER", "DETAIL", "STATUS", "PLEASE", "THANKS", "FLIGHT", "TRAVEL", "TICKET", "RETURN", "PICKUP", "CODE", "EMAIL", "BELOW", "ABOVE", "YOUR",
+  "UPDATE", "NOTICE", "LETTER", "ONLINE", "RESENT", "NEEDED", "RENTAL", "ORDERS", "ISSUED", "CHANGE", "CANCEL", "REFUND", "MOBILE", "POINTS", "REWARD", "MEMBER", "MANAGE", "REPORT",
+  "SUMMER", "WINTER", "SPRING", "AUTUMN", "FAMILY", "FRIEND", "ONEWAY", "DIRECT", "RECORD", "PERIOD", "SECURE", "PLACED",
+  "DENVER", "BOSTON", "DALLAS", "AUSTIN", "TUCSON", "NEWARK", "ALBANY", "FRESNO", "TOLEDO", "HAWAII", "ALASKA", "KANSAS", "NEVADA", "OREGON",
+  "CANADA", "MEXICO", "CANCUN", "HAVANA", "NASSAU", "PANAMA", "BOGOTA", "BRAZIL", "LONDON", "DUBLIN", "LISBON", "MADRID", "BERLIN", "MUNICH",
+  "VIENNA", "ZURICH", "GENEVA", "ATHENS", "PRAGUE", "WARSAW", "MOSCOW", "FRANCE", "GREECE", "ISRAEL", "TURKEY", "SWEDEN", "NORWAY", "POLAND",
+  "SYDNEY", "TAIPEI", "MANILA", "MUMBAI",
+]);
 
 function codeIn(text: string, lettersOnlyAllowed: boolean): string | undefined {
   for (const token of text.match(/(?<![A-Za-z0-9])[A-Z0-9][A-Z0-9-]{3,19}(?![A-Za-z0-9])/g) ?? []) {
@@ -95,21 +109,43 @@ function codeIn(text: string, lettersOnlyAllowed: boolean): string | undefined {
   return undefined;
 }
 
+/** The code that sits right after a label: "Confirmation: ZKHTWD", "Confirmation KXWQPL", "confirmation is P4LM9X". */
+function codeRightAfter(rest: string, lettersOnlyAllowed: boolean): string | undefined {
+  const next = /^\s*(?:is\b\s*)?[:#]?\s*([A-Z0-9][A-Z0-9-]{3,19})(?![A-Za-z0-9])/.exec(rest);
+  if (!next) return undefined;
+  // "DENVER to ORLANDO", "BOSTON - DALLAS": a route, not a code.
+  const route = /^\s*(?:to|TO|-|–|—|→|>)\s*[A-Z]{3}/.test(rest.slice(next[0].length));
+  return codeIn(next[1], lettersOnlyAllowed && !route);
+}
+
 function findLabelled(lines: readonly string[], labels: readonly RegExp[], lettersOnlyAllowed: boolean): string | undefined {
   for (const label of labels) {
+    const bare = label === BARE_CONFIRMATION;
+    // Under the bare word, a token further along its line: believed only with a digit in it,
+    // and only when no line has a code right after the word.
+    let further: string | undefined;
     for (let i = 0; i < lines.length; i++) {
       const match = label.exec(lines[i]);
       if (!match) continue;
       const rest = lines[i].slice(match.index + match[0].length);
-      // "Confirmation code: KXWQPL", "Confirmation # 83124477", "Your confirmation number is 4471-22"
-      const sameLine = codeIn(rest.slice(0, 60), lettersOnlyAllowed);
-      if (sameLine) return sameLine;
+      if (bare) {
+        // Letters alone are a code only right after the word. In a subject or a heading
+        // ("Flight confirmation - DENVER to ORLANDO") they are a place or a word.
+        const direct = codeRightAfter(rest, lettersOnlyAllowed);
+        if (direct) return direct;
+        further ??= codeIn(rest.slice(0, 60), false);
+      } else {
+        // "Confirmation code: KXWQPL", "Confirmation # 83124477", "Your confirmation number is 4471-22"
+        const sameLine = codeIn(rest.slice(0, 60), lettersOnlyAllowed);
+        if (sameLine) return sameLine;
+      }
       // A label on its own line with the code beneath it.
       if (rest.replace(/[\s:#\-–—]/g, "") === "" && i + 1 < lines.length && lines[i + 1].length <= 24) {
         const below = codeIn(lines[i + 1], lettersOnlyAllowed);
         if (below) return below;
       }
     }
+    if (further) return further;
   }
   return undefined;
 }
@@ -167,43 +203,85 @@ function normaliseAmount(raw: string): string | null {
   return null;
 }
 
+// Lines that have the word "total" in them and are not the total paid.
+const NOT_THE_TOTAL = [
+  /\bsub[\s-]?total\b/i,
+  // The total OF something else: "Total savings with DashPass", "Total taxes and fees", "Total points".
+  /\btotal\s+(?:savings?|saved|discounts?|tax(?:es)?|fees?|points|miles|nights?|guests?|travell?ers?|passengers?|items?)\b/i,
+  /\b(?:savings?|saved|discounts?|taxes(?:\s+and\s+fees)?|fees)\s+total\b/i,
+  /\bsav(?:ed|ings?)\b|\bdiscounts?\b/i,
+  // Not paid yet, or counted already: "total due at hotel", "included above".
+  /\bdue\s+(?:at|on|upon)\b|\bpay(?:able)?\s+(?:at|on|upon)\b|\bincluded\s+above\b/i,
+  // One share of it: "Total per night", "Total per traveler".
+  /\bper\s+(?:night|person|travell?er|passenger|guest|adult|child|day|room|ticket)\b|\/\s?(?:night|person|day)\b/i,
+];
+
+/** The first amount of money in a piece of text, or nothing. A range ("$52 - $61") is an estimate, not an amount. */
+function moneyIn(text: string, dollarCurrency: string): Money | undefined {
+  if (/\d\s*[-–—]\s*[$€£]?\s?\d/.test(text)) return undefined;
+  for (const amount of text.matchAll(AMOUNT)) {
+    const currency = currencyOf(amount[1], amount[3], dollarCurrency);
+    const value = normaliseAmount(amount[2]);
+    if (!currency || !value) continue;
+    const money = parseMoneyInput(value, currency);
+    if (money && money.amount > 0) return money;
+  }
+  return undefined;
+}
+
+export type TotalReading = {
+  /** The total paid, when the text gives one and only one. */
+  total?: Money;
+  /** True when lines with the same standing give different totals: none is taken, and the person is asked. */
+  conflict: boolean;
+};
+
 /**
  * The total paid, from a line that says so ("Total: $1,284.40", "Amount paid 412.18 USD",
- * "Total price: EUR 1.482,60"). A subtotal is never taken for the total, and a number with no
- * currency beside it is never taken for money. A bare "$" is read as `dollarCurrency` (USD unless
- * the caller says otherwise). Returns nothing when no line clearly gives a total.
+ * "Total price: EUR 1.482,60").
+ *
+ * A line that only has the word in it is not the total: a subtotal, "Total savings", "Total
+ * taxes and fees", "total due at hotel", "Total per night". Where several lines remain, the one
+ * with the strongest label wins ("Grand total" over "Total charged" over a plain "Total"); two
+ * lines of the same standing that disagree leave the total empty with `conflict` set. A number
+ * with no currency beside it is never taken for money, and a bare "$" is read as
+ * `dollarCurrency` (USD unless the caller says otherwise).
  */
-export function findTotal(prepared: Prepared, dollarCurrency = "USD"): Money | undefined {
+export function readTotal(prepared: Prepared, dollarCurrency = "USD"): TotalReading {
   for (const label of TOTAL_LABELS) {
+    const found: Money[] = [];
     // Totals come last on a receipt, so read from the bottom.
     for (let i = prepared.lines.length - 1; i >= 0; i--) {
       const line = prepared.lines[i];
       const match = label.exec(line);
-      if (!match || /\bsub[\s-]?total\b/i.test(line)) continue;
+      if (!match || NOT_THE_TOTAL.some((pattern) => pattern.test(line))) continue;
       const candidates = [line.slice(match.index + match[0].length)];
       // "Total" on one line and the amount on the next.
       if (!/\d/.test(candidates[0]) && i + 1 < prepared.lines.length && prepared.lines[i + 1].length <= 20) candidates.push(prepared.lines[i + 1]);
-      for (const candidate of candidates) {
-        // A range ("$52 - $61") is an estimate, not a total.
-        if (/\d\s*[-–—]\s*[$€£]?\s?\d/.test(candidate)) continue;
-        for (const amount of candidate.matchAll(AMOUNT)) {
-          const currency = currencyOf(amount[1], amount[3], dollarCurrency);
-          const value = normaliseAmount(amount[2]);
-          if (!currency || !value) continue;
-          const money = parseMoneyInput(value, currency);
-          if (money && money.amount > 0) return money;
-        }
-      }
+      const money = candidates.map((candidate) => moneyIn(candidate, dollarCurrency)).find((value) => value !== undefined);
+      if (money) found.push(money);
     }
+    if (found.length === 0) continue;
+    const same = found.every((money) => money.amount === found[0].amount && money.currency === found[0].currency);
+    return same ? { total: found[0], conflict: false } : { conflict: true };
   }
-  return undefined;
+  return { conflict: false };
+}
+
+/** The total paid, or nothing when no line clearly gives one or two lines disagree. See readTotal. */
+export function findTotal(prepared: Prepared, dollarCurrency = "USD"): Money | undefined {
+  return readTotal(prepared, dollarCurrency).total;
 }
 
 // --- a street address ---------------------------------------------------------------------------------
 
 const STREET_WORD = "(?:Street|St|Avenue|Ave|Boulevard|Blvd|Road|Rd|Drive|Dr|Lane|Ln|Way|Parkway|Pkwy|Court|Ct|Place|Pl|Highway|Hwy|Trail|Trl|Circle|Cir|Terrace|Ter|Square|Sq|Loop|Plaza|Pike|Run)";
+// The house number starts the address: it is not the tail of a longer number ("407-555-0100
+// 5460 Gateway…") and it is on the street's own line, so digits that end the line above (a
+// year, a phone number, "Rooms: 2") are never glued to it. Nor is a number before it on the
+// same line ("Dec 19, 2026 5460 Gateway…"): the street's name does not start with a second number.
 const US_ADDRESS = new RegExp(
-  `(\\d{1,6}\\s+[A-Za-z0-9 .'#-]{2,50}?\\b${STREET_WORD}\\b\\.?(?:[ ,]+(?:Suite|Ste|Apt|Unit|#)\\.?\\s?[A-Za-z0-9-]+)?)[,\\s]+([A-Za-z .'-]{2,40}?),\\s*([A-Z]{2})\\s+(\\d{5}(?:-\\d{4})?)`,
+  `(?<![\\d-])(\\d{1,6}[ \\t]+(?!\\d+[ \\t])[A-Za-z0-9 .'#-]{2,50}?\\b${STREET_WORD}\\b\\.?(?:[ ,]+(?:Suite|Ste|Apt|Unit|#)\\.?\\s?[A-Za-z0-9-]+)?)[,\\s]+([A-Za-z .'-]{2,40}?),\\s*([A-Z]{2})\\s+(\\d{5}(?:-\\d{4})?)`,
   "g",
 );
 

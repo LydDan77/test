@@ -18,7 +18,7 @@ import {
   type LocalDate,
 } from "@/lib/time";
 import { clockText, dayText, durationWords, type Wording } from "@/lib/people/text";
-import type { TimelineItem } from "./derive";
+import { endsEarlierOnTheClock, type TimelineItem } from "./derive";
 
 /** The clocks change from this row on. */
 export type ZoneChange = {
@@ -47,7 +47,11 @@ export type TimelineEntry = {
   section: "all_day" | "timed" | "unscheduled";
   /** "4:10 PM", "6:30 PM – 8:00 PM", "All day". Null for an unscheduled row. */
   timeText: string | null;
-  /** For a row whose end is on other clocks or another day: "Orlando time", "the next day", "Orlando time, the next day". */
+  /**
+   * For a row whose end is on other clocks or another day: "Orlando time", "the next day",
+   * "Orlando time, the next day". A flight that lands on the date it left at an earlier clock
+   * time (east over the date line) reads "Honolulu time, the same day".
+   */
   endNote: string | null;
   /** Set on the first row read on new clocks. Show it as a line above the row. */
   zoneChange: ZoneChange | null;
@@ -175,6 +179,8 @@ function endNote(item: TimelineItem, plan: PlanForDays): string | null {
     notes.push(`${zonePlaceName(item.end.tz, plan, townOf(item.endPlace, item.end.tz))} time`);
   }
   const days = diffDays(localDateOf(item.start.at, item.start.tz), localDateOf(item.end.at, item.end.tz));
+  // "9:40 PM – 10:35 AM" on one calendar date reads as the next morning unless it is said.
+  if (days === 0 && endsEarlierOnTheClock(item.start, item.end)) notes.push("the same day");
   if (days === 1) notes.push("the next day");
   else if (days > 1) notes.push(`${days} days later`);
   else if (days === -1) notes.push("the day before on the calendar");

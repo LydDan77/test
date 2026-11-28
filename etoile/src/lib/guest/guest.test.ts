@@ -252,6 +252,103 @@ describe("visitorFor", () => {
   });
 });
 
+describe("a page's take-down day", () => {
+  it("closes the page to everyone from that day on, whatever its stored status says", async () => {
+    const page = await makePage();
+    const before = new Date("2027-01-25T17:00:00Z");
+    const onTheDay = new Date("2027-01-26T17:00:00Z");
+    await t.db.update(schema.sites).set({ unpublishOn: "2027-01-26" }).where(eq(schema.sites.id, page.siteId));
+
+    expect((await visitorFor(page.slug, undefined, { now: before })).state).toBe("open");
+    expect(await findGuestByToken(page.slug, page.partyToken, { now: before })).not.toBeNull();
+
+    expect(await visitorFor(page.slug, undefined, { now: onTheDay })).toEqual({ state: "not_found" });
+    expect(await visitorFor(page.slug, page.partyToken, { now: onTheDay })).toEqual({ state: "not_found" });
+    expect(await findGuestByToken(page.slug, page.partyToken, { now: onTheDay })).toBeNull();
+    expect(await findGuestByToken(page.slug, page.personToken, { now: onTheDay })).toBeNull();
+    // "Today" is today at the plan's place (New York): 11 PM on Jan 25 there is already Jan 26 in UTC.
+    expect((await visitorFor(page.slug, undefined, { now: new Date("2027-01-26T04:00:00Z") })).state).toBe("open");
+    expect((await visitorFor(page.slug, undefined, { now: new Date("2027-01-26T05:00:00Z") })).state).toBe("not_found");
+
+    // A page whose day is long gone is shut today too, with the clock left alone.
+    await t.db.update(schema.sites).set({ unpublishOn: "2025-11-01" }).where(eq(schema.sites.id, page.siteId));
+    expect(await visitorFor(page.slug)).toEqual({ state: "not_found" });
+    expect(await findGuestByToken(page.slug, page.partyToken)).toBeNull();
+    // "Keep it up" is no day at all.
+    await t.db.update(schema.sites).set({ unpublishOn: null }).where(eq(schema.sites.id, page.siteId));
+    expect((await visitorFor(page.slug)).state).toBe("open");
+  });
+
+  it("stops taking the passcode too", async () => {
+    const page = await makePage();
+    await setSitePasscode(page.planId, "lake-house");
+    await t.db.update(schema.sites).set({ unpublishOn: "2025-11-01" }).where(eq(schema.sites.id, page.siteId));
+    expect(await checkSitePasscode(page.slug, "lake-house")).toEqual({ ok: false, reason: "wrong" });
+    expect(jar.size).toBe(0);
+    expect(await visitorFor(page.slug)).toEqual({ state: "not_found" });
+  });
+});
+
+describe("what a share page holds about its visitor", () => {
+  it("is the short public lists, never the rows: no tokens, notes, contact details, budget or view count", async () => {
+    const page = await makePage();
+    const SECRET = "SECRET";
+    await t.db.update(schema.plans).set({ budgetTotal: 650000, projectCode: `${SECRET}-project`, purpose: `${SECRET}-purpose` }).where(eq(schema.plans.id, page.planId));
+    await t.db.update(schema.parties).set({ notes: `${SECRET}-party-notes` }).where(eq(schema.parties.id, page.partyId));
+    await t.db
+      .update(schema.people)
+      .set({ email: `${SECRET}-theo@example.com`, phone: `${SECRET}-612-555-0167`, privateNotes: `${SECRET}-offered to do the airport run`, rsvpStatus: "yes", dietaryTags: ["vegetarian"], dietaryNote: "No mushrooms", messageToHost: "See you there", rsvpAnswers: { q1: "Yes please" } })
+      .where(eq(schema.people.id, page.personId));
+    await t.db
+      .update(schema.sites)
+      .set({ viewCount: 31, passcodeHash: `${SECRET}-hash`, sections: [
+        { type: "cover", enabled: true, visibility: "everyone", content: {} },
+        { type: "contact", enabled: true, visibility: "everyone", content: { people: [{ name: "Lydia", role: "Host", phone: `${SECRET}-host-phone` }] } },
+        { type: "who", enabled: true, visibility: "guests", content: {} },
+      ] })
+      .where(eq(schema.sites.id, page.siteId));
+    const [owner] = await t.db.select({ ownerId: schema.plans.ownerId }).from(schema.plans).where(eq(schema.plans.id, page.planId));
+
+    const own = await visitorFor(page.slug, page.personToken);
+    const household = await visitorFor(page.slug, page.partyToken);
+    const anyone = await visitorFor(page.slug);
+    for (const visitor of [own, household, anyone]) {
+      if (visitor.state !== "open") throw new Error("expected an open page");
+      const held = JSON.stringify(visitor);
+      expect(held).not.toContain(page.partyToken);
+      expect(held).not.toContain(page.personToken);
+      expect(held).not.toContain(owner.ownerId);
+      // The page's own sections are checked below: a host may put a phone number there on purpose.
+      const rows = JSON.stringify({ ...visitor, site: { ...visitor.site, sections: [] } });
+      for (const field of ["guestToken", "passcodeHash", "privateNotes", "email", "phone", "notes", "budgetTotal", "ownerId", "projectCode", "purpose", "origin", "viewCount", "expectedPeople", "kindsInUse"]) {
+        expect(rows, field).not.toContain(`"${field}"`);
+      }
+      expect(held).not.toMatch(/SECRET-(party|project|purpose|hash|theo|612|offered)/);
+      // What the page needs is there.
+      expect(visitor.plan).toMatchObject({ id: page.planId, title: expect.stringMatching(/^Reunion/), tz: "America/New_York" });
+      expect(visitor.site).toMatchObject({ slug: page.slug, status: "published", theme: "invitation" });
+      // Server code can still load the plan: the owner's id is readable, and is not part of what gets sent on.
+      expect(visitor.plan.ownerId).toBe(owner.ownerId);
+      expect(Object.keys(visitor.plan)).not.toContain("ownerId");
+    }
+    if (own.state !== "open" || household.state !== "open" || anyone.state !== "open") return;
+    // A guest's own link: the household, and what that person told the host themselves.
+    expect(own.party).toEqual({ id: page.partyId, name: "The Hartleys", sortOrder: 0 });
+    expect(own.person).toMatchObject({ id: page.personId, name: "Theo", rsvpStatus: "yes", dietaryTags: ["vegetarian"], dietaryNote: "No mushrooms", messageToHost: "See you there", rsvpAnswers: { q1: "Yes please" } });
+    expect(household.person).toBeNull();
+    // Sections follow who is looking: a guest sees the guests-only ones and the host's phone number; anyone else neither.
+    expect(own.site.sections.map((section) => section.type)).toEqual(["cover", "contact", "who"]);
+    expect(JSON.stringify(own.site.sections)).toContain("host-phone");
+    expect(anyone.site.sections.map((section) => section.type)).toEqual(["cover", "contact"]);
+    expect(JSON.stringify(anyone.site.sections)).not.toContain("host-phone");
+
+    const guest = await findGuestByToken(page.slug, page.personToken);
+    expect(JSON.stringify(guest)).not.toMatch(/SECRET-(party|project|purpose|hash|theo|612|offered)/);
+    expect(guest).toMatchObject({ party: { id: page.partyId }, person: { id: page.personId }, plan: { id: page.planId }, site: { slug: page.slug } });
+    expect(guest!.plan.ownerId).toBe(owner.ownerId);
+  });
+});
+
 describe("toPublicPlanData", () => {
   const SECRET = "SECRET";
   const house: PlaceRef = {
@@ -383,19 +480,85 @@ describe("toPublicPlanData", () => {
 
     for (const view of [guest, anyone]) {
       expect(view.plan).toMatchObject({ title: expect.stringMatching(/^Reunion/), startDate: "2026-12-19", endDate: "2026-12-27", tz: "America/New_York" });
-      expect(view.plan.destination).toEqual({ kind: "lodging", name: "Lake Butler house", addressLines: ["8800 Lake Butler Blvd"], locality: "Windermere", region: "FL", countryCode: "US", tz: "America/New_York" });
       expect(view.site).toMatchObject({ slug: made.slug, status: "published", theme: "invitation" });
-      expect(view.bookings.map((booking) => booking.kind).sort()).toEqual(["flight", "lodging", "meal"]); // no shipment, no cancelled car
-      expect(view.tasks).toEqual([{ id: expect.any(String), kind: "bring", title: "Pies", quantity: 2, claimedByPersonId: null, claimedByName: "Aunt Carol", done: false, sortOrder: 0 }]);
-      const flight = view.bookings.find((booking) => booking.kind === "flight")!;
-      expect(flight).toMatchObject({ title: "AS 1054 SEA to MCO", status: "booked" });
-      expect(flight.details).toEqual({
-        kind: "flight",
-        segments: [{ airlineIata: "AS", flightNumber: "1054", originIata: "SEA", destinationIata: "MCO", departsAt: "2026-12-19T16:10:00Z", originTz: "America/Los_Angeles", arrivesAt: "2026-12-19T21:35:00Z", destinationTz: "America/New_York" }],
-      });
-      const stay = view.bookings.find((booking) => booking.kind === "lodging")!;
-      expect(stay.details).toMatchObject({ kind: "lodging", propertyName: "Lake Butler house", checkInDate: "2026-12-19", checkInTime: "16:00", roomBlock: { code: "HARTLEY26", bookBy: "2026-12-01" } });
     }
+    // What to bring, and who said they would, is for guests. This page has no Bring section for everyone.
+    expect(guest.tasks).toEqual([{ id: expect.any(String), kind: "bring", title: "Pies", quantity: 2, claimedByPersonId: null, claimedByName: "Aunt Carol", claimed: true, done: false, sortOrder: 0 }]);
+    expect(anyone.tasks).toEqual([]);
+
+    // A guest holds the bookings a page can show: the flight, the stay with its address, the food.
+    expect(guest.plan.destination).toEqual({ kind: "lodging", name: "Lake Butler house", addressLines: ["8800 Lake Butler Blvd"], locality: "Windermere", region: "FL", countryCode: "US", tz: "America/New_York" });
+    expect(guest.bookings.map((booking) => booking.kind).sort()).toEqual(["flight", "lodging", "meal"]); // no shipment, no cancelled car
+    const flight = guest.bookings.find((booking) => booking.kind === "flight")!;
+    expect(flight).toMatchObject({ title: "AS 1054 SEA to MCO", status: "booked" });
+    expect(flight.details).toEqual({
+      kind: "flight",
+      segments: [{ airlineIata: "AS", flightNumber: "1054", originIata: "SEA", destinationIata: "MCO", departsAt: "2026-12-19T16:10:00Z", originTz: "America/Los_Angeles", arrivesAt: "2026-12-19T21:35:00Z", destinationTz: "America/New_York" }],
+    });
+    const stay = guest.bookings.find((booking) => booking.kind === "lodging")!;
+    expect(stay.details).toMatchObject({ kind: "lodging", propertyName: "Lake Butler house", checkInDate: "2026-12-19", checkInTime: "16:00", roomBlock: { code: "HARTLEY26", bookBy: "2026-12-01" } });
+
+    // Anyone with only the address holds no booking at all here (this page has no Stay section
+    // for everyone), and the house is a name and a town, never a street.
+    expect(anyone.bookings).toEqual([]);
+    expect(anyone.plan.destination).toEqual({ kind: "lodging", name: "Lake Butler house", locality: "Windermere", region: "FL", countryCode: "US", tz: "America/New_York" });
+    expect(anyone.items.map((item) => item.place)).toEqual([{ kind: "lodging", name: "Lake Butler house", locality: "Windermere", region: "FL", countryCode: "US", tz: "America/New_York" }]);
+  });
+
+  it("gives anyone with only the address nothing that sits behind a guests-only section: no street, no flights, no rides, no names", async () => {
+    const { data, made } = await fullPlan();
+    const withCoordinates = { ...house, postalCode: "34786", lat: 28.4955, lon: -81.5348 };
+    const ride = parseBookingDetails("ride", { rideType: "personal_pickup", pickupAt: { at: "2026-12-19T22:15:00Z", tz: "America/New_York" }, fromPlace: airport, toPlace: withCoordinates, passengerIds: [made.personId] });
+    const delivery = parseBookingDetails("meal", { mealType: "groceries", vendorName: "Publix", deliverToPlace: withCoordinates, windowStart: { at: "2026-12-19T23:00:00Z", tz: "America/New_York" } });
+    const lodging = parseBookingDetails("lodging", { lodgingType: "rental", propertyName: "Lake Butler house", place: withCoordinates, checkInDate: "2026-12-19", checkOutDate: "2026-12-27", rooms: [{ label: "Bunk room", personIds: [made.personId] }] });
+    const car = parseBookingDetails("car", { company: "Hertz", pickupPlace: airport, pickupAt: { at: "2026-12-19T22:00:00Z", tz: "America/New_York" }, driverPersonIds: [made.personId] });
+    if (!ride.ok || !delivery.ok || !lodging.ok || !car.ok) throw new Error("fixtures must parse");
+    const base = { planId: made.planId, provider: null, vendorName: null, confirmationCode: null, priceAmount: null, priceCurrency: null, paidByPersonId: null, expenseId: null, startsAt: null, startTz: null, endsAt: null, endTz: null, actBy: {}, cancelBy: null, guestProvided: false, notes: null, createdAt: new Date(), updatedAt: new Date() };
+    const extra = [
+      { ...base, id: "ride-1", kind: "ride" as const, status: "planned" as const, title: "Airport pickup for Theo and Mark", personIds: [made.personId], details: ride.details },
+      { ...base, id: "meal-1", kind: "meal" as const, status: "planned" as const, title: "Groceries for the first days", personIds: [], details: delivery.details },
+      { ...base, id: "stay-1", kind: "lodging" as const, status: "booked" as const, title: "The lake house (Theo's pick)", personIds: [made.personId], details: lodging.details },
+      { ...base, id: "car-1", kind: "car" as const, status: "booked" as const, title: "Minivan", personIds: [made.personId], details: car.details },
+    ];
+    const guestsOnly = {
+      ...data,
+      plan: { ...data.plan, destination: withCoordinates },
+      bookings: [...data.bookings.filter((booking) => booking.kind === "flight"), ...extra],
+      site: { ...data.site!, sections: [
+        { type: "cover" as const, enabled: true, visibility: "everyone" as const, content: {} },
+        { type: "stay" as const, enabled: true, visibility: "guests" as const, content: {} },
+        { type: "who" as const, enabled: true, visibility: "guests" as const, content: {} },
+        { type: "arrivals" as const, enabled: true, visibility: "guests" as const, content: {} },
+      ] },
+    };
+    const anyone = toPublicPlanData(guestsOnly, "everyone");
+    const text = JSON.stringify(anyone);
+    for (const hidden of ["8800 Lake Butler Blvd", "34786", "28.4955", "-81.5348", '"flightNumber"', "1054", "Airport pickup", "Theo", "Mark", "Minivan", "Bunk room", "2026-12-19T22:15", "Aunt Carol", "Pies"]) {
+      expect(text, hidden).not.toContain(hidden);
+    }
+    expect(anyone.bookings).toEqual([]);
+    expect(anyone.plan.destination).toEqual({ kind: "lodging", name: "Lake Butler house", locality: "Windermere", region: "FL", countryCode: "US", tz: "America/New_York" });
+
+    // A guest still holds all of it.
+    const guest = JSON.stringify(toPublicPlanData(guestsOnly, "guest"));
+    for (const shown of ["8800 Lake Butler Blvd", '"flightNumber"', "Airport pickup for Theo and Mark", "Bunk room"]) expect(guest, shown).toContain(shown);
+
+    // Once the organizer shows the Stay section to everyone (a hotel, say), anyone holds the stay
+    // and its address, and still no flight, ride, car, delivery, room list or name.
+    const stayForAll = { ...guestsOnly, site: { ...guestsOnly.site, sections: guestsOnly.site.sections.map((section) => (section.type === "stay" ? { ...section, visibility: "everyone" as const } : section)) } };
+    const open = toPublicPlanData(stayForAll, "everyone");
+    expect(open.bookings.map((booking) => [booking.kind, booking.title, booking.personIds])).toEqual([["lodging", "Lake Butler house", []]]);
+    expect(open.bookings[0].details).toMatchObject({ kind: "lodging", propertyName: "Lake Butler house", checkInDate: "2026-12-19", checkOutDate: "2026-12-27", rooms: [], place: { addressLines: ["8800 Lake Butler Blvd"], postalCode: "34786" } });
+    const openText = JSON.stringify(open);
+    for (const hidden of ['"flightNumber"', "Airport pickup", "Theo", "Mark", "Minivan", "Bunk room", "Publix", "Aunt Carol"]) expect(openText, hidden).not.toContain(hidden);
+
+    // The same for what to bring: with the Bring section shown to everyone, anyone holds the list
+    // and whether a thing is taken, and never who took it.
+    const bringForAll = { ...guestsOnly, site: { ...guestsOnly.site, sections: [...guestsOnly.site.sections, { type: "bring" as const, enabled: true, visibility: "everyone" as const, content: {} }] } };
+    const list = toPublicPlanData(bringForAll, "everyone");
+    expect(list.tasks).toEqual([{ id: expect.any(String), kind: "bring", title: "Pies", quantity: 2, claimedByPersonId: null, claimedByName: null, claimed: true, done: false, sortOrder: 0 }]);
+    expect(JSON.stringify(list)).not.toContain("Aunt Carol");
+    expect(toPublicPlanData(bringForAll, "guest").tasks[0]).toMatchObject({ claimedByName: "Aunt Carol", claimed: true });
   });
 
   it("refuses a plan with no share page, and a shipment never has public details", async () => {

@@ -60,10 +60,12 @@ export type WhosComing = ReplyCounts & {
   infants: number;
   /** People arriving who asked for a ride and have none. */
   needRide: number;
+  /** People arriving whose ride is planned but not settled yet: no driver named, or not reserved. */
+  rideNotSettled: number;
   households: HouseholdSummary[];
   /** People whose reply the host still has to confirm (a name typed on the public form that matched nobody). */
   toConfirm: { personId: string; name: string }[];
-  /** "9 guests · 7 coming · 2 no reply · 3 need a ride". Parts with nothing to say are left out. */
+  /** "9 guests · 7 coming · 2 no reply · 3 need a ride · 4 with a ride to settle". Parts with nothing to say are left out. */
   line: string;
 };
 
@@ -127,7 +129,7 @@ export function whosComing(
     };
   });
 
-  const needRide = resolveArrivals(input, now).arrivals.counts.needRide;
+  const { needRide, planned: rideNotSettled } = resolveArrivals(input, now).arrivals.counts;
   const parts = [count(totals.total, words.person, words.people)];
   if (totals.total > 0) {
     parts.push(`${totals.coming} coming`);
@@ -135,6 +137,7 @@ export function whosComing(
     if (totals.notComing) parts.push(`${totals.notComing} not coming`);
     if (totals.noReply) parts.push(`${totals.noReply} no reply`);
     if (needRide) parts.push(`${needRide} ${needRide === 1 ? "needs" : "need"} a ride`);
+    if (rideNotSettled) parts.push(`${rideNotSettled} with a ride to settle`);
   }
 
   return {
@@ -143,6 +146,7 @@ export function whosComing(
     children: expected.filter((person) => person.ageGroup === "child").length,
     infants: expected.filter((person) => person.ageGroup === "infant").length,
     needRide,
+    rideNotSettled,
     households,
     toConfirm: input.people.filter((person) => person.needsHostConfirmation).map((person) => ({ personId: person.id, name: person.name })),
     line: parts.join(DOT),

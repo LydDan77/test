@@ -163,7 +163,8 @@ export const AIRLINE_SHORT_NAMES: Readonly<Record<string, string>> = {
  */
 export function flightNumbersByShortName(text: string): Array<{ iata: string; number: string; index: number; end: number }> {
   const names = Object.keys(AIRLINE_SHORT_NAMES).sort((a, b) => b.length - a.length);
-  const pattern = new RegExp(`(?<![A-Za-z0-9])(${names.map(escapeRegExp).join("|")})\\s+(?:flight\\s+)?#?\\s?(\\d{1,4})(?![\\d:/%A-Za-z])`, "gi");
+  // The number sits on the name's own line, and is not the start of a phone number ("800-252-7522").
+  const pattern = new RegExp(`(?<![A-Za-z0-9])(${names.map(escapeRegExp).join("|")})[ \\t]+(?:flight[ \\t]+)?#?[ \\t]?(\\d{1,4})(?![\\d:/%A-Za-z]|[-.]\\d)`, "gi");
   const found: Array<{ iata: string; number: string; index: number; end: number }> = [];
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(text))) {

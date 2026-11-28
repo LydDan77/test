@@ -12,7 +12,7 @@ import { verifyPassword } from "@/lib/auth/password";
 import { destroySession } from "@/lib/auth/session";
 import { BRAND } from "@/lib/brand";
 import { MILITARY_STYLES, THEMES, TIME_STYLES, UNIT_SYSTEMS, airportCodeSchema, placeRefSchema, type PlaceRef } from "@/lib/domain";
-import { airportByIata, nearestAirports } from "@/lib/places/airports";
+import { airportByIata, mainAirportNear } from "@/lib/places/airports";
 import { describeWait, rateLimit, rateLimitKey } from "@/lib/rate-limit";
 import { localDateOf } from "@/lib/time";
 import { exportUserData } from "./queries";
@@ -84,16 +84,6 @@ export async function updateSettings(_prev: SettingsResult | null, formData: For
   return ok();
 }
 
-/** The airport most people near a place fly from: the closest big one, else the closest at all. */
-function suggestedAirport(place: PlaceRef): string | null {
-  if (place.iata && airportByIata(place.iata)) return place.iata;
-  if (place.lat === undefined || place.lon === undefined) return null;
-  const near = nearestAirports(place.lat, place.lon, 8, { withinKm: 250 });
-  // rank 7 is a large airport with scheduled service, 5 a medium one.
-  const main = near.find((airport) => airport.rank >= 7 && airport.distanceKm <= 120) ?? near.find((airport) => airport.rank >= 5);
-  return (main ?? near[0])?.iata ?? null;
-}
-
 /**
  * Changes the home place. Fields: `place` (the JSON of the place chosen from /api/places),
  * and optionally `homeAirport` (a code; left out, the airport is suggested from the place).
@@ -122,7 +112,7 @@ export async function updateHome(_prev: HomeResult | null, formData: FormData): 
     }
     homeAirportIata = code || null;
   } else {
-    homeAirportIata = suggestedAirport(chosen);
+    homeAirportIata = mainAirportNear(chosen);
   }
 
   const db = await getDb();

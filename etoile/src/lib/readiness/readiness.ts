@@ -17,15 +17,16 @@
 // Money is not part of it: a plan can be ready and over budget.
 
 import type { Booking, Person } from "@/db/schema";
-import type { ActBy, BookingKind, MealDetails, RideDetails, ShipmentDetails } from "@/lib/domain";
+import { CATERING_NOTICE_DAYS, providerName } from "@/lib/booking/providers";
+import { isSiteLive, parcelsHaveGone, parcelsHaveProblem, type ActBy, type BookingKind, type MealDetails, type RideDetails, type ShipmentDetails } from "@/lib/domain";
 import type { PlanData } from "@/lib/plan-data";
 import { moneySummary } from "@/lib/money/totals";
 import { isOnRecord, resolveArrivals, travelByPerson, type ArrivalRow, type ArrivalsBoard } from "@/lib/people/arrivals";
-import { counts, detailsOf, flightPassengerIds, hasReplied, isExpected, isSettled, statusCredit, stayName } from "@/lib/people/shared";
+import { counts, detailsOf, flightPassengerIds, hasReplied, isExpected, isSettled, isUnderway, statusCredit, stayName } from "@/lib/people/shared";
 import { sleepingPlan } from "@/lib/people/sleeping";
 import { DEFAULT_PEOPLE_WORDS, type PeopleWords } from "@/lib/people/summary";
 import { asSentence, clockText, count, dayText, firstNames, listOf, upperFirst, type Wording } from "@/lib/people/text";
-import { addDays, compareDates, diffDays, formatDate, localDateOf, type InstantInput, type LocalDate } from "@/lib/time";
+import { addDays, compareDates, diffDays, formatDate, localDateOf, toEpochMs, type InstantInput, type LocalDate } from "@/lib/time";
 import {
   READINESS_COMPONENTS,
   TOOLS,
@@ -100,6 +101,14 @@ type Draft = {
   weight: number;
   /** False for dates that order the list without making the plan "needs attention" (publishing the page). */
   affectsPace: boolean;
+  /**
+   * The last day this is still worth saying: the day of the moment it is about (the landing, the
+   * first evening, the pick-up, the day a box had to be there, the plan's last day). After it
+   * the thing is dropped and its tile goes quiet. Left out or null: it never lapses.
+   */
+  until?: LocalDate | null;
+  /** The day that counts as "today" for this thing, when it is not today at the plan's place (a box still at home). */
+  today?: LocalDate;
 };
 
 type Tile = { state: string; note: string | null; tone: ToolTone };
@@ -116,9 +125,20 @@ type Evaluation = {
 type Ctx = {
   input: PlanData;
   config: ReadinessConfig;
+  nowMs: number;
+  /** Today at the plan's place. */
   today: LocalDate;
+  /** Today where the plan sets out from: the day that counts for a box that has not been sent yet. */
+  todayAtOrigin: LocalDate;
+  /** The plan's first and last day, when it has dates. */
+  start: LocalDate | null;
+  end: LocalDate | null;
+  /** True from the day after the plan's first day: the way there and the first evening are behind. */
+  started: boolean;
+  /** True from the day after the plan's last day. */
+  over: boolean;
   wording: Wording;
-  words: PeopleWords & { timeline: string };
+  words: PeopleWords & { timeline: string; keyMoments?: string };
   board: ArrivalsBoard;
   expected: Person[];
   peopleById: Map<string, Person>;
@@ -158,6 +178,24 @@ const TOOL_OF: Record<ReadinessComponent, ToolKey | "hub"> = {
   site: "page",
   tasks: "hub",
 };
+
+/**
+ * The dates a booking should be done by. First the dates every screen shares (the config's
+ * `bookingActBy`, from actByFor), so "things left", the tool's tile and Heads up give the same
+ * day; then dates stored on the booking; then `own`, this file's own arithmetic for a caller
+ * that passed no shared dates; then the kind's dates for the plan.
+ */
+function bookingDeadline(ctx: Ctx, booking: Booking, own: Deadline | null = null): Deadline | null {
+  return deadlineOf(ctx.config.bookingActBy?.[booking.id], booking.actBy, own, ctx.config.actBy?.[booking.kind]);
+}
+
+/** "Google Flights" for a stored provider id; a name the registry does not know as it was typed. */
+function providerWords(provider: string): string {
+  return upperFirst(providerName(provider));
+}
+
+/** The day before `date`, or null. */
+const dayBefore = (date: LocalDate | null | undefined): LocalDate | null => (date ? addDays(date, -1) : null);
 
 function bookingsOf(ctx: Ctx, kind: BookingKind): Booking[] {
   return ctx.input.bookings.filter((booking) => booking.kind === kind && counts(booking));
@@ -211,16 +249,20 @@ function gettingThere(ctx: Ctx): Evaluation {
   const fallback = ctx.config.actBy?.flight;
 
   for (const booking of open) {
-    const deadline = deadlineOf(booking.actBy, fallback);
+    const deadline = bookingDeadline(ctx, booking);
     const who = open.length > 1 ? names(ctx, booking.personIds) : null;
     const forWho = who ? ` for ${who}` : "";
     const looking = booking.status === "looking";
     const by = byWords("Book", deadline, today);
+    const details = detailsOf(booking, "flight");
+    const first = details?.segments[0];
     things.push({
       key: `flights:${booking.id}`,
       kind: "flights",
       sentence: looking ? `Did you book the flights${forWho}?` : `Book the flights${forWho}.`,
-      detail: join(looking && (booking.provider ? `You were looking on ${upperFirst(booking.provider)}.` : "You went looking and have not said how it went."), by, by && holiday),
+      detail: join(looking && (booking.provider ? `You were looking on ${providerWords(booking.provider)}.` : "You went looking and have not said how it went."), by, by && holiday),
+      // Its own day when it has one, else the day the plan starts.
+      until: details?.search?.departDate ?? (first ? localDateOf(first.departsAt, first.originTz) : ctx.start),
       actionLabel: looking ? "Record the booking" : "Find flights",
       target: { tool: "flights", bookingId: booking.id },
       deadline,
@@ -247,6 +289,7 @@ function gettingThere(ctx: Ctx): Evaluation {
         waiting: false,
         weight: 1,
         affectsPace: true,
+        until: ctx.end,
       });
     }
     return { component, applies, credit, state: flights.length ? (credit === 1 ? "Booked" : "Not booked yet") : "No flights yet", things, tile: statusTile(flights, "Booked") };
@@ -256,6 +299,13 @@ function gettingThere(ctx: Ctx): Evaluation {
   /** Credit from a flight that is being arranged but not recorded yet: it has no segments, so it counts for both ways. */
   const arranging = (personId: string): number =>
     Math.max(0, ...open.filter((booking) => flightPassengerIds(booking, input).includes(personId)).map((booking) => statusCredit(booking.status) ?? 0));
+
+  // A flight booking with nothing recorded on it yet already has its own line ("Book the
+  // flights."). The people it stands for are not listed a second time as having no travel: the
+  // people ticked on it, or everyone when nobody is ticked.
+  const pending = open.filter((booking) => (detailsOf(booking, "flight")?.segments.length ?? 0) === 0);
+  const pendingForAll = pending.some((booking) => booking.personIds.length === 0);
+  const spokenFor = (personId: string) => pendingForAll || pending.some((booking) => booking.personIds.includes(personId));
 
   let sum = 0;
   const missingThere: string[] = [];
@@ -269,8 +319,8 @@ function gettingThere(ctx: Ctx): Evaluation {
     const partial = arranging(person.id);
     sum += 0.6 * (there ? 1 : partial) + 0.4 * (home ? 1 : partial);
     if (there && home) complete += 1;
-    if (!there && partial === 0) missingThere.push(person.id);
-    if (!home && partial === 0) missingHome.push(person.id);
+    if (!there && partial === 0 && !spokenFor(person.id)) missingThere.push(person.id);
+    if (!home && partial === 0 && !spokenFor(person.id)) missingHome.push(person.id);
     if ((there && mine!.arrival!.mode !== "flight") || (home && mine!.departure!.mode !== "flight")) flying = false;
   }
   const credit = sum / n;
@@ -278,7 +328,7 @@ function gettingThere(ctx: Ctx): Evaluation {
   const unlisted = flights.some((booking) => isSettled(booking) && flightPassengerIds(booking, input).length === 0);
   const hint = unlisted ? "If they are on a flight you already added, tick their names on it." : null;
   const deadline = deadlineOf(fallback);
-  const missing = (key: string, ids: string[], solo: string, group: (who: string, have: string) => string, share: number) => {
+  const missing = (key: string, ids: string[], solo: string, group: (who: string, have: string) => string, share: number, until: LocalDate | null) => {
     if (ids.length === 0) return;
     const who = names(ctx, ids) ?? "";
     things.push({
@@ -292,14 +342,16 @@ function gettingThere(ctx: Ctx): Evaluation {
       waiting: false,
       weight: ids.length * share,
       affectsPace: true,
+      until,
     });
   };
-  const same = missingThere.length > 0 && missingThere.length === missingHome.length && missingThere.every((id) => missingHome.includes(id));
+  // Once the plan has started the way there is behind them; the way home is still worth asking about.
+  const same = !ctx.started && missingThere.length > 0 && missingThere.length === missingHome.length && missingThere.every((id) => missingHome.includes(id));
   if (same) {
-    missing("missing", missingThere, "Add how you are getting there and back.", (who, have) => `${who} ${have} no travel on record yet.`, 1);
+    missing("missing", missingThere, "Add how you are getting there and back.", (who, have) => `${who} ${have} no travel on record yet.`, 1, ctx.end);
   } else {
-    missing("missing-there", missingThere, "Add how you are getting there.", (who, have) => `${who} ${have} no way there yet.`, 0.6);
-    missing("missing-home", missingHome, "Add how you are getting home.", (who, have) => `${who} ${have} no way home yet.`, 0.4);
+    missing("missing-there", missingThere, "Add how you are getting there.", (who, have) => `${who} ${have} no way there yet.`, 0.6, ctx.start);
+    missing("missing-home", missingHome, "Add how you are getting home.", (who, have) => `${who} ${have} no way home yet.`, 0.4, ctx.end);
   }
 
   const thereCount = n - ctx.expected.filter((person) => !isOnRecord(travel.get(person.id)?.arrival)).length;
@@ -336,8 +388,10 @@ function lodging(ctx: Ctx, now: InstantInput): Evaluation {
   const fallback = ctx.config.actBy?.lodging;
   const things: Draft[] = [];
 
+  // The last night anyone could still book: the night before the plan's last day.
+  const lastNight = ctx.end && ctx.start && compareDates(ctx.end, ctx.start) > 0 ? dayBefore(ctx.end) : ctx.end;
   for (const booking of open) {
-    const deadline = deadlineOf(booking.actBy, fallback);
+    const deadline = bookingDeadline(ctx, booking);
     const named = detailsOf(booking, "lodging")?.propertyName ?? detailsOf(booking, "lodging")?.place?.name ?? null;
     const looking = booking.status === "looking";
     const by = byWords("Book", deadline, today);
@@ -345,7 +399,8 @@ function lodging(ctx: Ctx, now: InstantInput): Evaluation {
       key: `stay:${booking.id}`,
       kind: "stay",
       sentence: looking ? (named ? `Did you book ${named}?` : "Did you book a place to stay?") : named ? `Book ${named}.` : "Find a place to stay.",
-      detail: join(looking && (booking.provider ? `You were looking on ${upperFirst(booking.provider)}.` : null), by, by && holiday),
+      detail: join(looking && (booking.provider ? `You were looking on ${providerWords(booking.provider)}.` : null), by, by && holiday),
+      until: dayBefore(detailsOf(booking, "lodging")?.checkOutDate) ?? lastNight,
       actionLabel: looking ? "Record the booking" : named ? "Book the stay" : "Find a stay",
       target: { tool: "stay", bookingId: booking.id },
       deadline,
@@ -374,9 +429,12 @@ function lodging(ctx: Ctx, now: InstantInput): Evaluation {
         waiting: false,
         weight: 1,
         affectsPace: true,
+        until: lastNight,
       });
-    } else {
-      // Nights nobody has arranged anything for. Nights on a stay that is only planned are covered by its own line above.
+    } else if (stays.some(isUnderway)) {
+      // Nights nobody has arranged anything for, once a stay with dates is on record. Nights on
+      // a stay that is only planned are covered by its own line above, and a bare "Needs you"
+      // stay is already the one line: "Find a place to stay."
       for (const gap of sleeping.gaps.slice(0, 3)) {
         const who = gap.everyone ? null : names(ctx, gap.personIds);
         const have = gap.personIds.length === 1 ? "has" : "have";
@@ -392,6 +450,7 @@ function lodging(ctx: Ctx, now: InstantInput): Evaluation {
           waiting: false,
           weight: gap.nights.length * gap.personIds.length,
           affectsPace: true,
+          until: gap.to,
         });
       }
     }
@@ -413,6 +472,7 @@ function lodging(ctx: Ctx, now: InstantInput): Evaluation {
           waiting: false,
           weight: 1,
           affectsPace: true,
+          until: lastNight,
         });
       }
     }
@@ -474,14 +534,17 @@ function car(ctx: Ctx): Evaluation {
 
   const draft = (booking: Booking | undefined): Draft => {
     const word = carWord(booking);
-    const deadline = deadlineOf(booking?.actBy, fallback);
+    const deadline = booking ? bookingDeadline(ctx, booking) : deadlineOf(fallback);
     const looking = booking?.status === "looking";
     const by = byWords("Book", deadline, today);
+    const pickup = booking ? detailsOf(booking, "car")?.pickupAt : undefined;
     return {
       key: booking ? `car:${booking.id}` : "car:none",
       kind: "car",
       sentence: looking ? `Did you book the ${word}?` : `Find the ${word}.`,
-      detail: join(looking && booking?.provider ? `You were looking on ${upperFirst(booking.provider)}.` : null, by, by && holiday),
+      detail: join(looking && booking?.provider ? `You were looking on ${providerWords(booking.provider)}.` : null, by, by && holiday),
+      // The day it would be picked up: its own, else the plan's first day.
+      until: pickup ? localDateOf(pickup.at, pickup.tz) : ctx.start,
       actionLabel: looking ? "Record the booking" : `Find ${aOrAn(word)}`,
       target: booking ? { tool: "car", bookingId: booking.id } : { tool: "car" },
       deadline,
@@ -515,16 +578,18 @@ function rides(ctx: Ctx): Evaluation {
   const linked = new Set(rows.map((row) => row.ride.rideBookingId).filter((id): id is string => id !== null));
   const bookings = bookingsOf(ctx, "ride");
   const loose = bookings.filter((booking) => !linked.has(booking.id));
-  const fallback = ctx.config.actBy?.ride;
   const things: Draft[] = [];
 
   const credits = [...needing.map((row) => row.ride.credit ?? 0), ...loose.map((booking) => statusCredit(booking.status) ?? 0)];
   const total = credits.length;
   const credit = average(credits);
 
+  // A landing or a flight that has already happened is not something to arrange any more.
+  const ahead = needing.filter((row) => !row.past);
+
   // People who asked for a ride and have none, a day at a time.
   const byDay = new Map<string, ArrivalRow[]>();
-  for (const row of needing) {
+  for (const row of ahead) {
     if (row.ride.state !== "needs_ride") continue;
     const key = `${row.direction}:${row.localDate ?? "undated"}`;
     byDay.set(key, [...(byDay.get(key) ?? []), row]);
@@ -552,12 +617,13 @@ function rides(ctx: Ctx): Evaluation {
       waiting: false,
       weight: dayRows.length,
       affectsPace: true,
+      until: date ?? ctx.end,
     });
   }
 
   // Arrivals where nobody has said whether a ride is needed. The organizer's own household is
   // theirs to decide; everyone else has to be asked.
-  const unknown = needing.filter((row) => row.ride.state === "unknown");
+  const unknown = ahead.filter((row) => row.ride.state === "unknown");
   const isOwn = (row: ArrivalRow) => row.personIds.some((id) => ctx.peopleById.get(id)?.role === "organizer") || ctx.expected.length === 1;
   const askAbout = (key: string, rows: ArrivalRow[], sentence: string, detail: string, actionLabel: string, tool: "rides" | "people") => {
     if (rows.length === 0) return;
@@ -573,6 +639,7 @@ function rides(ctx: Ctx): Evaluation {
       waiting: false,
       weight: rows.length,
       affectsPace: true,
+      until: dates.length ? dates[dates.length - 1] : ctx.end,
     });
   };
   const own = unknown.filter(isOwn);
@@ -591,10 +658,14 @@ function rides(ctx: Ctx): Evaluation {
   for (const booking of bookings) {
     if (isSettled(booking)) continue;
     const details = detailsOf(booking, "ride");
+    // A ride whose time has come and gone is over, reserved or not.
+    if (details?.pickupAt && toEpochMs(details.pickupAt.at) < ctx.nowMs) continue;
     const name = rideName(details);
     const date = details?.pickupAt ? localDateOf(details.pickupAt.at, details.pickupAt.tz) : null;
-    // Product spec 10.4: reserve two days ahead; the day itself is the last moment.
-    const deadline = deadlineOf(booking.actBy, date ? { recommended: addDays(date, -2), hard: date } : null, fallback);
+    // Product spec 10.4: reserve two days ahead; the last moment is about three hours before
+    // pick-up, which for a ride in the small hours is the evening before.
+    const lastMoment = details?.pickupAt ? localDateOf(toEpochMs(details.pickupAt.at) - 3 * 3_600_000, details.pickupAt.tz) : null;
+    const deadline = bookingDeadline(ctx, booking, date ? { recommended: addDays(date, -2), hard: lastMoment ?? date } : null);
     const looking = booking.status === "looking";
     const when = details?.pickupAt ? `${dayText(date!)} at ${clockText(details.pickupAt.at, details.pickupAt.tz, ctx.wording)}` : null;
     const personal = details?.rideType === "personal_pickup";
@@ -615,6 +686,7 @@ function rides(ctx: Ctx): Evaluation {
       waiting: false,
       weight: 1 - (statusCredit(booking.status) ?? 0),
       affectsPace: true,
+      until: date ?? ctx.end,
     });
   }
 
@@ -636,6 +708,7 @@ function rides(ctx: Ctx): Evaluation {
         waiting: true,
         weight: 1,
         affectsPace: false,
+        until: ctx.start,
       });
     }
   }
@@ -643,17 +716,26 @@ function rides(ctx: Ctx): Evaluation {
   const sorted = credits.filter((c) => c === 1).length;
   const state = total === 0 ? (waiting ? "Waiting for arrivals" : "Nothing to arrange") : `${sorted} of ${count(total, "ride")} sorted`;
 
-  const needCount = needing.filter((row) => row.ride.state === "needs_ride").reduce((sum, row) => sum + row.headCount, 0);
-  const openBookings = bookings.filter((booking) => !isSettled(booking));
+  const needCount = ahead.filter((row) => row.ride.state === "needs_ride").reduce((sum, row) => sum + row.headCount, 0);
+  const isOver = (booking: Booking) => {
+    const pickup = detailsOf(booking, "ride")?.pickupAt;
+    return pickup !== undefined && toEpochMs(pickup.at) < ctx.nowMs;
+  };
+  const openBookings = bookings.filter((booking) => !isSettled(booking) && !isOver(booking));
   let tile: Tile;
   if (total === 0) tile = waiting ? { state: "Nothing to plan yet", note: null, tone: "waiting" } : { state: "Everyone is covered", note: null, tone: "done" };
   else if (needCount > 0) tile = { state: `${needCount} ${needCount === 1 ? "needs" : "need"} a ride`, note: null, tone: "needs_you" };
-  else if (unknown.length > 0) tile = { state: `${count(unknown.length, ctx.words.party, ctx.words.parties)} to ask`, note: null, tone: "needs_you" };
-  else if (openBookings.length === 1 && total === 1) {
+  // Her own ride is hers to decide; only other households are "to ask".
+  else if (others.length > 0) tile = { state: `${count(others.length, ctx.words.party, ctx.words.parties)} to ask`, note: null, tone: "needs_you" };
+  else if (own.length > 0) tile = { state: "Decide your ride", note: null, tone: "needs_you" };
+  else if (openBookings.length === 1 && (total === 1 || (bookings.length === 1 && needing.every((row) => row.ride.rideBookingId === openBookings[0].id)))) {
+    // One ride to settle, however many households it meets: one run from the airport is one thing.
     const b = openBookings[0];
     const word = b.status === "looking" ? "still open" : b.status === "needed" ? "to plan" : "planned";
     tile = { state: `${upperFirst(rideName(detailsOf(b, "ride")))} ${word}`, note: null, tone: b.status === "planned" ? "underway" : "needs_you" };
   } else if (openBookings.length > 0) tile = { state: `${sorted} of ${count(total, "ride")} set`, note: `${openBookings.length} still to reserve`, tone: "underway" };
+  // Whatever was not settled is behind them now (a landing nobody arranged a ride for): say so quietly.
+  else if (sorted < total) tile = { state: sorted > 0 ? `${sorted} of ${count(total, "ride")} set` : "Not arranged", note: null, tone: "off" };
   else if (total === 1 && bookings.length === 1) tile = { state: `${upperFirst(rideName(detailsOf(bookings[0], "ride")))} set`, note: null, tone: "done" };
   else tile = { state: `${count(total, "ride")} set`, note: null, tone: "done" };
 
@@ -680,7 +762,10 @@ function meals(ctx: Ctx): Evaluation {
 
   for (const booking of orders) {
     const details = detailsOf(booking, "meal");
-    const opensOn = details?.orderOpensOn ?? booking.actBy.opensOn ?? null;
+    const shared = ctx.config.bookingActBy?.[booking.id];
+    // A caterer takes orders any time: there is no window to wait for.
+    const catering = details?.mealType === "catering";
+    const opensOn = shared ? (shared.opensOn ?? null) : catering ? null : (details?.orderOpensOn ?? booking.actBy.opensOn ?? null);
     const windowClosed = booking.status === "planned" && opensOn !== null && compareDates(today, opensOn) < 0;
     // Product spec 11.2: planned and waiting for the provider's window to open counts as half done.
     credits.push(windowClosed ? 0.5 : (statusCredit(booking.status) ?? 0));
@@ -689,7 +774,10 @@ function meals(ctx: Ctx): Evaluation {
     const name = mealName(booking, details);
     const date = details?.windowStart ? localDateOf(details.windowStart.at, details.windowStart.tz) : null;
     const forDay = date ? ` for ${dayText(date)}` : "";
-    const deadline = deadlineOf(booking.actBy, { recommended: opensOn ?? undefined, hard: date ? addDays(date, -1) : undefined }, fallback);
+    // The last day to order: the day before delivery, or the caterer's notice.
+    const lastOrderDay = date ? addDays(date, catering ? -CATERING_NOTICE_DAYS : -1) : undefined;
+    const deadline = bookingDeadline(ctx, booking, { recommended: opensOn ?? undefined, hard: lastOrderDay });
+    const until = date ?? ctx.end;
     if (windowClosed) {
       waitingCount += 1;
       things.push({
@@ -703,6 +791,7 @@ function meals(ctx: Ctx): Evaluation {
         waiting: true,
         weight: 0.5,
         affectsPace: false,
+        until,
       });
       continue;
     }
@@ -721,6 +810,7 @@ function meals(ctx: Ctx): Evaluation {
       waiting: false,
       weight: 1 - (statusCredit(booking.status) ?? 0),
       affectsPace: true,
+      until,
     });
   }
 
@@ -736,6 +826,8 @@ function meals(ctx: Ctx): Evaluation {
       waiting: false,
       weight: 1,
       affectsPace: true,
+      // It is about the first evening.
+      until: ctx.start,
     });
   }
 
@@ -767,13 +859,15 @@ function parcelNoun(details: ShipmentDetails | null): [string, string] {
   }
 }
 
-type ShipmentStage = "planning" | "ready" | "on_its_way" | "arrived";
+type ShipmentStage = "planning" | "ready" | "on_its_way" | "problem" | "arrived";
 
 function shipmentStage(booking: Booking, details: ShipmentDetails | null): { stage: ShipmentStage; credit: number } {
   const parcels = details?.parcels ?? [];
   const arrived = (status: string) => status === "delivered" || status === "picked_up";
   if (booking.status === "done" || (parcels.length > 0 && parcels.every((parcel) => arrived(parcel.status)))) return { stage: "arrived", credit: 1 };
-  if (parcels.length > 0 && parcels.every((parcel) => parcel.status === "shipped" || arrived(parcel.status))) return { stage: "on_its_way", credit: 0.75 };
+  // "Has it been sent" is read in one place for the whole app (parcelsHaveGone): a parcel
+  // marked as a problem was sent, and must never come back as something to send.
+  if (parcelsHaveGone(parcels)) return { stage: parcelsHaveProblem(parcels) ? "problem" : "on_its_way", credit: 0.75 };
   // Product spec 11.2: planned 0.25, booked 0.5, shipped 0.75, delivered 1.
   if (booking.status === "booked") return { stage: "ready", credit: 0.5 };
   return { stage: "planning", credit: statusCredit(booking.status) ?? 0 };
@@ -791,6 +885,12 @@ function shipAhead(ctx: Ctx): Evaluation {
   let nextShipBy: LocalDate | null = null;
   let noun: [string, string] = ["box", "boxes"];
   let late = false;
+  let troubled = 0;
+  // A box that has gone is followed for two weeks past its due day or the plan's last day.
+  const followUntil = (target: LocalDate | null) => {
+    const last = [target, ctx.end].filter((date): date is LocalDate => date !== null).sort(compareDates).pop();
+    return last ? addDays(last, 14) : null;
+  };
 
   for (const booking of shipments) {
     const details = detailsOf(booking, "shipment");
@@ -804,6 +904,25 @@ function shipAhead(ctx: Ctx): Evaluation {
     const shipBy = details?.shipByDate ?? null;
     if (stage === "arrived") {
       arrivedCount += n;
+      continue;
+    }
+    if (stage === "problem") {
+      troubled += n;
+      things.push({
+        key: `send-ahead:${booking.id}`,
+        kind: "send-ahead",
+        sentence: `Check on ${what}.`,
+        detail: `${n === 1 ? "It has" : "One of them has"} a problem. Open the tracking page to see what happened, then call the carrier.`,
+        actionLabel: "Track it",
+        target: { tool: "send-ahead", bookingId: booking.id },
+        // Worth attention from the moment it is marked.
+        deadline: { recommended: addDays(today, -1) },
+        dueBy: null,
+        waiting: false,
+        weight: 0.25,
+        affectsPace: true,
+        until: followUntil(target),
+      });
       continue;
     }
     if (stage === "on_its_way") {
@@ -823,16 +942,24 @@ function shipAhead(ctx: Ctx): Evaluation {
         waiting: !overdue,
         weight: 0.25,
         affectsPace: overdue,
+        until: followUntil(target),
       });
       continue;
     }
     if (shipBy && (!nextShipBy || compareDates(shipBy, nextShipBy) < 0)) nextShipBy = shipBy;
     const deadline = deadlineOf(booking.actBy, shipBy ? { recommended: addDays(shipBy, -5), hard: shipBy } : null);
-    const past = shipBy !== null && compareDates(today, shipBy) > 0;
+    // Until it ships, "today" is today where it ships from: home on the way out, the plan's
+    // place on the way back. The Send ahead screen and Heads up read the same day.
+    const outbound = details?.direction !== "return";
+    const shipDay = outbound ? ctx.todayAtOrigin : today;
+    const past = shipBy !== null && compareDates(shipDay, shipBy) > 0;
     things.push({
       key: `send-ahead:${booking.id}`,
       kind: "send-ahead",
-      sentence: !shipBy ? `Finish planning ${what}.` : past ? `Send ${what} as soon as you can.` : shipBy === today ? `Send ${what} today.` : `Send ${what} by ${formatDate(shipBy)}.`,
+      // No use once the day it had to be there has gone; a box going home is followed for two weeks.
+      until: outbound ? (details?.arrivalDate ?? ctx.start) : ctx.end ? addDays(ctx.end, 14) : null,
+      today: shipDay,
+      sentence: !shipBy ? `Finish planning ${what}.` : past ? `Send ${what} as soon as you can.` : shipBy === shipDay ? `Send ${what} today.` : `Send ${what} by ${formatDate(shipBy)}.`,
       detail: !shipBy
         ? "Pick where it is going and the last safe day to send it."
         : past
@@ -862,6 +989,7 @@ function shipAhead(ctx: Ctx): Evaluation {
       waiting: false,
       weight: 1,
       affectsPace: false,
+      until: ctx.start,
     });
   }
 
@@ -877,6 +1005,7 @@ function shipAhead(ctx: Ctx): Evaluation {
 
   let tile: Tile;
   if (shipments.length === 0) tile = { state: "Needs you", note: null, tone: "needs_you" };
+  else if (troubled > 0) tile = { state: `${count(troubled, noun[0], noun[1])} ${troubled === 1 ? "has" : "have"} a problem`, note: null, tone: "needs_you" };
   else if (pending > 0) tile = { state: nextShipBy ? `Send by ${formatDate(nextShipBy)}` : "Needs you", note: onTheWay ? `${count(onTheWay, noun[0], noun[1])} on the way` : null, tone: "needs_you" };
   else if (onTheWay > 0) {
     tile = {
@@ -904,6 +1033,13 @@ function people(ctx: Ctx): Evaluation {
   const replyBy = input.site?.replyDeadline ?? input.plan.replyDeadline;
   const deadline: Deadline | null = replyBy ? { recommended: replyBy } : null;
 
+  // Replies are for planning the trip: once it has started nobody is chased for one.
+  const until = ctx.start;
+  // Asked and not answered, and never asked, are two different things to do. The organizer is
+  // always on the list and always coming, so "nobody has been asked" is about everyone else.
+  const guests = everyone.filter((person) => person.role !== "organizer");
+  const asked = waitingOn.filter((person) => person.rsvpStatus === "invited");
+  const notAsked = guests.filter((person) => person.rsvpStatus === "not_invited");
   if (!solo && total === 0) {
     things.push({
       key: "people:add",
@@ -916,23 +1052,47 @@ function people(ctx: Ctx): Evaluation {
       waiting: false,
       weight: 1,
       affectsPace: false,
+      until,
     });
-  } else if (!solo && waitingOn.length > 0) {
-    const nobodyAsked = everyone.every((person) => person.rsvpStatus === "not_invited");
-    const due = replyBy ? (compareDates(today, replyBy) > 0 ? `Replies were due ${formatDate(replyBy)}.` : `Replies are due ${formatDate(replyBy)}.`) : null;
-    const who = names(ctx, waitingOn.map((person) => person.id)) ?? "";
-    things.push({
-      key: "people:replies",
-      kind: "people",
-      sentence: nobodyAsked ? `Invite your ${ctx.words.people}.` : `${upperFirst(who)} ${waitingOn.length === 1 ? "has" : "have"} not replied.`,
-      detail: nobodyAsked ? join(`${count(total, ctx.words.person, ctx.words.people)} on the list, and nobody has been asked yet.`, due) : due,
-      actionLabel: nobodyAsked ? "Copy the invite" : "Send a nudge",
-      target: { tool: "people" },
-      deadline,
-      waiting: false,
-      weight: 1,
-      affectsPace: true,
-    });
+  } else if (!solo) {
+    if (asked.length > 0) {
+      const due = replyBy ? (compareDates(today, replyBy) > 0 ? `Replies were due ${formatDate(replyBy)}.` : `Replies are due ${formatDate(replyBy)}.`) : null;
+      const who = names(ctx, asked.map((person) => person.id)) ?? "";
+      things.push({
+        key: "people:replies",
+        kind: "people",
+        sentence: `${upperFirst(who)} ${asked.length === 1 ? "has" : "have"} not replied.`,
+        detail: due,
+        actionLabel: "Send a nudge",
+        target: { tool: "people" },
+        deadline,
+        waiting: false,
+        weight: asked.length,
+        affectsPace: true,
+        until,
+      });
+    }
+    if (notAsked.length > 0) {
+      const nobodyAsked = notAsked.length === guests.length;
+      const who = names(ctx, notAsked.map((person) => person.id)) ?? "";
+      things.push({
+        key: "people:invite",
+        kind: "people",
+        sentence: nobodyAsked ? `Invite your ${ctx.words.people}.` : `Invite ${who}.`,
+        detail: nobodyAsked
+          ? `${count(notAsked.length, ctx.words.person, ctx.words.people)} on the list, and nobody has been asked yet.`
+          : "On the list, and not asked yet.",
+        actionLabel: "Copy the invite",
+        target: { tool: "people" },
+        // Nobody can be late replying to an invitation that was never sent: no date, and it
+        // never sets the pace.
+        deadline: null,
+        waiting: false,
+        weight: notAsked.length,
+        affectsPace: false,
+        until,
+      });
+    }
   }
 
   const tile: Tile = solo
@@ -941,7 +1101,7 @@ function people(ctx: Ctx): Evaluation {
       ? { state: "Add people", note: null, tone: "needs_you" }
       : {
           state: `${coming} of ${total}`,
-          note: waitingOn.length ? `${waitingOn.length} ${waitingOn.length === 1 ? "has" : "have"} not replied` : null,
+          note: asked.length ? `${asked.length} ${asked.length === 1 ? "has" : "have"} not replied` : notAsked.length ? `${notAsked.length} to invite` : null,
           tone: waitingOn.length ? "underway" : "done",
         };
 
@@ -972,13 +1132,15 @@ function schedule(ctx: Ctx): Evaluation {
       key: "schedule:none",
       kind: "schedule",
       sentence: `Add the main moments to the ${timeline}.`,
-      detail: "The big dinner, the day itself, the goodbye. Give each a time and a place.",
+      // The examples are the template's own: a family day, a trip, a work trip, an event.
+      detail: `${ctx.words.keyMoments ?? "The big dinner, the day itself, the goodbye."} Give each a time and a place.`,
       actionLabel: `Open the ${timeline}`,
       target: { tool: "schedule" },
       deadline: null,
       waiting: false,
       weight: 1,
       affectsPace: false,
+      until: ctx.end,
     });
   } else if (unfinished.length === 1) {
     const item = unfinished[0];
@@ -994,6 +1156,7 @@ function schedule(ctx: Ctx): Evaluation {
       waiting: false,
       weight: 1,
       affectsPace: false,
+      until: item.localDate,
     });
   } else if (unfinished.length > 1) {
     const titles = unfinished.map((item) => item.title);
@@ -1008,6 +1171,7 @@ function schedule(ctx: Ctx): Evaluation {
       waiting: false,
       weight: 1,
       affectsPace: false,
+      until: unfinished.map((item) => item.localDate).sort(compareDates).pop() ?? ctx.end,
     });
   }
 
@@ -1035,14 +1199,17 @@ function schedule(ctx: Ctx): Evaluation {
 function site(ctx: Ctx): Evaluation {
   const component = "site" as const;
   const page = ctx.input.site;
-  const published = page?.status === "published";
+  // Up means up for a visitor: published, and not yet at its take-down day. A page past that
+  // day is down, whatever its stored status still says.
+  const published = page ? isSiteLive(page, ctx.today) : false;
+  const takenDown = page ? page.status === "unpublished" || (page.status === "published" && !published) : false;
   const start = ctx.input.plan.startDate;
   const things: Draft[] = [];
   if (!published) {
     things.push({
       key: "page:publish",
       kind: "page",
-      sentence: page?.status === "unpublished" ? "Put your page back up." : "Publish your page.",
+      sentence: takenDown ? "Put your page back up." : "Publish your page.",
       detail: page ? "The draft is ready. One link gives everyone the details." : "One link gives everyone the details.",
       actionLabel: "Review and publish",
       target: { tool: "page" },
@@ -1051,9 +1218,10 @@ function site(ctx: Ctx): Evaluation {
       waiting: false,
       weight: 1,
       affectsPace: false,
+      until: ctx.end,
     });
   }
-  const state = published ? "Live" : page?.status === "unpublished" ? "Taken down" : page ? "Draft" : "Not started";
+  const state = published ? "Live" : takenDown ? "Taken down" : page ? "Draft" : "Not started";
   return {
     component,
     applies: true,
@@ -1088,6 +1256,8 @@ function tasks(ctx: Ctx): Evaluation {
       waiting: false,
       weight: 1,
       affectsPace: true,
+      // A to-do with a date after the plan (submitting expenses) outlives it; the rest end with it.
+      until: due && ctx.end && compareDates(due, ctx.end) > 0 ? addDays(due, 14) : ctx.end,
     };
   });
   const done = essential.length - open.length;
@@ -1108,10 +1278,19 @@ type Evaluated = { ctx: Ctx; evaluations: Record<ReadinessComponent, Evaluation>
 function evaluate(input: PlanData, config: ReadinessConfig, now: InstantInput, options: ReadinessOptions): Evaluated {
   const wording = options.wording ?? {};
   const words = { ...DEFAULT_PEOPLE_WORDS, timeline: "Schedule", ...config.words };
+  const today = localDateOf(now, input.plan.tz);
+  const start = input.plan.startDate;
+  const end = input.plan.endDate ?? start;
   const ctx: Ctx = {
     input,
     config,
-    today: localDateOf(now, input.plan.tz),
+    nowMs: toEpochMs(now),
+    today,
+    todayAtOrigin: localDateOf(now, input.plan.origin.tz),
+    start,
+    end,
+    started: start !== null && compareDates(today, start) > 0,
+    over: end !== null && compareDates(today, end) > 0,
     wording,
     words,
     board: resolveArrivals(input, now, { wording }),
@@ -1135,19 +1314,57 @@ function evaluate(input: PlanData, config: ReadinessConfig, now: InstantInput, o
     if (!(weight > 0)) evaluations[component].applies = false;
     const kind = KIND_OF[component];
     if (kind && input.plan.kindsNotNeeded.includes(kind)) evaluations[component].applies = false;
+
+    // Drop what is no longer worth saying: the moment it was about has passed. A tool left with
+    // nothing to ask and nothing settled goes quiet instead of saying "Needs you" for ever.
+    const evaluation = evaluations[component];
+    const live = evaluation.things.filter((draft) => !hasLapsed(draft, ctx));
+    if (live.length < evaluation.things.length && live.length === 0 && evaluation.tile.tone !== "done" && evaluation.tile.tone !== "off") {
+      evaluation.tile = quietTile(component, evaluation);
+    }
+    evaluation.things = live;
   }
   return { ctx, evaluations };
 }
 
+/** True once the moment a thing is about has gone by (see Draft.until). */
+function hasLapsed(draft: Draft, ctx: Ctx): boolean {
+  return draft.until !== undefined && draft.until !== null && compareDates(draft.today ?? ctx.today, draft.until) > 0;
+}
+
+const QUIET_WORDS: Partial<Record<ReadinessComponent, string>> = {
+  gettingThere: "Not booked",
+  lodging: "Not booked",
+  car: "Not booked",
+  rides: "Not arranged",
+  meals: "Not ordered",
+  shipAhead: "Not sent",
+};
+/** Words that ask for something: they are not said about a moment that has passed. */
+const ASKING = /^(Needs you|Still looking|Send by |Add people|Nothing to plan yet|Decide your ride)|( to ask| need a ride| needs a ride)$/;
+
+/** The tile of a tool whose moment has passed with it unfinished: what is true, said quietly. */
+function quietTile(component: ReadinessComponent, evaluation: Evaluation): Tile {
+  const words = QUIET_WORDS[component];
+  const state = words && (evaluation.credit === 0 || ASKING.test(evaluation.tile.state)) ? words : evaluation.tile.state;
+  return { state, note: null, tone: "off" };
+}
+
 const round2 = (value: number) => Math.round(value * 100) / 100;
-const PACE_LABELS: Record<Pace, string> = { on_track: "On track", needs_attention: "Needs attention", at_risk: "At risk", ready: "Ready" };
+const PACE_LABELS: Record<Pace, string> = { on_track: "On track", needs_attention: "Needs attention", at_risk: "At risk", ready: "Ready", finished: "Finished" };
 
 /**
  * How prepared a plan is and what is left to do.
  *
  * @param input  Everything about the plan (`loadPlanData`).
  * @param config The template's weights and words: pass `templateConfig(plan)` (see ReadinessConfig).
- * @param now    The current instant. "Today" is read in the plan's own zone.
+ * @param now    The current instant. "Today" is read in the plan's own zone (and, for a box
+ *               that has not been sent yet, where the plan sets out from).
+ *
+ * A thing is listed only while it can still be done: once the moment it is about has passed
+ * (the landing, the first evening, the pick-up, the day a box had to be there) it is dropped,
+ * and after the plan's last day nothing is left but a box still on its way and to-dos dated
+ * after the plan. A finished plan's pace is "finished".
  *
  * `thingsLeft` is ordered the way the product spec ranks the next action: the component with
  * the most to gain comes first, where gain is its missing points times how pressing its dates
@@ -1179,7 +1396,7 @@ export function computeReadiness(input: PlanData, config: ReadinessConfig, now: 
     const weights = drafts.reduce((sum, draft) => sum + Math.max(0, draft.weight), 0);
     const paceLevels: Pressure["level"][] = [];
     const things: ThingLeft[] = drafts.map((draft) => {
-      const pressure = pressureOf(draft.deadline, ctx.today);
+      const pressure = pressureOf(draft.deadline, draft.today ?? ctx.today);
       if (draft.affectsPace && !draft.waiting) paceLevels.push(pressure.level);
       const tool = draft.target.tool;
       return {
@@ -1225,8 +1442,16 @@ export function computeReadiness(input: PlanData, config: ReadinessConfig, now: 
   // Thirds and ninths leave a float a hair off (67.49999999): settle that before rounding to a whole percent.
   const score = totalWeight === 0 ? 100 : allComplete ? 100 : Math.min(99, Math.round(Math.round(exact * 1e6) / 1e6));
   const levels = ranked.flatMap((entry) => entry.paceLevels);
-  const pace: Pace =
-    score === 100 ? "ready" : levels.includes("past_hard") ? "at_risk" : levels.includes("past_recommended") ? "needs_attention" : "on_track";
+  // A plan that is over has no pace: nothing is late any more, and nothing is "on track".
+  const pace: Pace = ctx.over
+    ? "finished"
+    : score === 100
+      ? "ready"
+      : levels.includes("past_hard")
+        ? "at_risk"
+        : levels.includes("past_recommended")
+          ? "needs_attention"
+          : "on_track";
   const paceUrgency = pace === "at_risk" ? 3 : pace === "needs_attention" ? 2 : null;
   const paceReason = paceUrgency ? (needsYou.find((thing) => thing.urgency === paceUrgency)?.sentence ?? null) : null;
 

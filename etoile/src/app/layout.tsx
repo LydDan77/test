@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { HydrationMarker } from "@/components/hydration-marker";
+import { ToastProvider } from "@/components/ui/toast";
 import { BRAND } from "@/lib/brand";
+import { fontVariables } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,12 +15,32 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // The page paints under the notch and the home indicator; the shell pads itself with the
+  // safe-area insets (src/components/shell).
+  viewportFit: "cover",
+  // The browser's own bars take the colour of the page (--bg), in light and in dark.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F3F5F9" },
+    { media: "(prefers-color-scheme: dark)", color: "#070B1A" },
+  ],
 };
 
 // Runs while the HTML is parsed, before first paint, so there is no light/dark flash.
 // Stored value: "light" | "dark". Absent means "follow the system".
 // Do not read a theme cookie here with cookies(): that would make every route wait on the request.
 const themeScript = `(function(){try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
+
+// Motion (DESIGN.md section 11). Everything that moves is switched on by the class `motion` on
+// <html>, which is left off when the person has asked for reduced motion. Without it every
+// picture is simply complete and every change is instant. In CSS: the `motion:` variant.
+//
+// One more case leaves it off: the page's scripts never arrive. A figure that draws itself in
+// starts from nothing and waits for React to say it has been seen; if React never runs (a
+// script file blocked or lost on a bad connection), it would wait for ever, with its lines
+// invisible. So if the page has not come alive five seconds after this ran, `motion` is taken
+// away again and every picture is simply complete. HydrationMarker gives it back the moment
+// React is running (window.__etoileAlive).
+const motionScript = `(function(){try{var d=document.documentElement,m=window.matchMedia("(prefers-reduced-motion: reduce)"),alive=false,late=false,s=function(){d.classList.toggle("motion",!m.matches&&!late)};s();if(m.addEventListener)m.addEventListener("change",s);setTimeout(function(){if(!alive){late=true;s()}},5000);window.__etoileAlive=function(){alive=true;late=false;s()}}catch(e){}})()`;
 
 // The form guard. Until React is running on the page, a submitted form would go to the server
 // as a plain browser POST. In this version of Next.js that is broken for partially prerendered
@@ -37,17 +59,22 @@ const formGuardScript = `(function(){var ready=false,held=null;function hydrated
 // nothing at request time (no cookies, no session, no database).
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    // suppressHydrationWarning: the inline script may add data-theme before React hydrates.
-    <html lang="en" className="h-full" suppressHydrationWarning>
+    // suppressHydrationWarning: the inline scripts may add data-theme and the class `motion`
+    // before React hydrates.
+    <html lang="en" className={`${fontVariables} h-full`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: motionScript }} />
         <script dangerouslySetInnerHTML={{ __html: formGuardScript }} />
       </head>
       <body className="min-h-full">
         <noscript>
-          <p className="p-6">{BRAND.name} needs JavaScript to work. Please turn it on in your browser and reload this page.</p>
+          <p className="mx-auto max-w-[430px] p-6 text-17 text-ink">
+            {BRAND.name} needs JavaScript to work. Please turn it on in your browser and reload this page.
+          </p>
         </noscript>
-        {children}
+        {/* One quiet word from the app, from anywhere: useToast() in a client component. */}
+        <ToastProvider>{children}</ToastProvider>
         <HydrationMarker />
       </body>
     </html>

@@ -12,6 +12,7 @@
 // For any other country with no answer, nothing is said: "we do not know" is never "no holidays".
 
 import { federalHolidays } from "@/lib/shipping";
+import { holidayDatesPhrase } from "@/lib/booking";
 import { dayText } from "@/lib/people/text";
 import { compareDates, diffDays, parseLocalDate, zonedToUtc, type LocalDate } from "@/lib/time";
 import type { BriefingSource, PlanSignals } from "../briefing-types";
@@ -135,7 +136,7 @@ export function holidaysRule(facts: HolidaysInput, holidays: PlanSignals["holida
       category: "holiday",
       severity: "info",
       bucket: { rank: 1, label: "dates touch a holiday period" },
-      headline: `Your dates include ${facts.holiday.name}, when flights, cars and places to stay go early.`,
+      headline: `${holidayDatesPhrase(facts.holiday)}, when flights, cars and places to stay go early.`,
       detail: "The book-by dates on this plan are earlier because of it.",
       explain: "Around the big holidays the good options sell out sooner, so this plan asks you to book earlier than usual.",
       affects: { date: facts.holiday.anchor },

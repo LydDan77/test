@@ -16,6 +16,13 @@
 // confirmation codes, prices paid, expenses, door codes and Wi-Fi passwords, private notes,
 // and guests' email addresses and phone numbers. Which sections a page shows, and names
 // following `whoIsComing`, are the share page's own business on top of this.
+//
+// And for anyone who has only the address ("everyone"), nothing that sits behind a guests-only
+// section comes out at all: no flights, rides, cars or deliveries (arrivals are guests-only and
+// cannot be made public), no street address or coordinates of a home or a stay, no room lists,
+// no titles the organizer typed for a booking, and the stay itself only when the organizer
+// shows the Stay section to everyone. The list of what to bring follows its own section the same
+// way, and never says who is bringing a thing: that is a guest's name.
 
 import type { Arrival, Booking, ItineraryItem, Party, Person, Plan, Site, Task } from "@/db/schema";
 import { sectionIsVisibleTo, type BookingDetails, type PlaceRef, type SiteSection } from "@/lib/domain";
@@ -55,7 +62,14 @@ export type PublicParty = Pick<Party, (typeof PARTY)[number]>;
 export type PublicPerson = Pick<Person, (typeof PERSON)[number]>;
 export type PublicArrival = Pick<Arrival, (typeof ARRIVAL)[number]>;
 export type PublicItem = Pick<ItineraryItem, (typeof ITEM)[number]>;
-export type PublicTask = Pick<Task, (typeof TASK)[number]>;
+export type PublicTask = Pick<Task, (typeof TASK)[number]> & {
+  /**
+   * True when someone has said they will bring it. Read this, not the two `claimedBy` fields:
+   * for anyone with only the address those are always null, because who is bringing what names
+   * a guest.
+   */
+  claimed: boolean;
+};
 export type PublicSite = Pick<Site, (typeof SITE)[number]> & { sections: SiteSection[] };
 /** A booking as a page may show it: no code, no price, no payer, no notes, and public details only. */
 export type PublicBooking = Pick<Booking, (typeof BOOKING)[number]> & { details: BookingDetails };
@@ -70,6 +84,19 @@ export function toPublicPlace(place: PlaceRef | null | undefined): PlaceRef | nu
   void _notes;
   void _phone;
   return rest;
+}
+
+/**
+ * A home, a stay or a street address as anyone with only the address may hold it: what it is
+ * called and the town it is in. No street, no postal code, no coordinates, no link. Any other
+ * kind of place (a city, an airport, a venue) is already public and comes back as it is.
+ */
+export function toAnyonesPlace(place: PlaceRef): PlaceRef;
+export function toAnyonesPlace(place: PlaceRef | null | undefined): PlaceRef | null;
+export function toAnyonesPlace(place: PlaceRef | null | undefined): PlaceRef | null {
+  if (!place) return null;
+  if (place.kind !== "home" && place.kind !== "lodging" && place.kind !== "address") return place;
+  return pick(place, ["kind", "name", "locality", "region", "countryCode", "tz"]) as PlaceRef;
 }
 
 /** The part of a booking's details a page may show, or null for a kind that never appears (shipments). */
@@ -113,6 +140,63 @@ export function toPublicBookingDetails(details: BookingDetails): BookingDetails 
   }
 }
 
+/**
+ * The Contact section as anyone with the address may hold it: names and roles, no phone numbers.
+ * The host typed those numbers for the people coming; they go to a guest (a personal link, or
+ * the passcode) and to nobody else. Every other section is returned as it is.
+ */
+function withoutContactPhones(section: SiteSection): SiteSection {
+  if (section.type !== "contact") return section;
+  const people = (section.content as { people?: unknown }).people;
+  if (!Array.isArray(people)) return section;
+  return {
+    ...section,
+    content: {
+      ...section.content,
+      people: people.map((person: unknown) => {
+        if (!person || typeof person !== "object") return person;
+        const { phone: _phone, ...rest } = person as Record<string, unknown>;
+        void _phone;
+        return rest;
+      }),
+    },
+  };
+}
+
+/**
+ * A share page's own row as a visitor may hold it: the listed fields, and only the sections
+ * this visitor may see (the Contact section's phone numbers only for a guest).
+ */
+export function toPublicSite(site: Site, viewer: Viewer): PublicSite {
+  const guest = viewer === "guest";
+  return {
+    ...pick(site, SITE),
+    // Only the sections this visitor may see are handed over at all, and the Contact section's
+    // phone numbers only to a guest (sectionContentSchemas.contact: "shown to guests only").
+    sections: site.sections.filter((section) => sectionIsVisibleTo(section, viewer)).map((section) => (guest ? section : withoutContactPhones(section))),
+  };
+}
+
+/** The plan's own row as a visitor may hold it. `whole` keeps a home's or a stay's street address (for a guest). */
+export function toPublicPlan(plan: Plan, whole = true): PublicPlan {
+  const place = whole ? toPublicPlace : (value: PlaceRef | null | undefined) => toAnyonesPlace(toPublicPlace(value));
+  return {
+    ...pick(plan, PLAN),
+    destination: place(plan.destination),
+    stops: plan.stops.map((stop) => ({ ...stop, place: place(stop.place) as PlaceRef })),
+  };
+}
+
+/** A household as a visitor may hold it: its id, its name and its place in the list. */
+export function toPublicParty(party: Party): PublicParty {
+  return pick(party, PARTY);
+}
+
+/** A person as a visitor may hold them. Never their email, phone, notes or token. */
+export function toPublicPerson(person: Person): PublicPerson {
+  return pick(person, PERSON);
+}
+
 export type PublicPlanData = {
   viewer: Viewer;
   plan: PublicPlan;
@@ -124,7 +208,12 @@ export type PublicPlanData = {
   counts: { people: number; yes: number; maybe: number; no: number };
   /** Empty for "everyone": arrivals are guests-only and cannot be made public. */
   arrivals: PublicArrival[];
-  /** Bookings a page can show something of. Shipments never; cancelled and not-needed ones left out. */
+  /**
+   * Bookings a page can show something of. Shipments never; cancelled and not-needed ones left
+   * out. For "everyone": only the stay, and only when the Stay section is shown to everyone
+   * (then without its room list, and titled by the property's name); never a flight, a ride, a
+   * car or a delivery.
+   */
   bookings: PublicBooking[];
   /** Hand-made schedule items: never the private ones, and the guests-only ones only for a guest. */
   items: PublicItem[];
@@ -136,6 +225,10 @@ export type PublicPlanData = {
  * The copy of a plan that a share page works with. Give it the PlanData of a plan whose page
  * exists (`data.site` is not null), and who is looking; from then on, hold only what it returns.
  *
+ * For "everyone" (only the address), also left out: every flight, ride, car and delivery, the
+ * stay unless its section is shown to everyone, room lists, and the street address and
+ * coordinates of any home or stay (see the note at the top of this file).
+ *
  * Left out entirely: hand-offs, expenses, settlements, shipments, to-dos, and every field not on
  * the lists at the top of this file (guest tokens, the passcode hash, emails, phones, private
  * notes, dietary and access notes, replies' answers and messages to the host, confirmation
@@ -144,38 +237,49 @@ export type PublicPlanData = {
 export function toPublicPlanData(data: PlanData, viewer: Viewer): PublicPlanData {
   if (!data.site) throw new Error("toPublicPlanData: this plan has no share page");
   const guest = viewer === "guest";
-
-  const plan: PublicPlan = {
-    ...pick(data.plan, PLAN),
-    destination: toPublicPlace(data.plan.destination),
-    stops: data.plan.stops.map((stop) => ({ ...stop, place: toPublicPlace(stop.place) })),
-  };
-  const site: PublicSite = {
-    ...pick(data.site, SITE),
-    // Only the sections this visitor may see are handed over at all.
-    sections: data.site.sections.filter((section) => sectionIsVisibleTo(section, viewer)),
-  };
+  // Whether anyone with only the address may know where people are staying: the organizer's
+  // choice, made on the Stay section.
+  const stayForEveryone = data.site.sections.some((section) => section.type === "stay" && sectionIsVisibleTo(section, "everyone"));
+  const bringForEveryone = data.site.sections.some((section) => section.type === "bring" && sectionIsVisibleTo(section, "everyone"));
 
   const bookings: PublicBooking[] = [];
   for (const booking of data.bookings) {
     if (booking.status === "cancelled" || booking.status === "not_needed") continue;
     const details = toPublicBookingDetails(booking.details);
-    if (details) bookings.push({ ...pick(booking, BOOKING), details });
+    if (!details) continue;
+    if (guest) {
+      bookings.push({ ...pick(booking, BOOKING), details });
+      continue;
+    }
+    // Anyone with only the address: flights, rides, cars and deliveries are what the Arrivals
+    // section is made of, and that is for guests. The stay only when its section is public,
+    // and then with no room list, nobody named on it, and the property's name as its title.
+    if (details.kind !== "lodging" || !stayForEveryone) continue;
+    bookings.push({ ...pick(booking, BOOKING), title: details.propertyName ?? "Stay", personIds: [], details: { ...details, rooms: [] } });
   }
 
+  // A street address inside the plan's place or a public schedule item is for guests too.
+  const place = guest ? toPublicPlace : (value: PlaceRef | null | undefined) => toAnyonesPlace(toPublicPlace(value));
   const reply = (status: Person["rsvpStatus"]) => data.people.filter((person) => person.rsvpStatus === status).length;
   return {
     viewer,
-    plan,
-    site,
-    parties: guest ? data.parties.map((party) => pick(party, PARTY)) : [],
-    people: guest ? data.people.map((person) => pick(person, PERSON)) : [],
+    plan: toPublicPlan(data.plan, guest),
+    site: toPublicSite(data.site, viewer),
+    parties: guest ? data.parties.map(toPublicParty) : [],
+    people: guest ? data.people.map(toPublicPerson) : [],
     counts: { people: data.people.length, yes: reply("yes"), maybe: reply("maybe"), no: reply("no") },
     arrivals: guest ? data.arrivals.map((arrival) => ({ ...pick(arrival, ARRIVAL), toPlace: toPublicPlace(arrival.toPlace) })) : [],
     bookings,
     items: data.items
       .filter((item) => item.visibility === "public" || (guest && item.visibility === "guests"))
-      .map((item) => ({ ...pick(item, ITEM), place: toPublicPlace(item.place) })),
-    tasks: data.tasks.filter((task) => task.kind === "bring" || task.kind === "packing").map((task) => pick(task, TASK)),
+      .map((item) => ({ ...pick(item, ITEM), place: place(item.place) })),
+    // What to bring and to pack. Anyone with only the address holds it when the organizer shows
+    // the Bring section to everyone, and then without who has taken what.
+    tasks: data.tasks
+      .filter((task) => (task.kind === "bring" || task.kind === "packing") && (guest || bringForEveryone))
+      .map((task) => {
+        const claimed = task.claimedByPersonId !== null || Boolean(task.claimedByName);
+        return guest ? { ...pick(task, TASK), claimed } : { ...pick(task, TASK), claimedByPersonId: null, claimedByName: null, claimed };
+      }),
   };
 }

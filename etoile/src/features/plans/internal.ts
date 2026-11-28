@@ -104,9 +104,12 @@ export function neededBooking(plan: Pick<Plan, "id" | "destination">, kind: Book
   };
 }
 
-/** The tasks the plan's template seeds, as rows. */
-export function seededTaskRows(plan: Pick<Plan, "id" | "template" | "workMode" | "startDate" | "endDate" | "destination" | "origin">): NewTask[] {
-  return seededTasksFor(plan).map((task, index) => ({
+/**
+ * The tasks the plan's template seeds, as rows. Pass `today` (the local date the plan is being
+ * made) so that no to-do starts out already overdue.
+ */
+export function seededTaskRows(plan: Pick<Plan, "id" | "template" | "workMode" | "startDate" | "endDate" | "destination" | "origin">, today?: string | null): NewTask[] {
+  return seededTasksFor(plan, today).map((task, index) => ({
     id: newId(),
     planId: plan.id,
     kind: "todo" as const,
@@ -119,11 +122,15 @@ export function seededTaskRows(plan: Pick<Plan, "id" | "template" | "workMode" |
   }));
 }
 
-/** The draft share page a plan starts with, from its template. */
+/**
+ * The draft share page a plan starts with, from its template. Pass `today` (the local date the
+ * plan is being made) so that its reply deadline is never a day that has already passed.
+ */
 export function draftSite(
   plan: Pick<Plan, "id" | "template" | "workMode" | "title" | "expectedPeople" | "startDate" | "endDate" | "destination" | "origin">,
   slug: string,
   hostName: string | null,
+  today?: string | null,
 ): NewSite {
   const { site, key } = templateConfig(plan);
   return {
@@ -137,7 +144,7 @@ export function draftSite(
     title: plan.title,
     hostLine: hostName && (key === "family_event" || key === "work_event") ? `Hosted by ${hostName}` : null,
     repliesOpen: site.repliesOpen,
-    replyDeadline: defaultReplyDeadline(plan),
+    replyDeadline: defaultReplyDeadline(plan, today),
     replyByParty: site.replyByParty,
     allowMaybe: site.allowMaybe,
     whoIsComing: site.whoIsComing,

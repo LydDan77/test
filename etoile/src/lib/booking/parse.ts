@@ -8,7 +8,7 @@
 import type { FlightSegment, Money, MealType, LodgingType, VehicleClass } from "@/lib/domain";
 import { isLocalDate, zonedToUtc } from "@/lib/time";
 import { readCar } from "./parsing/car";
-import { detectKind, findConfirmationCode, findOrderNumber, findTotal, type ParsedKind } from "./parsing/common";
+import { detectKind, findConfirmationCode, findOrderNumber, readTotal, type ParsedKind } from "./parsing/common";
 import { findDates } from "./parsing/dates";
 import { readFlight, type ParsedFlightSegment } from "./parsing/flight";
 import { readFood } from "./parsing/food";
@@ -147,9 +147,26 @@ function score(parts: Array<[found: unknown, weight: number]>): number {
   return parts.reduce((sum, [found, weight]) => sum + (found ? weight : 0), 0);
 }
 
-function yearWarning(yearAssumed: boolean, referenceDate: string | undefined): string[] {
-  return yearAssumed && referenceDate ? [`The text doesn't say the year. We used ${referenceDate.slice(0, 4)}. Check the dates.`] : [];
+/**
+ * Says which year was given to dates the text printed without one. The year named is the one
+ * the dates were actually given, which is not always the reference date's: "Sat, Jan 2" read
+ * beside Dec 28, 2026 is in 2027. `used` are the dates that ended up in the booking.
+ */
+function yearWarning(yearAssumed: boolean, prepared: Prepared, dateOpts: { sentDate?: string; referenceDate?: string }, used: ReadonlyArray<string | undefined>): string[] {
+  if (!yearAssumed) return [];
+  const assumed = findDates(prepared.text, dateOpts).flatMap((hit) => (hit.yearAssumed && hit.date ? [hit.date] : []));
+  const inUse = assumed.filter((date) => used.includes(date));
+  const years = [...new Set((inUse.length > 0 ? inUse : assumed).map((date) => date.slice(0, 4)))].sort();
+  if (years.length === 0) return [];
+  const named = years.length === 1 ? years[0] : `${years.slice(0, -1).join(", ")} and ${years[years.length - 1]}`;
+  return [`The text doesn't say the year. We used ${named}. Check the dates.`];
 }
+
+const MORE_THAN_ONE_TOTAL = "We found more than one total. Add the amount you paid.";
+
+// No scheduled flight is this long (the longest are about 19 hours). A reading that comes out
+// longer has its landing on the wrong day.
+const LONGEST_FLIGHT_MS = 22 * 60 * 60_000;
 
 function ambiguityWarning(raw: string | undefined): string[] {
   return raw ? [`We read ${raw} as month first, then day. Check the date.`] : [];
@@ -157,8 +174,15 @@ function ambiguityWarning(raw: string | undefined): string[] {
 
 function readByKind(kind: ParsedKind, prepared: Prepared, hint: ParseHint, sentDate: string | undefined): ParsedConfirmation {
   const dateOpts = { sentDate, referenceDate: hint.referenceDate };
-  const total = findTotal(prepared, hint.currency ?? "USD");
+  const totals = readTotal(prepared, hint.currency ?? "USD");
+  const total = totals.total;
   const warnings: string[] = [];
+  /** The closing notes every kind shares: two totals that disagree, a year that was assumed, a date read month first. */
+  const notes = (reading: { yearAssumed: boolean; ambiguousDate?: string }, used: ReadonlyArray<string | undefined>) => [
+    ...(totals.conflict ? [MORE_THAN_ONE_TOTAL] : []),
+    ...yearWarning(reading.yearAssumed, prepared, dateOpts, used),
+    ...ambiguityWarning(reading.ambiguousDate),
+  ];
 
   switch (kind) {
     case "flight": {
@@ -175,7 +199,7 @@ function readByKind(kind: ParsedKind, prepared: Prepared, hint: ParseHint, sentD
         else if (!segment.arriveDate) warnings.push(`We couldn't tell which day ${name} lands. ${ADD_BELOW}`);
       }
       if (!confirmationCode) warnings.push("We couldn't find the confirmation code. Add it below, or choose No code.");
-      warnings.push(...yearWarning(flight.yearAssumed, hint.referenceDate), ...ambiguityWarning(flight.ambiguousDate));
+      warnings.push(...notes(flight, flight.segments.flatMap((segment) => [segment.departDate, segment.arriveDate])));
       const complete = flight.segments.filter((s) => s.airlineIata && s.originIata && s.destinationIata && s.departDate && s.departTime && s.arriveDate && s.arriveTime);
       const confidence = score([
         [flight.segments.length > 0, 0.35],
@@ -199,7 +223,7 @@ function readByKind(kind: ParsedKind, prepared: Prepared, hint: ParseHint, sentD
       if (!stay.checkOutDate) warnings.push(`We couldn't find the check-out date. ${ADD_BELOW}`);
       if (!stay.address) warnings.push(`We couldn't find the address. ${ADD_BELOW}`);
       if (!confirmationCode) warnings.push("We couldn't find the confirmation number. Add it below, or choose No code.");
-      warnings.push(...yearWarning(stay.yearAssumed, hint.referenceDate), ...ambiguityWarning(stay.ambiguousDate));
+      warnings.push(...notes(stay, [stay.checkInDate, stay.checkOutDate]));
       const confidence = score([
         [stay.propertyName, 0.25],
         [stay.checkInDate, 0.2],
@@ -220,7 +244,7 @@ function readByKind(kind: ParsedKind, prepared: Prepared, hint: ParseHint, sentD
       if (!car.returnTime) warnings.push(`We couldn't find the return time. ${ADD_BELOW}`);
       if (!car.pickupPlace) warnings.push(`We couldn't find where you pick the car up. ${ADD_BELOW}`);
       if (!confirmationCode) warnings.push("We couldn't find the confirmation number. Add it below, or choose No code.");
-      warnings.push(...yearWarning(car.yearAssumed, hint.referenceDate), ...ambiguityWarning(car.ambiguousDate));
+      warnings.push(...notes(car, [car.pickupDate, car.returnDate]));
       const confidence = score([
         [car.company, 0.15],
         [car.pickupDate && car.pickupTime, 0.25],
@@ -239,7 +263,7 @@ function readByKind(kind: ParsedKind, prepared: Prepared, hint: ParseHint, sentD
       if (!ride.pickupTime) warnings.push(`We couldn't find the pick-up time. ${ADD_BELOW}`);
       if (!ride.pickupAddress) warnings.push(`We couldn't find where the ride starts. ${ADD_BELOW}`);
       if (!ride.dropoffAddress) warnings.push(`We couldn't find where the ride ends. ${ADD_BELOW}`);
-      warnings.push(...yearWarning(ride.yearAssumed, hint.referenceDate), ...ambiguityWarning(ride.ambiguousDate));
+      warnings.push(...notes(ride, [ride.pickupDate]));
       const confidence = score([
         [ride.provider, 0.2],
         [ride.pickupDate && ride.pickupTime, 0.3],
@@ -258,7 +282,7 @@ function readByKind(kind: ParsedKind, prepared: Prepared, hint: ParseHint, sentD
       if (!food.windowStart) warnings.push(`We couldn't find the delivery time. ${ADD_BELOW}`);
       if (!food.deliveryAddress) warnings.push(`We couldn't find the delivery address. ${ADD_BELOW}`);
       if (!orderNumber) warnings.push("We couldn't find the order number. Add it below, or choose No code.");
-      warnings.push(...yearWarning(food.yearAssumed, hint.referenceDate), ...ambiguityWarning(food.ambiguousDate));
+      warnings.push(...notes(food, [food.deliveryDate]));
       const confidence = score([
         [food.provider || food.vendorName, 0.2],
         [food.deliveryDate, 0.2],
@@ -329,7 +353,8 @@ export function parseConfirmation(text: string, hint?: ParseHint | ParseHint["ki
  * The confirmation gives local times; `timeZoneOf(iata)` supplies each airport's IANA zone (from
  * the airport table), and the instants are worked out here. A flight missing an airline, an
  * airport, a date or a time, or whose airport you cannot place, is not returned: its position is
- * listed in `incomplete` so the form can ask for it.
+ * listed in `incomplete` so the form can ask for it. So is a flight whose times do not make a
+ * believable flight: one that lands before it leaves, or lasts longer than 22 hours.
  *
  *   const { segments, incomplete } = toFlightSegments(parsed.segments, (iata) => airports.get(iata)?.tz);
  *   const details = parseBookingDetails("flight", { segments });
@@ -352,8 +377,10 @@ export function toFlightSegments(
     try {
       const departsAt = zonedToUtc(`${flight.departDate}T${flight.departTime}`, originTz as string).toISOString();
       const arrivesAt = zonedToUtc(`${flight.arriveDate}T${flight.arriveTime}`, destinationTz as string).toISOString();
-      // A flight that "lands before it takes off" was misread somewhere: ask rather than store it.
-      if (Date.parse(arrivesAt) <= Date.parse(departsAt)) {
+      // A flight that "lands before it takes off", or that would be in the air for longer than
+      // any flight is (its landing read a day late), was misread somewhere: ask rather than store it.
+      const length = Date.parse(arrivesAt) - Date.parse(departsAt);
+      if (length <= 0 || length > LONGEST_FLIGHT_MS) {
         incomplete.push(index);
         return;
       }

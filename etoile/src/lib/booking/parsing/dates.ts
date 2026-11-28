@@ -162,10 +162,47 @@ export function findTimes(text: string): TimeHit[] {
   return found.sort((a, b) => a.index - b.index);
 }
 
-/** `date` moved on by the "+1" or "next day" an arrival time sometimes carries. */
+// "-1", "−1 day": the sign right against the digit, or the word "day" after it, so that a time
+// range ("8:55 AM - 1:50 PM"), a date ("2026-12-21") and "- 1 stop" are never a day mark.
+const DAY_BEFORE = /(?<![\w.])[-−–]1(?![\d:.\w])(?!\s*(?:stops?|bags?|seats?)\b)|(?<![\w.])[-−–]\s?1\s?days?\b|\b(?:previous day|prior day|day before|day earlier)\b/i;
+
+/**
+ * `date` moved by the day mark an arrival time sometimes carries: "+1" or "next day" for the
+ * day after, and "-1 day" or "previous day" for the day before (a flight west across the date
+ * line lands on the calendar day before it left).
+ */
 export function withDayOffset(date: string, text: string): string {
   const plus = /\+\s?([12])(?:\s?days?)?(?![\d:])/.exec(text);
   if (plus) return addDays(date, Number(plus[1]));
   if (/\b(next day|following day)\b/i.test(text)) return addDays(date, 1);
+  if (DAY_BEFORE.test(text)) return addDays(date, -1);
   return date;
+}
+
+// Words that say a time is about something beside the booking: when boarding starts, when a
+// gate, a bag drop or a counter closes, opening hours.
+const SIDE_WORD = /\b(?:board(?:ing|s)?|check[\s-]?in|bag(?:gage)?[\s-]?drop|hours|opens?|clos(?:es?|ed|ing)|cut[\s-]?off)\b/gi;
+// Words that say a time is the booking's own.
+const OWN_WORD = /\b(?:depart(?:s|ure|ing)?|leaves?|take[\s-]?off|arriv(?:es?|al|ing)|lands?|pick[\s-]?up|return|drop[\s-]?off)\b/gi;
+
+/**
+ * True when a time found in `text` is a side time: a boarding time, a closing time, opening
+ * hours. It goes by the nearest such word before the time on its own line, so
+ * "boarding 6:55 AM, departs 7:35 AM" keeps the second time and drops the first.
+ */
+export function isSideTime(text: string, hit: Pick<TimeHit, "index">): boolean {
+  const lineStart = text.lastIndexOf("\n", hit.index - 1) + 1;
+  const lead = text.slice(lineStart, hit.index);
+  const last = (pattern: RegExp) => {
+    let at = -1;
+    for (const match of lead.matchAll(pattern)) at = match.index;
+    return at;
+  };
+  const side = last(SIDE_WORD);
+  return side !== -1 && side > last(OWN_WORD);
+}
+
+/** The clock times in `text` that are the booking's own: side times (see isSideTime) left out. */
+export function findOwnTimes(text: string): TimeHit[] {
+  return findTimes(text).filter((hit) => !isSideTime(text, hit));
 }

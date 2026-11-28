@@ -332,13 +332,15 @@ describe("grouped by day", () => {
     const timeline = deriveItinerary(makePlanData({ plan, bookings: [flights] }));
     expect(timeline.map((item) => [item.localDate, item.flight?.dayShift, item.detail])).toEqual([
       ["2027-01-10", 2, "14 hours 45 minutes in the air. Lands 2 days later."],
-      ["2027-01-20", 0, "13 hours 20 minutes in the air."],
+      ["2027-01-20", 0, "13 hours 20 minutes in the air. Lands the same day, earlier on the clock."],
     ]);
     const days = groupByDay(timeline, plan);
     expect(days.map((day) => day.date)).toEqual(["2027-01-10", "2027-01-12", "2027-01-20"]);
     expect(days[1].entries[0]).toMatchObject({ part: "landing", timeText: "8:15 AM", zoneChange: { text: "Sydney time from here", detail: "19 hours ahead of Los Angeles" } });
-    // Home the same calendar morning they left: landing is "earlier" on the clock, never on the timeline.
-    expect(days[2].entries[0]).toMatchObject({ timeText: "11:50 AM – 6:10 AM", endNote: "Los Angeles time" });
+    // Home the same calendar morning they left: landing is "earlier" on the clock, never on the
+    // timeline, and the row says so ("11:50 AM – 6:10 AM" alone reads as the next morning).
+    expect(days[2].entries[0]).toMatchObject({ timeText: "11:50 AM – 6:10 AM", endNote: "Los Angeles time, the same day" });
+    expect(timeline[1].flight?.sameDayEarlier).toBe(true);
 
     // Tokyo to Honolulu lands on the calendar day before it leaves.
     const hop = makeBooking(plan.id, "flight", { tripType: "one_way", segments: [seg("HA 822", "NRT", "2027-01-05T20:00", "HNL", "2027-01-05T07:50")] });

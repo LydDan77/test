@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fixture } from "./providers/test-support";
 import {
@@ -359,5 +361,39 @@ describe("the sky behind a clock", () => {
     expect(clockSky(broken, CHICAGO, NOON)).toEqual(estimateSky(CHICAGO, NOON));
     expect(clockSky(live, CHICAGO, new Date(Number.NaN))).toMatchObject({ basis: "estimated", sky: "clear", isDay: false });
     expect(clockSky(live, { tz: "Not/AZone" }, minutes(5))).toMatchObject({ basis: "live", sky: "rain", isDay: true });
+  });
+});
+
+describe("signals.ts in the browser", () => {
+  it("pulls in nothing that only runs on a server, so a ticking clock can import it", () => {
+    // Follows every import that survives compilation (type-only ones do not), starting here.
+    const root = path.join(process.cwd(), "src");
+    const seen = new Set<string>();
+    const outside = new Set<string>();
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      const source = readFileSync(file, "utf8");
+      for (const match of source.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s+"([^"]+)"|^import\s+"([^"]+)"/gm)) {
+        const target = match[1] ?? match[2];
+        const base = target.startsWith("@/") ? path.join(root, target.slice(2)) : target.startsWith(".") ? path.resolve(path.dirname(file), target) : null;
+        if (!base) {
+          outside.add(target);
+          continue;
+        }
+        const resolved = [`${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")].find((candidate) => existsSync(candidate));
+        if (!resolved) throw new Error(`cannot find ${target} imported by ${file}`);
+        visit(resolved);
+      }
+    };
+    visit(path.join(root, "lib", "intel", "signals.ts"));
+    expect([...seen].map((file) => path.relative(root, file)).sort()).toEqual([
+      "lib/intel/signals.ts",
+      "lib/time/dates.ts",
+      "lib/time/sun.ts",
+      "lib/time/symbols.ts",
+      "lib/time/zoned.ts",
+    ]);
+    expect([...outside]).toEqual([]); // no "server-only", no node:, no database
   });
 });

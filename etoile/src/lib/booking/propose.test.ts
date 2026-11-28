@@ -42,7 +42,8 @@ describe("flights", () => {
       ["flight:from:ORD", "open"],
       ["flight:from:SEA", "covered"],
     ]);
-    expect(proposals.map((p) => p.title)).toEqual(["Flights for the Portland Hartleys", "Flights for Aunt Carol", "Flights for the Seattle Hartleys"]);
+    // The organizer's own group is hers: "Your flights", never a search titled with her own name.
+    expect(proposals.map((p) => p.title)).toEqual(["Flights for the Portland Hartleys", "Flights for Aunt Carol", "Your flights"]);
   });
 
   it("fills in the route, the dates and who is flying, each with its reason", () => {

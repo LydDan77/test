@@ -41,13 +41,24 @@ export type ReadinessConfig = {
    * What the template calls people and households, lower case ("guests", "households"), and its
    * name for the schedule ("Schedule", "Agenda"). Anything left out falls back to plain words.
    */
-  words?: Partial<PeopleWords> & { timeline?: string };
+  words?: Partial<PeopleWords> & {
+    timeline?: string;
+    /** Examples of key moments for this kind of plan, as one sentence: "The big dinner, the day itself, the goodbye." */
+    keyMoments?: string;
+  };
   /**
    * The act-by dates for each booking kind on this plan, from `actByFor(kind, plan)`. Used when
    * a kind has no booking yet (a booking's own dates win once it exists). Left out, a kind
    * with no booking has no deadline, so it cannot make the plan "needs attention".
    */
   actBy?: Partial<Record<BookingKind, ActBy>>;
+  /**
+   * The act-by dates of each booking, by booking id, from `actByFor(kind, plan, booking, now)`.
+   * With them a thing's last day is exactly the day its tool's tile and Heads up give; they win
+   * over dates stored on the booking. `readinessConfigFor(data, now)` fills them in. Left out,
+   * a booking's stored dates are used, then the plain rules of product spec 10.4.
+   */
+  bookingActBy?: Readonly<Record<string, ActBy>>;
   /** True when the plan's dates touch a holiday period. Adds the reason to a deadline: "Holiday rentals sell out." */
   holidayPeriod?: boolean;
 };
@@ -96,7 +107,8 @@ export type ThingLeft = {
   gain: number;
 };
 
-export type Pace = "on_track" | "needs_attention" | "at_risk" | "ready";
+/** "finished": the plan's last day has passed. Nothing is late any more; show no pace, or the word "Finished". */
+export type Pace = "on_track" | "needs_attention" | "at_risk" | "ready" | "finished";
 
 export type BreakdownRow = {
   component: ReadinessComponent;
@@ -119,7 +131,7 @@ export type Readiness = {
   /** 0 to 100, a whole number. 100 only when everything that counts is complete. For a progress ring, never a headline. */
   score: number;
   pace: Pace;
-  /** "On track", "Needs attention", "At risk", "Ready". */
+  /** "On track", "Needs attention", "At risk", "Ready", "Finished". */
   paceLabel: string;
   /** The sentence of whatever set the pace, when it is not on track: "Find the minivan." */
   paceReason: string | null;

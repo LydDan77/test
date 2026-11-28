@@ -17,6 +17,7 @@
 import type { BriefingState } from "@/lib/domain";
 import { toEpochMs } from "@/lib/time";
 import {
+  ALL_CLEAR_WORDS,
   HOME_LIMIT,
   NEEDS_YOU_FIRST,
   NEWS_LIMIT,
@@ -35,7 +36,9 @@ import {
   type PlanBriefing,
   type PlanSignals,
 } from "./briefing-types";
+import type { ThingLeft } from "@/lib/readiness";
 import { nextLook, planFacts, runRules, todayWeatherLine, type Directness, type NextLook, type PlanFacts, type RuleItem } from "./rules";
+import { itemFromThing, severityForUrgency } from "./rules/deadlines";
 import { clip } from "./rules/words";
 
 // --- scoring (product spec 10.6) ------------------------------------------------------------------
@@ -98,9 +101,41 @@ function byLevelThenScore(a: BriefingItem, b: BriefingItem): number {
   return SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || byScore(a, b);
 }
 
-function sectionOf(item: Pick<RuleItem, "category" | "severity">): BriefingSectionKey {
-  if (item.category === "news") return "in_the_news";
-  return item.severity === "info" ? "good_to_know" : "needs_you";
+/**
+ * The group an item is listed in. "Needs you" is not decided here: it holds each plan's one
+ * next thing and nothing else (see nextThingOf), so everything a rule says is either news or
+ * good to know, however serious. Inside "Good to know" the serious ones come first.
+ */
+function sectionOf(item: Pick<RuleItem, "category">): BriefingSectionKey {
+  return item.category === "news" ? "in_the_news" : "good_to_know";
+}
+
+/**
+ * The one thing of a plan that "needs you": its next thing, exactly as its hub and Home have
+ * it (DESIGN.md section 1). A plan that is under way, coming up or not dated yet has at most
+ * one; a finished or archived plan has none.
+ */
+function nextThingOf(facts: PlanFacts): ThingLeft | null {
+  if (facts.phase !== "draft" && facts.phase !== "upcoming" && facts.phase !== "during") return null;
+  return facts.readiness.nextAction;
+}
+
+/** True when a rule's item is about the plan's next thing: the same fact, already worded by a rule. */
+function isAbout(thing: ThingLeft, subject: string): boolean {
+  if (subject === `left:${thing.key}`) return true;
+  return thing.kind === "send-ahead" && thing.target.bookingId !== undefined && subject === `ship:${thing.target.bookingId}`;
+}
+
+const CATEGORY_OF_THING: Partial<Record<ThingLeft["kind"], BriefingCategory>> = { people: "people", "send-ahead": "shipping" };
+
+/** The plan's next thing as an item, for when no rule has spoken about it yet (it is not close to any date). */
+function itemForNextThing(thing: ThingLeft, facts: PlanFacts): RuleItem {
+  return itemFromThing(thing, facts, {
+    ruleId: "D0",
+    category: CATEGORY_OF_THING[thing.kind] ?? "deadline",
+    severity: severityForUrgency(thing.urgency) ?? "info",
+    explain: "This is the next thing to do in this plan: the one its own page puts first.",
+  });
 }
 
 // --- one plan -------------------------------------------------------------------------------------
@@ -160,14 +195,11 @@ function unavailableFor(signals: PlanSignals | undefined): string[] {
   return down;
 }
 
-const ALL_CLEAR = "All clear";
-const NOTHING_NEEDS_YOU = "Nothing needs you right now.";
-const NO_PLANS = "Heads up watches weather, airports, holidays and deadlines for your plans. Make a plan to switch it on.";
-
-function allClearFor(looks: readonly (NextLook | null)[], anyPlan: boolean): AllClear {
-  if (!anyPlan) return { headline: ALL_CLEAR, detail: NO_PLANS, next: null };
+/** The all-clear line. `plans` says what there is to watch: nothing at all, only plans without dates, or plans with dates. */
+function allClearFor(looks: readonly (NextLook | null)[], plans: "none" | "no_dates" | "dated"): AllClear {
+  if (plans !== "dated") return { headline: ALL_CLEAR_WORDS.headline, detail: plans === "none" ? ALL_CLEAR_WORDS.noPlans : ALL_CLEAR_WORDS.noDates, next: null };
   const soonest = looks.filter((look): look is NextLook => look !== null).sort((a, b) => a.on.localeCompare(b.on))[0] ?? null;
-  return { headline: ALL_CLEAR, detail: NOTHING_NEEDS_YOU, next: soonest ? { text: soonest.text, on: soonest.on, planId: soonest.planId } : null };
+  return { headline: ALL_CLEAR_WORDS.headline, detail: ALL_CLEAR_WORDS.nothing, next: soonest ? { text: soonest.text, on: soonest.on, planId: soonest.planId } : null };
 }
 
 // --- caps (product spec 10.8) ---------------------------------------------------------------------
@@ -206,6 +238,12 @@ function pickForHome(ranked: readonly BriefingItem[], severalPlans: boolean): Br
  *   briefing.sections                   // the Heads up page: "Needs you", "Good to know", "In the news"
  *   briefing.allClear                   // set when nothing needs the person; has the "next look" line
  *
+ * "Needs you" holds one item per plan: the plan's next thing, the same one its hub and Home
+ * name (pass the plans Home counts: see plansThatCanNeedYou in src/features/plans/status.ts).
+ * So `counts.needsYou` is the number in Home's sentence and on the Heads up tab, and "All
+ * clear" is never said while a plan still has a next thing. Everything else, however serious,
+ * is under "Good to know", the serious ones first.
+ *
  * Pure: the same inputs always give the same list. Pages do not call this directly: they call
  * loadHomeHeadsUp / loadPlanHeadsUp in @/features/heads-up/queries, which fetch the signals
  * and the stored marks first.
@@ -214,6 +252,7 @@ function pickForHome(ranked: readonly BriefingItem[], severalPlans: boolean): Br
  *  - Every item has a stable `key`: the same fact keeps its key between reads and never appears twice.
  *  - An item the person marked done or dismissed stays out of the list (it is in `putAway`)
  *    unless its value band has got worse since; then it is back, with `reopened: true`.
+ *    The one exception is a plan's next thing: it stays under "Needs you" until it is done.
  *  - A muted kind is left out for that plan, except an "important" item from an official source.
  *  - Nothing is ever said about a signal that was not fetched or did not answer, and the
  *    sources that did not answer are named in `unavailable`.
@@ -234,15 +273,32 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
   const perPlan: { facts: PlanFacts; items: BriefingItem[]; signals: PlanSignals; look: NextLook | null }[] = [];
 
   for (const input of inputs.plans) {
-    const facts = planFacts(input.data, { now, viewer: inputs.viewer, airports: inputs.airports });
+    let facts: PlanFacts;
+    try {
+      facts = planFacts(input.data, { now, viewer: inputs.viewer, airports: inputs.airports });
+    } catch (error) {
+      // One plan that cannot be read must not take the whole list down with it.
+      console.error("[heads-up] could not read a plan:", error instanceof Error ? error.message : error);
+      continue;
+    }
     if (facts.phase === "archived") continue;
     const signals = input.signals ?? {};
     for (const name of unavailableFor(signals)) unavailable.add(name);
 
     const items: BriefingItem[] = [];
+    const next = nextThingOf(facts);
+    let nextItem: BriefingItem | null = null;
     for (const rule of mergeFacts(runRules(facts, signals))) {
       const item = toItem(rule, facts, now);
       if (!item) continue;
+      // The plan's next thing is what "needs you". It stays in the list until the thing itself
+      // is done: it cannot be muted or put away, or Home and the badge would count a thing
+      // this list no longer shows.
+      if (next && !nextItem && isAbout(next, rule.subject)) {
+        nextItem = { ...item, section: "needs_you" };
+        items.push(nextItem);
+        continue;
+      }
       // Mute: a whole kind for this plan, except what an official source calls serious.
       if (mutes.has(`${item.planId}:${item.category}`) && !(item.severity === "alert" && item.confidence === "official")) continue;
       const mark = stored.get(item.key);
@@ -255,6 +311,10 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
         item.reopened = true;
       }
       items.push(item);
+    }
+    if (next && !nextItem) {
+      const made = toItem(itemForNextThing(next, facts), facts, now);
+      if (made) items.push({ ...made, section: "needs_you" });
     }
     let look: NextLook | null = null;
     try {
@@ -280,7 +340,7 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
   const plansWithItems = new Set(visible.map((item) => item.planId)).size;
   const home = pickForHome(ranked, plansWithItems > 1);
   const needsYou = sections[0].items.length;
-  const anyPlan = perPlan.some((entry) => entry.facts.phase !== "draft");
+  const watching = perPlan.length === 0 ? "none" : perPlan.some((entry) => entry.facts.phase !== "draft") ? "dated" : "no_dates";
 
   const plans: PlanBriefing[] = perPlan.map(({ facts, signals, look }) => {
     const mine = ranked.filter((item) => item.planId === facts.plan.id);
@@ -296,7 +356,7 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
       items: mine,
       top: mine.filter((item) => item.showOnHome).slice(0, PLAN_HUB_LIMIT),
       todayLine,
-      allClear: mine.some((item) => item.section === "needs_you") ? null : allClearFor([look], facts.phase !== "draft"),
+      allClear: mine.some((item) => item.section === "needs_you") ? null : allClearFor([look], facts.phase === "draft" ? "no_dates" : "dated"),
     };
   });
 
@@ -321,7 +381,7 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
     mostUrgent,
     putAway: putAway.sort(alertsFirst),
     counts: { open: visible.length, needsYou },
-    allClear: needsYou === 0 ? allClearFor(perPlan.map((entry) => entry.look), anyPlan) : null,
+    allClear: needsYou === 0 ? allClearFor(perPlan.map((entry) => entry.look), watching) : null,
     unavailable: [...unavailable],
     credits: [...credits.values()],
   };

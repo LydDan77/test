@@ -6,7 +6,8 @@
 
 import type { Booking, BookingOf } from "@/db/schema";
 import { clockText } from "@/lib/calendar";
-import { flightDesignator, type BookingKind, type PlaceRef } from "@/lib/domain";
+import { flightDesignator, parcelsHaveGone, type BookingKind, type PlaceRef } from "@/lib/domain";
+import { checkOutDayFor, inSmallHours } from "@/lib/people/shared";
 import type { PlanData } from "@/lib/plan-data";
 import { addDays, compareDates, localDateOf, utcToZoned } from "@/lib/time";
 import { actByFor, type ShipByLookup } from "./act-by";
@@ -59,6 +60,8 @@ export type NextStepOptions = {
   /** Airport lookups, as in BookingContext. Optional. */
   airport?: BookingContext["airport"];
   nearestAirport?: BookingContext["nearestAirport"];
+  /** Time at the airport before a flight, as in BookingContext. Optional. */
+  airportLeadMinutes?: BookingContext["airportLeadMinutes"];
   /**
    * The send-ahead arithmetic from src/lib/shipping, as one function: given a shipment booking,
    * its ship-by date. Left out, the date stored on the booking is used.
@@ -76,13 +79,20 @@ function landingSentence(run: AirportRun, proposal: RideProposal, own: boolean):
   const airport = run.airportIata ?? run.airportPlace?.name ?? "the airport";
   const pickup = proposal.query.pickupTime ? clockText(proposal.query.pickupTime) : undefined;
   const household = !own && run.partyName ? run.partyName : undefined;
+  // "The Seattle Hartleys land", "Carol Okafor lands": the verb follows how many are flying,
+  // and the name's own ending only when nobody is ticked on the flight.
+  const one = run.personIds.length > 0 ? run.personIds.length === 1 : household !== undefined && !/s$/.test(household);
   if (run.direction === "arrival") {
-    // "The Seattle Hartleys land", "Aunt Carol lands".
-    const subject = household ? `${household} ${/s$/.test(household) ? "land" : "lands"}` : "You land";
+    const subject = household ? `${household} ${one ? "lands" : "land"}` : "You land";
     return `${subject} at ${airport} on ${whenAtText(run.at)}. Plan a ride for ${pickup ?? "then"}.`;
   }
-  const subject = household ? `${household} fly home from` : "Your flight home leaves";
+  const subject = household ? `${household} ${one ? "flies" : "fly"} home from` : "Your flight home leaves";
   return `${subject} ${airport} on ${whenAtText(run.at)}. Plan a ride to the airport for ${pickup ?? "that day"}.`;
+}
+
+/** True when a landing or a departure is already in the past. */
+function isBehind(ctx: BookingContext, run: AirportRun): boolean {
+  return Date.parse(run.at.at) <= ctx.now.getTime();
 }
 
 function rideSteps(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
@@ -95,6 +105,8 @@ function rideSteps(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
     if (proposal.status !== "open") continue;
     const run = runs.find((candidate) => proposal.key === `ride:${candidate.direction}:${candidate.key}`);
     if (!run) continue;
+    // A landing or a flight that has already happened needs no ride planned.
+    if (isBehind(ctx, run)) continue;
     // A ride already planned for this landing has its own reminder (see reserveSteps).
     if (run.arrivalId && planned.some((ride) => ride.details.arrivalIds.includes(run.arrivalId as string))) continue;
     if (run.rideBookingId && planned.some((ride) => ride.id === run.rideBookingId)) continue;
@@ -114,7 +126,7 @@ function rideSteps(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
 function carStep(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
   const { data } = ctx;
   const landing = mainArrival(ctx, runs);
-  if (!landing || !wanted(data, "car")) return [];
+  if (!landing || !wanted(data, "car") || isBehind(ctx, landing)) return [];
   const cars = bookingsOf(data, "car");
   if (cars.some(isBooked)) return [];
   const [proposal] = proposeSearch("car", ctx);
@@ -140,12 +152,17 @@ function staySteps(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
   const landing = runs.find((run) => run.direction === "arrival");
   const leaving = [...runs].reverse().find((run) => run.direction === "departure");
   if (!landing && !leaving) return [];
+  // Once the last of them has left (or, with no flight home on record, landed), the stay is behind them.
+  const last = leaving ?? landing;
+  if (last && isBehind(ctx, last)) return [];
   const stay = stayOf(data);
   const [proposal] = proposeSearch("lodging", ctx);
   const { checkInDate, checkOutDate } = proposal.query;
 
   if (!stay || !isBooked(stay)) {
     if (!checkInDate) return [];
+    // A search that would start on a day already gone is no step at all.
+    if (compareDates(localDateOf(ctx.now, data.plan.tz), checkInDate) > 0) return [];
     const span = checkOutDate ? `from ${dateText(checkInDate)} to ${dateText(checkOutDate)}` : `from ${dateText(checkInDate)}`;
     return [
       {
@@ -163,7 +180,7 @@ function staySteps(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
   // A stay is booked: say so when its dates and the flights disagree.
   const name = stay.details.propertyName ?? stay.title;
   const steps: NextStep[] = [];
-  if (landing && checkInDate && stay.details.checkInDate && stay.details.checkInDate !== checkInDate) {
+  if (landing && !isBehind(ctx, landing) && checkInDate && stay.details.checkInDate && stay.details.checkInDate !== checkInDate) {
     steps.push({
       ruleKey: `stay:check-in:${stay.id}:${stay.details.checkInDate}:${checkInDate}`,
       bookingKind: "lodging",
@@ -173,13 +190,17 @@ function staySteps(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
       bookingId: stay.id,
     });
   }
-  const leavingDate = leaving ? localDateOf(leaving.at.at, leaving.at.tz) : undefined;
-  if (leavingDate && stay.details.checkOutDate && stay.details.checkOutDate !== leavingDate) {
+  // The day the room is given up: the day of the flight home, or the day before when it leaves
+  // before 5 AM (the same rule as the sleeping plan and the stay search).
+  const leavingDate = leaving ? checkOutDayFor(leaving.at) : undefined;
+  if (leaving && leavingDate && stay.details.checkOutDate && stay.details.checkOutDate !== leavingDate) {
     steps.push({
       ruleKey: `stay:check-out:${stay.id}:${stay.details.checkOutDate}:${leavingDate}`,
       bookingKind: "lodging",
       type: "check",
-      sentence: `You fly home on ${dateText(leavingDate)}, but check-out at ${name} is ${dateText(stay.details.checkOutDate)}. Check the stay dates.`,
+      sentence: inSmallHours(leaving.at)
+        ? `Your flight home leaves on ${whenAtText(leaving.at)}, but check-out at ${name} is ${dateText(stay.details.checkOutDate)}. Check the stay dates.`
+        : `You fly home on ${dateText(leavingDate)}, but check-out at ${name} is ${dateText(stay.details.checkOutDate)}. Check the stay dates.`,
       actionLabel: "Check the stay",
       bookingId: stay.id,
     });
@@ -194,10 +215,13 @@ function foodStep(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
   const stay = stayOf(data);
   // Only once there is something to time it to: a landing, or a stay that is booked.
   if (!landing && !(stay && isBooked(stay))) return [];
+  // And only while the first evening is still ahead.
+  if (landing && isBehind(ctx, landing)) return [];
   const proposals = proposeSearch("meal", ctx);
   const dinner = proposals.find((proposal) => proposal.query.mealType === "restaurant_delivery") ?? proposals[0];
   const { date, windowStart } = dinner.query;
   if (!date) return [];
+  if (compareDates(localDateOf(ctx.now, dinner.query.deliverToPlace?.tz ?? data.plan.tz), date) > 0) return [];
   // Any food already planned or ordered for that evening (or the next morning) answers this.
   const tz = dinner.query.deliverToPlace?.tz ?? data.plan.tz;
   const planned = bookingsOf(data, "meal").some((meal) => {
@@ -220,15 +244,21 @@ function foodStep(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
   ];
 }
 
-function sendAheadSteps(ctx: BookingContext, shipBy: ShipByLookup | undefined, today: string): NextStep[] {
+function sendAheadSteps(ctx: BookingContext, shipBy: ShipByLookup | undefined): NextStep[] {
   const { data } = ctx;
   const steps: NextStep[] = [];
+  // A box going out is shipped from where the plan sets out: "today" is today there, the same
+  // day the Send ahead screen, things left and Heads up go by.
+  const today = localDateOf(ctx.now, data.plan.origin.tz);
   for (const shipment of bookingsOf(data, "shipment")) {
     if (shipment.details.direction !== "outbound") continue;
-    const sent = shipment.details.parcels.length > 0 && shipment.details.parcels.every((parcel) => ["shipped", "delivered", "picked_up"].includes(parcel.status));
-    if (sent || shipment.status === "done") continue;
+    // Sent means it has left her hands: a parcel marked as a problem was sent too.
+    if (parcelsHaveGone(shipment.details.parcels) || shipment.status === "done") continue;
     const date = shipBy?.(shipment as Booking & BookingOf<"shipment">, data)?.shipByDate ?? shipment.details.shipByDate;
     if (!date) continue;
+    // Once the day it had to be there has gone, sending it is no longer a step.
+    const neededBy = shipment.details.arrivalDate ?? data.plan.startDate;
+    if (neededBy && compareDates(today, neededBy) > 0) continue;
     const late = compareDates(today, date) > 0;
     steps.push({
       ruleKey: `send-ahead:ship-by:${shipment.id}:${date}`,
@@ -332,6 +362,7 @@ export function suggestNextSteps(data: PlanData, now: Date, opts: NextStepOption
     homeAirportIata: opts.homeAirportIata,
     airport: opts.airport,
     nearestAirport: opts.nearestAirport,
+    airportLeadMinutes: opts.airportLeadMinutes,
   };
   const today = localDateOf(now, data.plan.tz);
   const runs = airportRuns(ctx);
@@ -343,7 +374,7 @@ export function suggestNextSteps(data: PlanData, now: Date, opts: NextStepOption
     ...carStep(ctx, runs),
     ...staySteps(ctx, runs),
     ...foodStep(ctx, runs),
-    ...sendAheadSteps(ctx, opts.shipBy, today),
+    ...sendAheadSteps(ctx, opts.shipBy),
     ...reserveSteps(ctx, today),
     ...checkInSteps(ctx),
   ];

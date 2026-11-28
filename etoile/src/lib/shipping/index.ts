@@ -7,6 +7,7 @@
 //   What are you sending?          suggestContentFlags(), contentsWarnings(), customsNotes()
 //   Where is it going?             sendAheadDefaultsFromStay(), destinationLabel(), pickupPointOptions()
 //   When to ship                   shipByPlan(), shipByOptions(), shipByFieldsToStore(), returnPlan()
+//   The same, for a saved one      shipByPlanFromDetails()
 //   The label                      labelBlock()
 //   The note to the hotel or host  propertyMessage(), mailtoUrl(), questionsToAsk(), PROPERTY_CHECKLIST
 //   Who to ship with               recommendProviders(), copyTripDetails()
@@ -39,3 +40,4 @@ export * from "./providers";
 export * from "./pickup";
 export * from "./status";
 export * from "./from-stay";
+export * from "./from-shipment";

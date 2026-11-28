@@ -97,7 +97,8 @@ describe("conditionForSymbol", () => {
 
   it("calls every '…andthunder' symbol a thunderstorm, the two the service misspells included", () => {
     const thunder = SYMBOLS.filter((symbol) => symbol.includes("thunder"));
-    expect(thunder).toHaveLength(36);
+    expect(thunder).toHaveLength(36); // eighteen kinds; the showery ones come in three lights
+    expect(new Set(thunder.map((symbol) => symbol.replace(/_(day|night|polartwilight)$/, ""))).size).toBe(18);
     for (const symbol of thunder) expect(conditionForSymbol(symbol).sky, symbol).toBe("thunderstorm");
     expect(conditionForSymbol("lightssleetshowersandthunder_day").label).toBe("Thunderstorm");
     expect(conditionForSymbol("lightssnowshowersandthunder_polartwilight").label).toBe("Thunderstorm");
@@ -135,7 +136,7 @@ describe("conditionForSymbol", () => {
   });
 
   it("gives a neutral answer for a symbol it does not know, instead of throwing", () => {
-    for (const symbol of ["", null, undefined, "hail", "rainbows_day", "light", "lightrain_dusk", "volcanicash"]) {
+    for (const symbol of ["", null, undefined, "hail", "rainbows_day", "light", "lightrain_dusk", "volcanicash", "constructor", "__proto__", "tostring"]) {
       expect(conditionForSymbol(symbol), String(symbol)).toEqual({ code: -1, label: "Unknown", sky: "unknown" });
     }
     expect(conditionForSymbol("  LightRain  ").label).toBe("Light rain");

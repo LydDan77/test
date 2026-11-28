@@ -1,0 +1,102 @@
+// The words that stand for a constellation when it cannot be seen: one sentence naming what is
+// lit and what is not, and the same thing as a plain list (DESIGN.md sections 8.1 and 13).
+// Pure.
+
+import type { ConstellationStar } from "./layout";
+
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+
+/**
+ * A count as a word: "Seven", "Twelve"; past twelve the digits, "13". For the few places that
+ * spell numbers out: Home's sentence ("Two things need you"), a keepsake's line ("Nine of
+ * us."), a figure's caption. Everywhere else numbers are digits. This is the one countWord:
+ * src/components/ui/text.ts hands it on.
+ */
+export function countWord(n: number): string {
+  return Number.isInteger(n) && n >= 0 && n < WORDS.length ? WORDS[n] : String(n);
+}
+
+function listOf(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+const star = (n: number) => (n === 1 ? "star is" : "stars are");
+
+export type DescribeOptions = {
+  /** What the picture is of: "The trip as a constellation", "Who's coming, as a constellation". */
+  subject?: string;
+  /** True for a kept figure: only what was lit is named. */
+  kept?: boolean;
+  /** The word for a guest's own star ("Yours"), when the viewer is a guest. */
+  yours?: string;
+};
+
+/**
+ * One sentence for a screen reader:
+ * "The trip as a constellation. Seven stars are lit: Flights, Stay, Rides, Food, Send ahead,
+ * Schedule and Share page. Three are still dark: Car, Who's coming and Groceries."
+ */
+export function describeConstellation(stars: readonly ConstellationStar[], options: DescribeOptions = {}): string {
+  const present = stars.filter((s) => s.state !== "gone");
+  const lit = present.filter((s) => s.state === "lit");
+  const dark = options.kept ? [] : present.filter((s) => s.state !== "lit");
+  const nameOf = (s: ConstellationStar) => (s.you && options.yours ? options.yours : s.name);
+  const named = (list: readonly ConstellationStar[]) => {
+    const names = list.map(nameOf).filter((name): name is string => !!name);
+    // Past twelve the picture stops naming, and so does the sentence: the list underneath does that.
+    return names.length === list.length && names.length <= 12 ? `: ${listOf(names)}` : "";
+  };
+  const parts: string[] = [];
+  if (options.subject) parts.push(`${options.subject}.`);
+  if (present.length === 0) {
+    parts.push("No stars yet.");
+    return parts.join(" ");
+  }
+  if (dark.length === 0) {
+    parts.push(lit.length === 1 ? `One star, lit${named(lit)}.` : `${countWord(lit.length)} stars, all lit${named(lit)}.`);
+    return parts.join(" ");
+  }
+  if (lit.length === 0) parts.push("No stars are lit yet.");
+  else parts.push(`${countWord(lit.length)} ${star(lit.length)} lit${named(lit)}.`);
+  parts.push(`${countWord(dark.length)} ${dark.length === 1 ? "is" : "are"} still dark${named(dark)}.`);
+  return parts.join(" ");
+}
+
+export type StarListItem = { id: string; name: string; state: "lit" | "hollow" | "next"; words: string; href?: string };
+
+/**
+ * The same picture as a plain list, in slot order: every named star with its state in words
+ * ("lit", "not yet", "needs you"). Put it where a screen reader can reach it.
+ */
+export function constellationList(stars: readonly ConstellationStar[], options: { kept?: boolean; yours?: string } = {}): StarListItem[] {
+  const out: StarListItem[] = [];
+  for (const s of stars) {
+    if (s.state === "gone" || !s.name) continue;
+    if (options.kept && s.state !== "lit") continue;
+    const mine = !!s.you && !!options.yours;
+    out.push({
+      id: s.id,
+      name: mine ? (options.yours as string) : s.name,
+      state: s.state,
+      words: s.state === "lit" ? (mine ? "coming" : "lit") : s.state === "next" ? (mine ? "not replied yet" : "needs you") : "not yet",
+      href: s.href,
+    });
+  }
+  return out;
+}
+
+/**
+ * The quiet line under Home's figure. For a person's first few trips it explains the idea;
+ * after that it counts: "Seven stars lit. Three to go." (DESIGN.md section 12).
+ */
+export function starCaption(stars: readonly ConstellationStar[], options: { explain?: boolean } = {}): string {
+  const present = stars.filter((s) => s.state !== "gone");
+  const lit = present.filter((s) => s.state === "lit").length;
+  const left = present.length - lit;
+  if (present.length > 0 && left === 0) return "Every star is lit.";
+  if (options.explain) return "Each thing you book lights a star.";
+  if (lit === 0) return `${countWord(left)} to go.`;
+  return `${countWord(lit)} ${lit === 1 ? "star" : "stars"} lit. ${countWord(left)} to go.`;
+}

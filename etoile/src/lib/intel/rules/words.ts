@@ -59,6 +59,15 @@ export function toWholeHours(window: ClockWindow): [string, string] {
   return [`${pad2(start.hour)}:00`, endText];
 }
 
+/** A window narrowed to whole hours, for a "better time": 09:30 onward becomes 10:00 onward. */
+export function toWholeHoursInside(window: ClockWindow): [string, string] {
+  const start = parts(window[0]);
+  const end = parts(window[1]);
+  const startHour = start.minute === 0 ? start.hour : Math.min(start.hour + 1, 23);
+  const endText = end.hour === 23 && end.minute === 59 ? "23:59" : `${pad2(end.hour)}:00`;
+  return [`${pad2(startHour)}:00`, endText];
+}
+
 /**
  * The better time of day from the rules' windows, for after "Leave" or "Best":
  * "before 10 AM", "after 8 PM", "before 10 AM or after 8 PM", "10 AM–2 PM".
@@ -67,7 +76,8 @@ export function toWholeHours(window: ClockWindow): [string, string] {
 export function betterTimeText(windows: readonly ClockWindow[], wording: Wording = {}, wholeHours = false): string | null {
   const texts: string[] = [];
   for (const raw of windows) {
-    const window = wholeHours ? toWholeHours(raw) : raw;
+    // Rounded the careful way: a better time never grows into the busy hours.
+    const window = wholeHours ? toWholeHoursInside(raw) : raw;
     const [from, to] = window;
     const wholeDay = from === "00:00" && to === "23:59";
     if (wholeDay) return null;

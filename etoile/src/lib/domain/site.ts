@@ -68,6 +68,20 @@ export function sectionIsVisibleTo(
   return viewer === "guest" || sectionVisibility(section) === "everyone";
 }
 
+/**
+ * True while a share page can be opened: it is published, and its take-down day has not come.
+ * A page takes itself down ON `unpublishOn` (30 days after the plan by default): from that day
+ * it is closed to every visitor and every personal link, whatever `status` still says. No
+ * take-down day (null) means it stays up until the organizer takes it down.
+ *
+ * `today` is today at the plan's place: `localDateOf(now, plan.tz)`. Everything that says
+ * whether a page is up asks here: the visitor check, the passcode, the Share page tile, Home's
+ * card and Heads up.
+ */
+export function isSiteLive(site: { status: "draft" | "published" | "unpublished"; unpublishOn?: string | null }, today: string): boolean {
+  return site.status === "published" && !(site.unpublishOn && today >= site.unpublishOn);
+}
+
 /** sites.sections. "notes" (a section of your own) may appear up to three times; every other type once. */
 export const siteSectionsSchema = z
   .array(siteSectionSchema)

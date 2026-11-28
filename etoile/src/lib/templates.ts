@@ -102,6 +102,8 @@ export type TemplateWords = {
   reply: { name: string; verb: string };
   /** What the timeline is called, as its tool is named: "Schedule", or "Agenda" for a work event. */
   timeline: string;
+  /** Examples of the main moments of this kind of plan, as one sentence, for the empty schedule's hint. */
+  keyMoments: string;
   /**
    * What the money tool is called. Always "Money": the build spec retired "budget" and
    * "expenses" as names. How money behaves per template is in `money`.
@@ -273,6 +275,7 @@ const WORDS: Record<TemplateKey, Words> = {
     parties: "households",
     reply: { name: "RSVP", verb: "RSVP" },
     timeline: "Schedule",
+    keyMoments: "The big dinner, the day itself, the goodbye.",
   },
   trip: {
     plan: "trip",
@@ -282,6 +285,7 @@ const WORDS: Record<TemplateKey, Words> = {
     parties: "groups",
     reply: { name: "in or out", verb: "say if they're in" },
     timeline: "Schedule",
+    keyMoments: "A tour, a dinner you booked, the things you want to do.",
   },
   work_travel: {
     plan: "work trip",
@@ -291,6 +295,7 @@ const WORDS: Record<TemplateKey, Words> = {
     parties: "teams",
     reply: { name: "registration", verb: "register" },
     timeline: "Schedule",
+    keyMoments: "Your meetings, a dinner, the things you cannot miss.",
   },
   work_event: {
     plan: "work event",
@@ -300,6 +305,7 @@ const WORDS: Record<TemplateKey, Words> = {
     parties: "teams",
     reply: { name: "registration", verb: "register" },
     timeline: "Agenda",
+    keyMoments: "The opening, the sessions, the dinner.",
   },
 };
 
@@ -536,21 +542,41 @@ export function templateConfig(plan: TemplatePlan): TemplateConfig {
 /**
  * The tasks a new plan of this template starts with, for this plan: conditional ones are left
  * out when they do not apply, and due dates are set when the plan has dates.
+ *
+ * Pass `today` (the local date the plan is being made, or its dates changed) and no due date
+ * is ever earlier than that day: a plan made close to its dates reads "Due today" at worst,
+ * never "This was due" for a day before the plan existed. Left out, the plain dates come back.
  */
-export function seededTasksFor(plan: TemplatePlan): TaskSeed[] {
+export function seededTasksFor(plan: TemplatePlan, today?: string | null): TaskSeed[] {
   const international = isInternational(plan);
   return templateConfig(plan)
     .seededTasks.filter((task) => task.onlyWhen !== "international" || international)
     .map(({ ruleKey, title, essential, due }) => {
       const anchor = due ? (due.from === "end" ? (plan.endDate ?? plan.startDate) : plan.startDate) : null;
-      return { ruleKey, title, essential, dueDate: due && anchor ? addDays(anchor, due.days) : null };
+      const usual = due && anchor ? addDays(anchor, due.days) : null;
+      return { ruleKey, title, essential, dueDate: usual && today && usual < today ? today : usual };
     });
 }
 
-/** The reply deadline a plan starts with: a local date, or null without dates or for work travel. */
-export function defaultReplyDeadline(plan: TemplatePlan): string | null {
+/** When a plan is made too late for the usual reply deadline, people get this many days to answer. */
+const LATE_REPLY_DAYS = 3;
+
+/**
+ * The reply deadline a plan starts with: a local date, or null without dates or for work travel.
+ *
+ * Pass `today` (the local date the plan is being made) and the deadline is never a day that
+ * has already passed (or today): a plan made inside the usual window gives people three days,
+ * and one made too close to its first day for even that has no deadline. Left out, the plain date
+ * comes back.
+ */
+export function defaultReplyDeadline(plan: TemplatePlan, today?: string | null): string | null {
   const days = REPLY_DEADLINE_DAYS[templateKey(plan)];
-  return days !== null && plan.startDate ? addDays(plan.startDate, -days) : null;
+  if (days === null || !plan.startDate) return null;
+  const usual = addDays(plan.startDate, -days);
+  // A deadline of today is no better than one that has passed: nobody has been asked yet.
+  if (!today || usual > today) return usual;
+  const soon = addDays(today, LATE_REPLY_DAYS);
+  return soon < plan.startDate ? soon : null;
 }
 
 /** What the choices in "What are you planning?" are called, in order. Work asks one more question. */

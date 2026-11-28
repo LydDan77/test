@@ -8,7 +8,20 @@ export * from "./sleeping";
 export * from "./summary";
 export * from "./travel-status";
 export * from "./whereabouts";
-export { isExpected, hasReplied, flightEnds, flightPassengerIds, stayName, type FlightEnds } from "./shared";
+export {
+  isExpected,
+  hasReplied,
+  flightClues,
+  flightEnds,
+  flightJourneys,
+  flightPassengerIds,
+  journeyDirection,
+  planFlightEnds,
+  stayName,
+  type FlightClues,
+  type FlightCluesInput,
+  type FlightEnds,
+} from "./shared";
 export {
   clockText,
   count,

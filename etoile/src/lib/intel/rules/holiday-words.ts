@@ -183,8 +183,9 @@ export function describeHolidayDay(advice: HolidayDayAdvice, options: DescribeHo
   if (advice.mode === "drive") {
     const better = betterTimeText(advice.bestWindows, wording, rounded);
     if (options.travelling === false) tip = better ? `If you are driving that day, go ${better}.` : null;
+    // On an easy day the better time is a nicety, not something to plan around.
+    else if (advice.severity === "low") tip = better ? `Any time of day works. It is clearest ${better}.` : "Any time of day works.";
     else if (better) tip = `Leave ${better} if you can.`;
-    else if (advice.severity === "low") tip = "Any time of day works.";
   } else if (advice.severity === "heavy" || advice.severity === "severe") {
     const lead = arrivalMinutes({ international: options.international === true, severity: advice.severity });
     tip = `Be at ${options.airport?.trim() || "the airport"} ${durationWords(lead)} before your flight.`;

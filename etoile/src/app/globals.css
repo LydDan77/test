@@ -1,3 +1,7 @@
+/* Étoile · tokens, theme and the few rules every screen shares.
+   The authority is DESIGN.md (sections 4 to 6 and 11). Components live in src/components and
+   are written with the utilities this file gives them; see the design section of AGENTS.md. */
+
 /* Layer order for the whole app, declared before anything else. Third-party stylesheets go
    in `vendor`, below Tailwind's utilities; un-layered CSS would beat every utility class.
    Import one like this:  @import "maplibre-gl/dist/maplibre-gl.css" layer(vendor); */
@@ -9,7 +13,7 @@
 
 /* `dark:` follows one rule everywhere: an explicit data-theme on <html> wins, otherwise the
    operating system preference applies. The inline script in layout.tsx sets data-theme from
-   localStorage before first paint. */
+   localStorage before first paint. Components rarely need it: the tokens switch by themselves. */
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;
@@ -21,29 +25,564 @@
   }
 }
 
-/* NO VISUAL IDENTITY YET. There are no design tokens here on purpose: the pages use the
-   browser's own colours and a system font, in light and dark. The design-system task replaces
-   everything below this line with the real tokens (see research/stack.md section 4.1 for the
-   proven token pattern). */
+/* `motion:` applies only while <html> has the class `motion`, which the inline script in
+   layout.tsx leaves off when the person has asked for reduced motion (DESIGN.md section 11).
+   Every animation and transition in the app is written behind it:
+     motion:animate-rise   motion:transition-transform   motion:active:scale-[0.97] */
+@custom-variant motion (&:where(.motion, .motion *));
+
+/* ================================================================== 1. tokens (tokens.css)
+   Three colours carry the interface: night, snow and starlight. Light is the default. The dark
+   set applies when the system asks for dark, unless a theme was chosen under You:
+   <html data-theme="light"> or <html data-theme="dark"> always wins. The two dark blocks must
+   hold the same values (src/components/ui/tokens.test.ts fails if they differ). */
 :root {
-  color-scheme: light dark;
-}
-:root[data-theme="light"] {
   color-scheme: light;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
+
+  /* ---- type: two families and a mono ----
+     The files are loaded in fonts.ts, which gives each family its real name. The variable that
+     follows the name carries the metric-adjusted fallback face next/font generates, so text
+     does not jump when the real font arrives. */
+  --font-text: "Figtree", var(--font-figtree), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-moment: "Fraunces", var(--font-fraunces), Georgia, "Times New Roman", serif;
+  --font-code: "Geist Mono", var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* the type scale: ten sizes, no others */
+  --text-13: 0.8125rem; /* tab labels, kickers, the smallest type allowed */
+  --text-15: 0.9375rem; /* supporting lines, statuses, names beside stars */
+  --text-17: 1.0625rem; /* everything you read; buttons */
+  --text-18: 1.125rem; /* the one sentence under a title; the main button */
+  --text-20: 1.25rem; /* section headings */
+  --text-24: 1.5rem; /* names of things on cards */
+  --text-28: 1.75rem; /* the question in a step; "3 things left" */
+  --text-32: 2rem; /* a screen's title; the greeting */
+  --text-40: 2.5rem; /* the time on a clock; an invitation's title */
+  --text-56: 3.5rem; /* the one big time; the greeting on a wide screen */
+
+  /* ---- shape ---- */
+  --r-sheet: 28px; /* sheets, and the paper that slides over a cover */
+  --r-card: 24px; /* cards, plates, clocks */
+  --r-tile: 20px; /* tiles, big choice buttons */
+  --r-chip: 14px; /* small pictures, fields */
+  --r-pill: 999px; /* buttons, tags */
+
+  /* ---- space, in steps of 4 ---- */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px; /* the page's side margin; a card's padding */
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-7: 28px; /* between sections */
+  --s-8: 32px;
+  --s-10: 40px;
+
+  /* ---- touch ---- */
+  --tap: 44px; /* the smallest thing you can press */
+  --tap-action: 52px; /* a card's own button */
+  --tap-main: 56px; /* the one main button on a screen */
+
+  /* ---- motion ---- */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.35);
+  --t-press: 160ms; /* a button under a thumb */
+  --t-star: 700ms; /* a star coming on as a figure draws */
+  --t-line: 480ms; /* a line joining two stars */
+  --t-step: 130ms; /* the beat between one star and the next */
+  --t-bloom: 1100ms; /* the one star that has just been lit */
+  --t-pulse: 2600ms; /* the star that is next, breathing */
+  --t-sheet: 380ms; /* a sheet rising */
+  --t-snow: 14s; /* snow falling the height of a clock */
+  --t-rain: 1.1s; /* rain falling the height of a clock */
+
+  /* ---- snow: the paper you work on ---- */
+  --bg: #F3F5F9;
+  --surface: #FFFFFF;
+  --surface-2: #EBEFF6; /* quiet fills: icon circles, soft buttons */
+  --surface-3: #DFE5EF; /* pressed, tracks, the grabber */
+  --line: #D9DFEA; /* hairlines */
+
+  /* ---- night: every word, every tick, and the one main action ---- */
+  --ink: #0E1730;
+  --ink-2: #434D68; /* supporting text */
+  --ink-3: #5C6782; /* the quietest text allowed */
+  --primary: #0E1730;
+  --on-primary: #FFFFFF;
+
+  /* ---- starlight: gold means light ---- */
+  --star: #F4B942; /* a lit star, on night; the "needs you" icon circle */
+  --on-star: #0E1730; /* an icon or words on starlight */
+  --star-ink: #A86400; /* starlight drawn on paper: the brand mark, a link's underline, the focus ring */
+  --star-ring: #A86400; /* the ringed star beside "Needs you", on paper */
+  --star-sky: #0E1730; /* the small disc of night a lit star sits in when it leaves the sky (a toast) */
+  --next-bg: #FFF6DF; /* the glow behind the one thing that needs you */
+  --next-line: #EBCB84;
+  --next-ink: #6F4300; /* words on that glow */
+  /* The focus ring. On paper it is starlight as paper carries it (--star-ink, which is the gold
+     itself in dark). Inside a sky it is pale starlight in both themes: sky.css sets --focus-sky
+     there, because the brown-gold of paper disappears against night and against the ember at
+     the foot of a plate. */
+  --focus: var(--star-ink);
+  --focus-sky: #FFE3A0;
+
+  /* ---- the plate: the night a constellation is drawn on (the sky itself is computed) ---- */
+  --plate: #0B1130;
+  --on-plate: #FFFFFF;
+  --on-plate-2: #C9D0EA; /* quieter words on night */
+  --plate-line: rgba(255, 255, 255, 0.22);
+  --plate-glass: rgba(255, 255, 255, 0.12);
+
+  /* ---- people wear four pale sky tints ---- */
+  --tint-dawn: #FBE2D8;
+  --tint-day: #D9E9FB;
+  --tint-dusk: #E5DFF7;
+  --tint-gold: #FBEAC4;
+  --on-tint: #0E1730;
+
+  /* ---- words on a sky ---- */
+  --on-sky: #FFFFFF;
+  --glass: rgba(6, 10, 30, 0.56);
+
+  /* ---- depth ---- */
+  --shadow-card: 0 1px 2px rgba(14, 23, 48, 0.05), 0 8px 24px rgba(14, 23, 48, 0.06);
+  --shadow-float: 0 2px 6px rgba(14, 23, 48, 0.10), 0 16px 40px rgba(14, 23, 48, 0.16);
+  --shadow-sky: 0 1px 2px rgba(14, 23, 48, 0.08), 0 10px 28px rgba(14, 23, 48, 0.16);
+  --veil: rgba(6, 10, 30, 0.56);
+  --bar: #FFFFFF;
 }
 
-@layer base {
-  body {
-    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    line-height: 1.5;
-    /* System colours follow color-scheme, so the bare pages are readable in both themes. */
-    background-color: Canvas;
-    color: CanvasText;
+/* ---- dark, chosen under You ---- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #070B1A;
+  --surface: #121935;
+  --surface-2: #1C2548;
+  --surface-3: #283359;
+  --line: #2A345C;
+
+  --ink: #F3F5FB;
+  --ink-2: #C3CADF;
+  --ink-3: #9CA6C4;
+  --primary: #F3F5FB;
+  --on-primary: #0E1730;
+
+  --star: #F4B942;
+  --on-star: #0E1730;
+  --star-ink: #F4B942;
+  --star-ring: #F4B942;
+  --star-sky: #2A3563;
+  --next-bg: #2B2410;
+  --next-line: #6B5519;
+  --next-ink: #FFD98A;
+
+  --plate: #0B1130;
+  --on-plate: #FFFFFF;
+  --on-plate-2: #C9D0EA;
+  --plate-line: rgba(255, 255, 255, 0.22);
+  --plate-glass: rgba(255, 255, 255, 0.12);
+
+  --tint-dawn: #F3CDBD;
+  --tint-day: #BFD8F5;
+  --tint-dusk: #CFC6EE;
+  --tint-gold: #F1D9A0;
+  --on-tint: #0E1730;
+
+  --on-sky: #FFFFFF;
+  --glass: rgba(6, 10, 30, 0.56);
+
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 40px rgba(0, 0, 0, 0.5);
+  --shadow-sky: 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --veil: rgba(2, 4, 14, 0.7);
+  --bar: #0D132A;
+}
+
+/* ---- dark, from the system (the same values), unless light was chosen under You ---- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --bg: #070B1A;
+    --surface: #121935;
+    --surface-2: #1C2548;
+    --surface-3: #283359;
+    --line: #2A345C;
+
+    --ink: #F3F5FB;
+    --ink-2: #C3CADF;
+    --ink-3: #9CA6C4;
+    --primary: #F3F5FB;
+    --on-primary: #0E1730;
+
+    --star: #F4B942;
+    --on-star: #0E1730;
+    --star-ink: #F4B942;
+    --star-ring: #F4B942;
+    --star-sky: #2A3563;
+    --next-bg: #2B2410;
+    --next-line: #6B5519;
+    --next-ink: #FFD98A;
+
+    --plate: #0B1130;
+    --on-plate: #FFFFFF;
+    --on-plate-2: #C9D0EA;
+    --plate-line: rgba(255, 255, 255, 0.22);
+    --plate-glass: rgba(255, 255, 255, 0.12);
+
+    --tint-dawn: #F3CDBD;
+    --tint-day: #BFD8F5;
+    --tint-dusk: #CFC6EE;
+    --tint-gold: #F1D9A0;
+    --on-tint: #0E1730;
+
+    --on-sky: #FFFFFF;
+    --glass: rgba(6, 10, 30, 0.56);
+
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 40px rgba(0, 0, 0, 0.5);
+    --shadow-sky: 0 0 0 1px rgba(255, 255, 255, 0.09);
+    --veil: rgba(2, 4, 14, 0.7);
+    --bar: #0D132A;
   }
-  a {
-    text-underline-offset: 0.15em;
+}
+
+/* ================================================================== 2. the tokens as utilities
+   This block is DESIGN.md's "Tailwind CSS 4" section. Tailwind needs to see a value inside
+   @theme to make a utility for it, so the fixed tokens are repeated here on purpose. Colours and
+   shadows change with the theme, so they are mapped with `@theme inline` and keep reading the
+   live variables above.
+
+   The one difference from the document: the three font families are followed by the variable
+   next/font/local hands over (it carries a metric-adjusted fallback face), so they are mapped in
+   the inline block below, after the document's own. */
+@theme {
+  --color-*: initial; /* no default palette: only the tokens below can be typed */
+  --text-*: initial; /* no default sizes: only the ten below */
+  --breakpoint-*: initial;
+  --breakpoint-rail: 960px; /* the tabs become a rail; one wide column */
+  --breakpoint-wide: 1340px; /* Home in two columns */
+  --text-13: 0.8125rem;
+  --text-15: 0.9375rem;
+  --text-17: 1.0625rem;
+  --text-18: 1.125rem;
+  --text-20: 1.25rem;
+  --text-24: 1.5rem;
+  --text-28: 1.75rem;
+  --text-32: 2rem;
+  --text-40: 2.5rem;
+  --text-56: 3.5rem;
+  --radius-sheet: 28px;
+  --radius-card: 24px;
+  --radius-tile: 20px;
+  --radius-chip: 14px;
+  --radius-pill: 999px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.35);
+}
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-star: var(--star);
+  --color-on-star: var(--on-star);
+  --color-star-ink: var(--star-ink);
+  --color-next-bg: var(--next-bg);
+  --color-next-line: var(--next-line);
+  --color-next-ink: var(--next-ink);
+  --color-plate: var(--plate);
+  --color-on-plate: var(--on-plate);
+  --color-on-plate-2: var(--on-plate-2);
+  --color-on-sky: var(--on-sky);
+  --color-glass: var(--glass);
+  --color-veil: var(--veil);
+  --color-bar: var(--bar);
+  --color-tint-dawn: var(--tint-dawn);
+  --color-tint-day: var(--tint-day);
+  --color-tint-dusk: var(--tint-dusk);
+  --color-tint-gold: var(--tint-gold);
+}
+@utility shadow-card {
+  box-shadow: var(--shadow-card);
+}
+@utility shadow-float {
+  box-shadow: var(--shadow-float);
+}
+@utility shadow-sky {
+  box-shadow: var(--shadow-sky);
+}
+
+/* ---- what the document's block leaves to the build ----
+   The fonts (see above); the five colour tokens its list skips; each size's own line height from
+   the type scale table (so `text-17` reads at 1.4 without saying so; `leading-[1.25]` still
+   overrides); spacing in fixed steps of 4px, as tokens.css has it (p-4 is 16px whatever the
+   person's text size: type grows, the margins do not); and the timings of section 11. */
+@theme inline {
+  --font-text: "Figtree", var(--font-figtree), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-moment: "Fraunces", var(--font-fraunces), Georgia, "Times New Roman", serif;
+  --font-moment--font-variation-settings: "SOFT" 100, "WONK" 0;
+  --font-code: "Geist Mono", var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  --default-font-family: "Figtree", var(--font-figtree), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --default-mono-font-family: "Geist Mono", var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-star-ring: var(--star-ring);
+  --color-focus: var(--focus); /* outline-focus: a focus ring drawn by hand (on a peer, on a wrapper) */
+  --color-star-sky: var(--star-sky);
+  --color-on-tint: var(--on-tint);
+  --color-plate-line: var(--plate-line);
+  --color-plate-glass: var(--plate-glass);
+}
+@theme {
+  --spacing: 4px;
+
+  --text-13--line-height: 1.4;
+  --text-15--line-height: 1.4;
+  --text-17--line-height: 1.4;
+  --text-18--line-height: 1.42;
+  --text-20--line-height: 1.25;
+  --text-24--line-height: 1.2;
+  --text-28--line-height: 1.16;
+  --text-32--line-height: 1.1;
+  --text-40--line-height: 1.04;
+  --text-56--line-height: 1.08;
+
+  /* motion: always behind the `motion:` variant */
+  --animate-rise: rise 380ms var(--ease-out) both; /* a sheet rising */
+  --animate-veil: veil 240ms ease-out both; /* the veil behind it */
+  --animate-toast-in: toast-in 460ms var(--ease-spring) both; /* a quiet word arriving */
+  --animate-toast-out: toast-out 420ms ease-in both; /* and leaving */
+  --animate-changed: changed 480ms var(--ease-out) both; /* "3 things left" becoming "2 things left" */
+  --animate-glow: glow 1600ms var(--ease-out) both; /* the gold edge of a tile that has just been done */
+  --animate-pop: pop 240ms var(--ease-out) both; /* a list opening under a field; a dialog on a wide screen */
+
+  @keyframes rise {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes veil {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+  @keyframes toast-out {
+    to {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+  @keyframes changed {
+    0% {
+      transform: translateY(6px);
+      opacity: 0;
+    }
+    100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes glow {
+    0% {
+      box-shadow: inset 0 0 0 2px var(--star), var(--shadow-card);
+    }
+    100% {
+      box-shadow: inset 0 0 0 0 transparent, var(--shadow-card);
+    }
+  }
+  @keyframes pop {
+    from {
+      transform: translateY(6px) scale(0.98);
+      opacity: 0;
+    }
+  }
+}
+
+/* Moments: the greeting, a trip's name, the question in a step. Fraunces, 20px and up.
+   If a line is a label, a status, a button or a paragraph, it is Figtree and has no `moment`. */
+@utility moment {
+  font-family: var(--font-moment);
+  font-weight: 500;
+  font-variation-settings: "SOFT" 100, "WONK" 0;
+  letter-spacing: -0.012em;
+}
+
+/* Inner edges. Paper has no borders: an edge is drawn inside the shape, so it never moves it. */
+@utility edge {
+  box-shadow: inset 0 0 0 1.5px var(--ink-3); /* a field, an outline button, a step to come */
+}
+@utility edge-strong {
+  box-shadow: inset 0 0 0 2.5px var(--ink); /* a field with focus, or with a mistake in it */
+}
+@utility edge-next {
+  box-shadow: inset 0 0 0 1.5px var(--next-line); /* the one thing that needs you */
+}
+@utility edge-glass {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.5); /* a glass button on a sky */
+}
+
+/* Numbers in times. */
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ================================================================== 3. the page */
+@layer base {
+  html {
+    background: var(--bg);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* The foot of the window is covered: by the tab bar (84px, and the raised New button), or
+       by a flow's pinned main button. Tell the browser, so that something focused by keyboard
+       near the foot is scrolled clear of it instead of staying underneath. */
+    scroll-padding-bottom: calc(108px + env(safe-area-inset-bottom));
+  }
+  /* Beside the rail nothing covers the foot, unless a flow has pinned its button there. */
+  @media (min-width: 960px) {
+    html:not([data-bare]) {
+      scroll-padding-bottom: 24px;
+    }
+  }
+  body {
+    min-height: 100dvh;
+    overflow-x: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-text);
+    font-size: var(--text-17);
+    font-weight: 400;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  strong,
+  b {
+    font-weight: 700;
+  }
+  ::placeholder {
+    color: var(--ink-3);
+    opacity: 1;
+  }
+  ::selection {
+    background: var(--star);
+    color: var(--on-star);
+  }
+
+  /* Focus is always visible: a 3px starlight outline, 3px away, on everything (section 13).
+     --focus is --star-ink on paper and pale starlight for anything that stands on a sky.
+     :where() keeps this at no specificity, so a component can still shape its own corners. */
+  :where(a, button, input, select, textarea, summary, [tabindex], [role="button"], [role="option"], [role="radio"], [role="switch"]):focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+  :where(a):focus-visible {
+    border-radius: 8px;
+  }
+  /* Something pressed through a script (a row of a list under a field) gets no outline of its
+     own; the field that owns it shows the focus. */
+  :where([tabindex="-1"]):focus {
+    outline: none;
+  }
+
+  /* A sheet. The veil is the dialog's own backdrop. */
+  dialog::backdrop {
+    background: var(--veil);
+  }
+  /* While a sheet is open, the page behind it does not scroll (the Sheet component sets this). */
+  html[data-sheet-open] {
+    overflow: hidden;
+  }
+
+  /* The time and date fields of the browser: night on snow, like every other field. */
+  input[type="date"],
+  input[type="time"] {
+    font-variant-numeric: tabular-nums;
+  }
+  input::-webkit-date-and-time-value {
+    text-align: left;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
+/* A screen that stands alone (a guided flow, Your sky): the tabs step aside, and so does the
+   link that skips over them. Two moments, two rules: before the page's scripts have run, the
+   marker in the server's HTML; from then on, the count the screen keeps on <html>
+   (src/components/shell/chrome.tsx, <Standalone>). Nothing here is React state. */
+html:has([data-screen="bare"]) :is([data-shell-nav], [data-shell-skip]),
+html[data-bare] :is([data-shell-nav], [data-shell-skip]) {
+  display: none;
+}
+/* Your sky paints the whole page night, not only its 430px column (<Standalone night />). */
+html:has([data-screen-night]),
+html:has([data-screen-night]) body,
+html[data-night],
+html[data-night] body {
+  background: #050919;
+}
+
+/* ================================================================== 4. forced colours
+   A contrast theme (Windows) removes every box-shadow and background colour, and with them
+   every edge this system draws: a field would be invisible until typed in, a button would read
+   as plain words. Give each its outline back in the theme's own colours. Shapes that say
+   "chosen" by a fill (a tick box, a switch, the current step) take the theme's highlight. */
+@media (forced-colors: active) {
+  :where(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  :where(button, [role="button"], a[class*="rounded-pill"], a[class*="rounded-full"]) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  :where([class*="shadow-card"], [class*="shadow-float"], [class*="shadow-sky"], [class*="edge"], .sk-plate, .sk-pane, .sk-now, .sk-chip, .sk-lead) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  :where(a, button, input, select, textarea, summary, [tabindex], [role="button"], [role="option"], [role="radio"], [role="switch"]):focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 3px;
+  }
+  /* what is chosen: the mark is drawn by a fill, which the mode removes */
+  :where([data-mark]) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  :where(input:checked) ~ :where([data-mark]),
+  :where(input:checked) + :where([data-mark]),
+  :where(label:has(input:checked)) :where([data-mark]),
+  :where([aria-current="step"], [aria-current="page"], [aria-selected="true"], [aria-pressed="true"]) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    outline: 1px solid Highlight;
   }
 }

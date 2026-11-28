@@ -6,7 +6,7 @@
 // signals already fetched. Each returns RuleItems; ../briefing ranks, caps and remembers.
 //
 //   deadlinesRule(facts)                   D1 D2 D3 D5 D6 D12 D14 D15 D16   book by, reserve, order, to-dos
-//   shippingRule(facts)                    D7 D8 D9 D10                     Send ahead
+//   shippingRule(facts)                    D7 D8 D9 D10 D17 to D20          Send ahead
 //   peopleRule(facts)                      D4 D11 P1 P2 P3                  replies, travel, rides
 //   conflictsRule(facts)                   C1 to C8                         gaps and conflicts
 //   holidayTravelRule(facts)               H2 H3 H7 A10                     holiday roads and airports
@@ -37,7 +37,7 @@ import { sunsetRule, weatherRule } from "./weather";
 import { weatherAlertsRule } from "./weather-alerts";
 
 export * from "./types";
-export { planFacts, planPlace, isUnitedStates, namesOf, type PlanFactsOptions } from "./context";
+export { planFacts, planPlace, isUnitedStates, namesOf, readinessConfigFor, type PlanFactsOptions } from "./context";
 export { signalNeeds, type PlaceNeed, type SignalNeeds } from "./needs";
 export { nextLook, type NextLook } from "./next-look";
 export { advisoriesRule } from "./advisories";
@@ -46,10 +46,10 @@ export { conflictsRule } from "./conflicts";
 export { deadlinesRule, severityForUrgency } from "./deadlines";
 export { betterFlightDayRule, holidayTravelRule, HOLIDAY_WINDOWS } from "./holiday-travel";
 export { holidaysRule, usHolidaysBetween } from "./holidays";
-export { leaveByRule } from "./leave-by";
+export { airportLeadMinutes, leaveByRule } from "./leave-by";
 export { newsRule, newsMaxAgeHours, sameStory, DISRUPTION_WORDS } from "./news";
 export { peopleRule } from "./people";
-export { shippingRule, SHIP_BY_WINDOW_DAYS } from "./shipping";
+export { shippingRule, RETURN_WINDOW_DAYS, SHIP_BY_WINDOW_DAYS } from "./shipping";
 export { sunsetRule, todayWeatherLine, weatherRule, FORECAST_REACH_DAYS } from "./weather";
 export { alertLevel, weatherAlertsRule } from "./weather-alerts";
 export { holidayTravelAdvice, PUBLISHED_FORECASTS, type HolidayDayAdvice, type PublishedForecast } from "./holiday-overrides";

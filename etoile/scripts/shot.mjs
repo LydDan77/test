@@ -35,6 +35,10 @@
 //   --wait <ms>        extra time to wait before each screenshot (default 0)
 //   --out <dir>        where to save (default: $SHOTS_DIR, or the session's shots folder)
 //
+// A long page is captured whole, with the app's fixed tab bar (or rail) where a person would
+// see it at the end of the page: the window is made as tall as the page before the picture is
+// taken. So is a page whose content scrolls inside a full-height shell.
+//
 // How it survives a restyle of the auth pages: it never looks for a label or a button by its
 // words. It takes the form that has a password field, fills its inputs by their type (every
 // password field, the email field, every other required text field, required tick boxes) and
@@ -249,6 +253,27 @@ async function growToFitInnerScroll(page, viewport) {
   return height;
 }
 
+/**
+ * Makes the window as tall as the page when the DOCUMENT scrolls. The app's phone layout has a
+ * tab bar fixed to the bottom of the window (and a rail fixed to its side from 960 wide): in a
+ * full-page screenshot of a long page a fixed bar would otherwise be drawn across the middle of
+ * the picture, over the content. With the window as tall as the page the bar sits at the foot
+ * of the picture, the way the drawn screens show it. A page with nothing fixed looks the same
+ * either way.
+ */
+async function growToFitDocument(page, viewport, current) {
+  let height = current;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const full = await page.evaluate(() => Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)));
+    const wanted = Math.min(MAX_PAGE_HEIGHT, full);
+    if (wanted <= height) break;
+    height = wanted;
+    await page.setViewportSize({ width: viewport.width, height });
+    await page.waitForTimeout(100);
+  }
+  return height;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const base = (options.name ?? labelFromPath(options.path)).replace(/[^a-zA-Z0-9._-]+/g, "-");
@@ -303,7 +328,8 @@ async function main() {
         const asked = new URL(options.path, BASE_URL);
         if (finalUrl.origin !== asked.origin || finalPath !== asked.pathname + asked.search) failures.add(`the browser ended at ${finalUrl.origin === asked.origin ? finalPath : finalUrl.href}, not at ${options.path}`);
 
-        const grown = await growToFitInnerScroll(page, settings.viewport);
+        const inner = await growToFitInnerScroll(page, settings.viewport);
+        const grown = await growToFitDocument(page, settings.viewport, inner);
         if (grown !== settings.viewport.height) await settle(page, 0);
         const file = path.join(outDir, `${label}-${device}-${colorScheme}.png`);
         await page.screenshot({ path: file, fullPage: true, animations: "disabled" });

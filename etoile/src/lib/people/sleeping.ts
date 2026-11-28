@@ -19,9 +19,9 @@
 
 import type { Booking, Person } from "@/db/schema";
 import type { PlanData } from "@/lib/plan-data";
-import { addDays, compareDates, diffDays, formatDateRange, utcToZoned, type InstantInput, type LocalDate } from "@/lib/time";
+import { addDays, compareDates, diffDays, formatDateRange, type InstantInput, type LocalDate } from "@/lib/time";
 import { resolveArrivals, travelByPerson, type ArrivalRow } from "./arrivals";
-import { counts, detailsOf, isExpected, isSettled, isUnderway, statusCredit, stayName } from "./shared";
+import { checkOutDayFor, counts, detailsOf, firstNightFor, isExpected, isSettled, isUnderway, statusCredit, stayName } from "./shared";
 import { count, dayText, firstNames, listOf } from "./text";
 
 export type SleepingInput = Pick<PlanData, "plan" | "parties" | "people" | "arrivals" | "bookings">;
@@ -231,16 +231,12 @@ function nightFor(person: Person, date: LocalDate, stays: Stay[]): PersonNight {
 
 /** The first night a person needs: the day they arrive, or the night before when they land before 5 AM. */
 function firstNight(arrival: ArrivalRow | null): LocalDate | null {
-  if (!arrival?.at) return null;
-  const local = utcToZoned(arrival.at.at, arrival.at.tz);
-  return local.hour < 5 ? addDays(local.date, -1) : local.date;
+  return arrival?.at ? firstNightFor(arrival.at) : null;
 }
 
 /** The morning after the last night a person needs: the day they leave (a day earlier when they leave before 5 AM). */
 function morningAfterLastNight(departure: ArrivalRow | null): LocalDate | null {
-  if (!departure?.at) return null;
-  const local = utcToZoned(departure.at.at, departure.at.tz);
-  return local.hour < 5 ? addDays(local.date, -1) : local.date;
+  return departure?.at ? checkOutDayFor(departure.at) : null;
 }
 
 function stayLine(nights: PersonNight[]): string {

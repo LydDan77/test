@@ -250,7 +250,7 @@ describe("someone who is already there, and someone with no time yet", () => {
     const row = board.arrivals.rows.find((r) => r.mode === "local")!;
     expect(row).toMatchObject({ here: true, timeText: null, place: { key: "here", label: "Already here" }, ride: { state: "already_here", credit: null }, status: { label: "Already here" } });
     expect(isOnRecord(row)).toBe(true);
-    expect(board.arrivals.counts).toEqual({ people: 2, haveRides: 0, needRide: 0, notKnown: 2 });
+    expect(board.arrivals.counts).toEqual({ people: 2, haveRides: 0, planned: 0, needRide: 0, notKnown: 2 });
   });
 
   it("shows a flight with no number and no time as not booked, and not on record", () => {
@@ -522,11 +522,15 @@ describe("reading a flight booking's two ends", () => {
     expect(flightEnds({ segments: [out, back], tripType: undefined }, plan)).toEqual({ arrival: 0, departure: 1 });
   });
 
-  it("tells a one-way out from a one-way home by the plan's dates", () => {
+  it("tells a one-way out from a one-way home by where it flies", () => {
     expect(flightEnds({ segments: [out], tripType: "one_way" }, plan)).toEqual({ arrival: 0, departure: null });
     expect(flightEnds({ segments: [back], tripType: "one_way" }, plan)).toEqual({ arrival: null, departure: 0 });
-    // With no dates there is nothing to compare with: a single journey is the way there.
-    expect(flightEnds({ segments: [back], tripType: undefined }, { ...plan, startDate: null, endDate: null })).toEqual({ arrival: 0, departure: null });
+    // The plan's dates play no part when an end can be placed: a flight out of the plan's zone is the way home.
+    expect(flightEnds({ segments: [back], tripType: undefined }, { ...plan, startDate: null, endDate: null })).toEqual({ arrival: null, departure: 0 });
+    // Neither end can be placed (both on the plan's clocks): the dates decide, and with no dates it is the way there.
+    const within = seg("B6 484", "MCO", "2026-12-26T13:00", "JFK", "2026-12-26T15:40");
+    expect(flightEnds({ segments: [within], tripType: "one_way" }, plan)).toEqual({ arrival: null, departure: 0 });
+    expect(flightEnds({ segments: [within], tripType: "one_way" }, { ...plan, startDate: null, endDate: null })).toEqual({ arrival: 0, departure: null });
   });
 
   it("follows connections, and does not mistake a day trip's return for one", () => {

@@ -95,7 +95,9 @@ describe("times near midnight stay on their own day, in the place's zone", () =>
 
   it("proposes the stay from the day the flight lands in Orlando, not the UTC day", () => {
     const [stay] = proposeSearch("lodging", ctx);
-    expect(stay.query).toMatchObject({ checkInDate: "2026-12-31", checkOutDate: "2027-01-08" });
+    // The flight home leaves at 12:30 AM on Jan 8: she gives the room up on Jan 7 and does not
+    // pay for the night she spends in the air (the sleeping plan's rule, shared by the search).
+    expect(stay.query).toMatchObject({ checkInDate: "2026-12-31", checkOutDate: "2027-01-07" });
   });
 
   it("times the ride and the car on Orlando's clock, rolling into the new year when they should", () => {

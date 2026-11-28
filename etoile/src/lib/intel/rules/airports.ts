@@ -99,12 +99,21 @@ export function airportStatusRule(facts: AirportsInput, status: PlanSignals["air
   const close = flightsInAirportWindow(facts.flights, now);
   if (close.length === 0 || status === undefined || status === null) return [];
 
-  // Each airport, with the soonest flight that touches it and how.
-  const touches = new Map<string, { leg: FlightLeg; end: "origin" | "destination" }>();
+  // Every way a close flight touches an airport: where it leaves from and where it lands. An
+  // airport where she changes planes is both, so it has two entries (the landing of one flight
+  // and the departure of the next), and a delay either way is seen. The soonest flight for
+  // each way is the one that counts.
+  type Touch = { leg: FlightLeg; end: "origin" | "destination" };
+  const touches = new Map<string, Touch[]>();
+  const touch = (code: string, entry: Touch) => {
+    const list = touches.get(code) ?? [];
+    if (!list.some((other) => other.end === entry.end)) list.push(entry);
+    touches.set(code, list);
+  };
   for (const leg of close) {
     const departed = toEpochMs(leg.departs.at) <= now.getTime();
-    if (!departed && !touches.has(leg.originIata)) touches.set(leg.originIata, { leg, end: "origin" });
-    if (!touches.has(leg.destinationIata)) touches.set(leg.destinationIata, { leg, end: "destination" });
+    if (!departed) touch(leg.originIata, { leg, end: "origin" });
+    touch(leg.destinationIata, { leg, end: "destination" });
   }
 
   const items: RuleItem[] = [];
@@ -115,40 +124,49 @@ export function airportStatusRule(facts: AirportsInput, status: PlanSignals["air
   const clear: string[] = [];
   let unknown = false;
 
-  for (const [code, { leg, end }] of touches) {
+  for (const [code, ways] of touches) {
     const state = airportStatusOf(status, code);
-    const moment = end === "origin" ? leg.departs : leg.arrives;
-    const hoursToFlight = (toEpochMs(leg.departs.at) - now.getTime()) / HOUR_MS;
-    const why = `For ${leg.designator}, ${end === "origin" ? "leaving" : "landing at"} ${code} at ${clockText(moment.at, moment.tz, wording)}${leg.isConnection && end === "origin" ? " (your connection)" : ""}`;
-    const tracker = flightStatusLinks({ airlineIata: leg.airlineIata, flightNumber: leg.flightNumber, departsAt: leg.departs.at, originTz: leg.departs.tz })[0];
 
     if (state.state === "unavailable") {
-      if (state.why === "source_down") unknown = true;
+      // The whole feed failing is worth one line. An airport that simply was not asked about,
+      // or that the FAA does not cover, is not.
+      if (!status.ok) unknown = true;
       continue;
     }
     if (state.state === "no_delays") {
       // The one reassurance allowed: on the flight's own day, at the airport it leaves from.
-      if (end === "origin" && !leg.isConnection && localDateOf(now, leg.departs.tz) === leg.departDate) clear.push(code);
+      if (ways.some(({ leg, end }) => end === "origin" && !leg.isConnection && localDateOf(now, leg.departs.tz) === leg.departDate)) clear.push(code);
       continue;
     }
 
     const fetchedAt = status.ok ? status.fetchedAt.getTime() : now.getTime();
-    const worth = state.events
-      .map((event) => ({ event, level: levelOf(event, hoursToFlight) }))
-      .filter((entry): entry is { event: AirportEvent; level: BriefingSeverity } => {
-        if (!entry.level) return false;
-        if (entry.event.kind !== "arrival_delay" && entry.event.kind !== "departure_delay") return true;
-        // Which way the delay runs matters: departures where the flight leaves, arrivals where it lands.
-        if ((entry.event.kind === "departure_delay") !== (end === "origin")) return false;
-        const minutes = delayMinutes(entry.event) ?? 0;
-        if (minutes >= 30) return true;
-        const since = entry.event.updatedAt ?? entry.event.startsAt;
-        return since !== null && fetchedAt - toEpochMs(since) >= PERSISTED_MS;
-      })
-      .sort((a, b) => SEVERITY_RANK[b.level] - SEVERITY_RANK[a.level]);
+    // An event is kept when it matters for any way a flight touches the airport, at the level
+    // of the way it matters most for.
+    const worth: { event: AirportEvent; level: BriefingSeverity; way: Touch }[] = [];
+    for (const event of state.events) {
+      let best: { level: BriefingSeverity; way: Touch } | null = null;
+      for (const way of ways) {
+        // Which way a delay runs matters: departures where the flight leaves, arrivals where it lands.
+        if ((event.kind === "arrival_delay" || event.kind === "departure_delay") && (event.kind === "departure_delay") !== (way.end === "origin")) continue;
+        const level = levelOf(event, (toEpochMs(way.leg.departs.at) - now.getTime()) / HOUR_MS);
+        if (!level) continue;
+        if (event.kind === "arrival_delay" || event.kind === "departure_delay") {
+          const minutes = delayMinutes(event) ?? 0;
+          const since = event.updatedAt ?? event.startsAt;
+          if (minutes < 30 && !(since !== null && fetchedAt - toEpochMs(since) >= PERSISTED_MS)) continue;
+        }
+        if (!best || SEVERITY_RANK[level] > SEVERITY_RANK[best.level]) best = { level, way };
+      }
+      if (best) worth.push({ event, ...best });
+    }
+    worth.sort((a, b) => SEVERITY_RANK[b.level] - SEVERITY_RANK[a.level]);
     if (worth.length === 0) continue;
 
     const lead = worth[0];
+    const { leg, end } = lead.way;
+    const moment = end === "origin" ? leg.departs : leg.arrives;
+    const why = `For ${leg.designator}, ${end === "origin" ? "leaving" : "landing at"} ${code} at ${clockText(moment.at, moment.tz, wording)}${leg.isConnection && end === "origin" ? " (your connection)" : ""}`;
+    const tracker = flightStatusLinks({ airlineIata: leg.airlineIata, flightNumber: leg.flightNumber, departsAt: leg.departs.at, originTz: leg.departs.tz })[0];
     const severity = tooOld ? oneLevelDown(lead.level) : lead.level;
     const ruleId = lead.event.kind === "closure" ? "A1" : lead.event.kind === "ground_stop" ? "A2" : lead.event.kind === "ground_delay" ? "A3" : lead.event.kind === "deicing" ? "A5" : "A4";
     const others = worth.slice(1).map((entry) => entry.event.description);

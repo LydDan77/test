@@ -1,14 +1,21 @@
 "use client";
 
-import { useActionState, useId, useSyncExternalStore } from "react";
+import { CircleAlert } from "lucide-react";
+import { useActionState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import { FieldStack, TextInput } from "@/components/ui/field";
 import type { AuthFormState } from "./actions";
 
-// BARE ON PURPOSE. The visual identity has not been chosen; this form only proves that
-// accounts work. Whoever styles it is free to: scripts/shot.mjs and the shared steps in
+// The sign-in and sign-up form, in the app's look: fields from the design system, one filled
+// button that says what it does, and a mistake explained in a sentence beside its field
+// (never red, never colour alone).
+//
+// What must stay as it is, whatever else changes: scripts/shot.mjs and the shared steps in
 // e2e/support/account.ts find this form by its password field and its inputs by their type
 // (password, email, text), not by labels or button names. Keep it ONE <form> that contains the
 // password input(s), an email input (type="email") and the name as text input(s), submitted by
-// Enter; a show-password button must be type="button". Then nothing else needs to change.
+// Enter; a show-password button must be type="button". Every field is rendered with the form:
+// never stream one in later.
 
 type Action = (prev: AuthFormState, formData: FormData) => Promise<AuthFormState>;
 
@@ -48,85 +55,55 @@ export function AuthForm({
   const [state, formAction, pending] = useActionState(action, null);
   const timeZone = useBrowserTimeZone();
   const locale = useBrowserLocale();
-  const id = useId();
-  const errorId = (field: string) => `${id}-${field}-error`;
   const fieldError = (field: string) => state?.fieldErrors?.[field]?.[0];
 
   return (
-    <form action={formAction} className="flex w-full max-w-sm flex-col gap-4">
-      {mode === "sign-up" && (
-        <>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${id}-name`}>Name</label>
-            <input
-              id={`${id}-name`}
-              name="name"
-              required
-              maxLength={80}
-              autoComplete="name"
-              defaultValue={state?.values?.name}
-              aria-invalid={fieldError("name") ? true : undefined}
-              aria-describedby={fieldError("name") ? errorId("name") : undefined}
-              className="rounded border px-3 py-2"
-            />
-            {fieldError("name") && <p id={errorId("name")}>{fieldError("name")}</p>}
-          </div>
-          {/* Sent so the account starts with the right home clock, units and currency. */}
-          <input type="hidden" name="timeZone" value={timeZone} readOnly />
-          <input type="hidden" name="locale" value={locale} readOnly />
-        </>
-      )}
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-email`}>Email</label>
-        <input
-          id={`${id}-email`}
+    <form action={formAction} className="flex w-full flex-col">
+      <FieldStack>
+        {mode === "sign-up" && (
+          <>
+            <TextInput label="Name" name="name" required maxLength={80} autoComplete="name" placeholder="Lydia" defaultValue={state?.values?.name} error={fieldError("name")} />
+            {/* Sent so the account starts with the right home clock, units and currency. */}
+            <input type="hidden" name="timeZone" value={timeZone} readOnly />
+            <input type="hidden" name="locale" value={locale} readOnly />
+          </>
+        )}
+        <TextInput
+          label="Email"
           name="email"
           type="email"
           required
           autoComplete="email"
           autoCapitalize="none"
           spellCheck={false}
+          placeholder="you@example.com"
           defaultValue={state?.values?.email}
-          aria-invalid={fieldError("email") ? true : undefined}
-          aria-describedby={fieldError("email") ? errorId("email") : undefined}
-          className="rounded border px-3 py-2"
+          error={fieldError("email")}
         />
-        {fieldError("email") && <p id={errorId("email")}>{fieldError("email")}</p>}
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-password`}>Password</label>
-        <input
-          id={`${id}-password`}
+        <TextInput
+          label="Password"
           name="password"
           type="password"
           required
           minLength={mode === "sign-up" ? 10 : undefined}
           maxLength={256}
           autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
-          aria-invalid={fieldError("password") ? true : undefined}
-          aria-describedby={
-            fieldError("password") ? errorId("password") : mode === "sign-up" ? `${id}-password-hint` : undefined
-          }
-          className="rounded border px-3 py-2"
+          hint={mode === "sign-up" ? "At least 10 characters." : undefined}
+          error={fieldError("password")}
         />
-        {mode === "sign-up" && !fieldError("password") && (
-          <p id={`${id}-password-hint`} className="text-sm">
-            At least 10 characters.
-          </p>
-        )}
-        {fieldError("password") && <p id={errorId("password")}>{fieldError("password")}</p>}
-      </div>
+      </FieldStack>
       {/* Where to go after signing in. The action validates it again (safeNextPath). */}
       {mode === "sign-in" && <input type="hidden" name="next" value={next ?? "/"} readOnly />}
-      {/* role="alert" announces the message when it appears. */}
+      {/* role="alert" announces the message when it appears. An icon and a sentence in ink. */}
       {state && !state.ok && (
-        <p role="alert" className="font-medium">
-          {state.error}
+        <p role="alert" className="mt-5 flex items-start gap-2 text-15 font-semibold text-ink">
+          <CircleAlert className="mt-px size-5 flex-none" strokeWidth={2} aria-hidden="true" />
+          <span>{state.error}</span>
         </p>
       )}
-      <button type="submit" disabled={pending} className="rounded border px-4 py-2 font-medium disabled:opacity-60">
+      <Button type="submit" kind="primary" size="main" busy={pending} busyLabel={mode === "sign-up" ? "Creating your account…" : "Signing you in…"} className="mt-6">
         {mode === "sign-up" ? "Create account" : "Sign in"}
-      </button>
+      </Button>
     </form>
   );
 }

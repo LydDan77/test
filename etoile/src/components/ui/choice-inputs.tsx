@@ -1,0 +1,212 @@
+import type { LucideIcon } from "lucide-react";
+import { Check, CircleAlert } from "lucide-react";
+import { useId, type ComponentProps, type ReactNode } from "react";
+import { Bubble } from "./bubble";
+import { cx } from "./cx";
+import { FieldFrame, type FieldProps } from "./field";
+
+// Choices (DESIGN.md section 7, "Inputs"; none of these are drawn, they are built from the
+// parts that are). All of them are real inputs, so they work by keyboard and in a plain
+// <form> with no client code, and a choice is never shown by colour alone: a selected card
+// gets a heavier edge and a tick, a switch moves its knob and shows a tick.
+
+type InputRest = Omit<ComponentProps<"input">, "className" | "children" | "type">;
+
+/**
+ * On or off, for something that takes effect as a setting ("Show who's coming on the page").
+ * The whole row is the target, at least 56 tall.
+ */
+export function Switch({ label, sub, className, ...rest }: InputRest & { label: ReactNode; /** One quiet line under the label. */ sub?: ReactNode; className?: string }) {
+  return (
+    <label className={cx("flex min-h-14 cursor-pointer items-center gap-3.5 py-2 has-disabled:cursor-not-allowed has-disabled:opacity-60", className)}>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-17 leading-[1.3] font-bold">{label}</span>
+        {sub ? <span className="text-15 text-ink-2">{sub}</span> : null}
+      </span>
+      <input {...rest} type="checkbox" role="switch" className="peer sr-only" />
+      <span
+        aria-hidden="true"
+        data-mark=""
+        className="relative h-8 w-[52px] flex-none rounded-pill bg-surface-3 edge peer-checked:bg-primary peer-checked:shadow-none peer-focus-visible:outline-3 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-focus motion:transition-colors motion:duration-[160ms] peer-checked:[&>span]:translate-x-5 peer-checked:[&>span>svg]:opacity-100"
+      >
+        <span className="absolute top-1 left-1 grid size-6 place-items-center rounded-full bg-surface text-ink shadow-card motion:transition-transform motion:duration-[160ms] motion:ease-out">
+          <Check className="size-3.5 opacity-0" strokeWidth={3} />
+        </span>
+      </span>
+    </label>
+  );
+}
+
+/**
+ * One tick box with its words: "Text me the night before". The whole row is the target, at
+ * least 44 tall. `error` is a sentence that says what to do; it is tied to the box.
+ */
+export function Checkbox({ label, sub, error, className, ...rest }: InputRest & { label: ReactNode; sub?: ReactNode; error?: ReactNode; className?: string }) {
+  const errorId = useId();
+  const box = (
+    <label className={cx("flex min-h-11 cursor-pointer items-start gap-3 py-2.5 has-disabled:cursor-not-allowed has-disabled:opacity-60", !error && className)}>
+      <input {...rest} type="checkbox" aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} className="peer sr-only" />
+      <span
+        aria-hidden="true"
+        data-mark=""
+        className="mt-px grid size-6 flex-none place-items-center rounded-[8px] bg-surface text-on-primary edge peer-aria-invalid:edge-strong peer-checked:bg-primary peer-checked:shadow-none peer-focus-visible:outline-3 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-focus peer-checked:[&>svg]:opacity-100"
+      >
+        <Check className="size-4 opacity-0" strokeWidth={3} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-17 leading-[1.4]">{label}</span>
+        {sub ? <span className="text-15 text-ink-2">{sub}</span> : null}
+      </span>
+    </label>
+  );
+  if (!error) return box;
+  return (
+    <div className={className}>
+      {box}
+      <p id={errorId} className="flex items-start gap-2 text-15 text-ink">
+        <CircleAlert className="mt-px size-5 flex-none" strokeWidth={2} aria-hidden="true" />
+        <span>{error}</span>
+      </p>
+    </div>
+  );
+}
+
+export type RadioCardOption = {
+  value: string;
+  /** A bold line: "We'll pick them up". */
+  title: ReactNode;
+  /** A helper line: "Adds a stop to travel day". */
+  sub?: ReactNode;
+  icon?: LucideIcon;
+  disabled?: boolean;
+};
+
+/**
+ * One of a few, as big cards: a one-tap choice. Each card is at least 72 tall with radius 20,
+ * like every big choice. The chosen one has a 2.5px ink edge and a tick; the others an empty
+ * ring. Arrow keys move between them.
+ *
+ *   <RadioCards label="How will Megan get to the house?" name="ride" defaultValue="pickup" options={[
+ *     { value: "pickup", title: "We'll pick them up", sub: "Adds a stop to travel day", icon: Car },
+ *     { value: "book", title: "Book them a car", sub: "Opens Uber or Lyft, filled in", icon: CarTaxiFront },
+ *     { value: "own", title: "They've got it", icon: Check },
+ *   ]} />
+ */
+export function RadioCards({
+  label,
+  optional,
+  hint,
+  error,
+  name,
+  options,
+  defaultValue,
+  value,
+  onChange,
+  required,
+  className,
+}: FieldProps & {
+  name: string;
+  options: readonly RadioCardOption[];
+  defaultValue?: string;
+  /** Controlled: the chosen value, with `onChange`. */
+  value?: string;
+  onChange?: (value: string) => void;
+  required?: boolean;
+  className?: string;
+}) {
+  const controlled = value !== undefined;
+  return (
+    <FieldFrame as="legend" label={label} optional={optional} hint={hint} error={error} className={className}>
+      {() => (
+        <div className="flex flex-col gap-2.5">
+          {options.map((option) => (
+            <label
+              key={option.value}
+              className="flex min-h-[72px] cursor-pointer items-center gap-3.5 rounded-tile bg-surface p-3.5 shadow-card has-checked:edge-strong has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-focus has-disabled:cursor-not-allowed has-disabled:opacity-60"
+            >
+              <input
+                type="radio"
+                name={name}
+                value={option.value}
+                required={required}
+                disabled={option.disabled}
+                {...(controlled ? { checked: value === option.value } : { defaultChecked: defaultValue === option.value })}
+                // Only a client component can pass onChange; without one nothing is attached,
+                // so these also render from a server component.
+                onChange={onChange ? () => onChange(option.value) : undefined}
+                className="peer sr-only"
+              />
+              {option.icon ? <Bubble icon={option.icon} /> : null}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <b className="text-18 leading-[1.25]">{option.title}</b>
+                {option.sub ? <span className="text-15 leading-[1.35] text-ink-2">{option.sub}</span> : null}
+              </span>
+              <span aria-hidden="true" data-mark="" className="grid size-6 flex-none place-items-center rounded-full text-on-primary edge peer-checked:bg-primary peer-checked:shadow-none peer-checked:[&>svg]:opacity-100">
+                <Check className="size-3.5 opacity-0" strokeWidth={3} />
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+    </FieldFrame>
+  );
+}
+
+export type SegmentOption = { value: string; label: ReactNode; disabled?: boolean };
+
+/**
+ * One of two to four short words, side by side ("One way / Round trip", "Miles / Kilometres").
+ * 52 tall; each segment is at least 44. The chosen one is a white pill with a tick and bold
+ * ink on a quiet track. Arrow keys move between them.
+ */
+export function Segmented({
+  label,
+  optional,
+  hint,
+  error,
+  name,
+  options,
+  defaultValue,
+  value,
+  onChange,
+  className,
+}: FieldProps & {
+  name: string;
+  options: readonly SegmentOption[];
+  defaultValue?: string;
+  value?: string;
+  onChange?: (value: string) => void;
+  className?: string;
+}) {
+  const controlled = value !== undefined;
+  const group = useId();
+  return (
+    <FieldFrame as="legend" label={label} optional={optional} hint={hint} error={error} className={className}>
+      {() => (
+        <div className="flex min-h-[52px] gap-1 rounded-pill bg-surface-3 p-1">
+          {options.map((option) => (
+            <label
+              key={option.value}
+              className="relative flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-pill px-1.5 text-center text-15 leading-[1.2] font-semibold text-ink-2 has-checked:bg-surface has-checked:font-bold has-checked:text-ink has-checked:shadow-card has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-focus has-disabled:cursor-not-allowed has-disabled:opacity-60"
+            >
+              <input
+                type="radio"
+                name={name}
+                value={option.value}
+                disabled={option.disabled}
+                data-group={group}
+                {...(controlled ? { checked: value === option.value } : { defaultChecked: defaultValue === option.value })}
+                // Only a client component can pass onChange; without one nothing is attached,
+                // so these also render from a server component.
+                onChange={onChange ? () => onChange(option.value) : undefined}
+                className="peer sr-only"
+              />
+              <Check className="hidden size-4 flex-none peer-checked:block" strokeWidth={3} aria-hidden="true" />
+              <span className="min-w-0">{option.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </FieldFrame>
+  );
+}

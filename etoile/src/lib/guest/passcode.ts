@@ -8,9 +8,11 @@ import type { Site } from "@/db/schema";
 import { hashPasscode, isPasswordBusy, verifyPassword } from "@/lib/auth/password";
 import { SECURE_COOKIE } from "@/lib/auth/session";
 import { BRAND } from "@/lib/brand";
+import { isSiteLive } from "@/lib/domain";
 import { rateLimit, rateLimitKey } from "@/lib/rate-limit";
 import { UNKNOWN_ADDRESS, clientIp } from "@/lib/request";
 import { isValidSlug } from "@/lib/slugs";
+import { localDateOf } from "@/lib/time";
 
 // A share page's shared passcode (product spec 9.3): "Anyone with the link and the shared
 // passcode. Remembered on a device for 30 days. Wrong attempts are rate-limited."
@@ -86,10 +88,13 @@ export type CheckPasscodeResult =
  * this browser is remembered for 30 days (see isSiteUnlocked). Counts every try, right or
  * wrong, per page and per page + address, before any hashing.
  *
- * A page that does not exist, is not published or has no passcode answers "wrong" like any
- * other miss, after the same limits: this function never says which pages exist.
+ * A page that does not exist, is not published, has passed its take-down day or has no passcode
+ * answers "wrong" like any other miss, after the same limits: this function never says which
+ * pages exist. `options.now` is the current time, for tests; it decides whether the take-down
+ * day has come, so never fill it from anything a visitor sends.
  */
-export async function checkSitePasscode(slug: string, passcode: string): Promise<CheckPasscodeResult> {
+export async function checkSitePasscode(slug: string, passcode: string, options: { now?: Date } = {}): Promise<CheckPasscodeResult> {
+  const now = options.now ?? new Date();
   const cleanSlug = typeof slug === "string" ? slug.trim().toLowerCase() : "";
   const address = await clientIp();
   if (address !== UNKNOWN_ADDRESS) {
@@ -104,11 +109,13 @@ export async function checkSitePasscode(slug: string, passcode: string): Promise
 
   const db = await getDb();
   const [site] = await db
-    .select({ id: schema.sites.id, passcodeHash: schema.sites.passcodeHash, status: schema.sites.status })
+    .select({ id: schema.sites.id, passcodeHash: schema.sites.passcodeHash, status: schema.sites.status, unpublishOn: schema.sites.unpublishOn, tz: schema.plans.tz })
     .from(schema.sites)
+    .innerJoin(schema.plans, eq(schema.plans.id, schema.sites.planId))
     .where(eq(schema.sites.slug, cleanSlug))
     .limit(1);
-  if (!site || site.status !== "published" || !site.passcodeHash) return { ok: false, reason: "wrong" };
+  // Not published, or past its take-down day: the page is not there, and neither is its passcode.
+  if (!site || !isSiteLive(site, localDateOf(now, site.tz)) || !site.passcodeHash) return { ok: false, reason: "wrong" };
 
   let matches: boolean;
   try {

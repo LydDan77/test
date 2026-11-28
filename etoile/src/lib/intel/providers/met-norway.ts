@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { cached, peekCached } from "@/lib/cache";
-import { HTTP_DEFAULTS, HttpError, userAgent } from "../http";
+import { DEFAULT_USER_AGENT, HTTP_DEFAULTS, HttpError, userAgent } from "../http";
 import { pauseSource, sourcePause } from "./pause";
 import { HOUR_MS, MINUTE_MS, type UsablePoint } from "./shared";
 
@@ -272,8 +272,19 @@ const documentKey = (point: Pick<UsablePoint, "text">) => `v1:met-norway:compact
 const inFlight = new Map<string, Promise<MetNorwayDocument>>();
 
 let warnedOfRetirement = false;
+let warnedOfNamelessUse = false;
+
+/** Says once, on a hosted server, that the service is being asked without the app naming itself. */
+function warnOnceIfNameless(): void {
+  if (warnedOfNamelessUse || process.env.NODE_ENV !== "production" || userAgent() !== DEFAULT_USER_AGENT) return;
+  warnedOfNamelessUse = true;
+  console.warn(
+    "[intel] LIVE_DATA_USER_AGENT is not set. MET Norway, the backup weather forecast, asks every client to name itself and give a contact, and may refuse or block one that does not. See .env.example.",
+  );
+}
 
 async function refresh(point: UsablePoint, key: string, held: MetNorwayDocument | null, now: Date): Promise<MetNorwayDocument> {
+  warnOnceIfNameless();
   let answer: Answer;
   try {
     answer = await conditionalGet(metNorwayUrl(point), held?.lastModified ?? null);

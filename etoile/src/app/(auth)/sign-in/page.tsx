@@ -1,16 +1,14 @@
 import type { Metadata } from "next";
 import type { Route } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { signIn } from "@/features/auth/actions";
 import { AuthForm } from "@/features/auth/auth-form";
+import { AuthFormSkeleton, AuthScreen } from "@/features/auth/auth-screen";
 import { getUser, safeNextPath } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-// BARE ON PURPOSE: see src/features/auth/auth-form.tsx.
-//
 // The page function is the static shell. The form is rendered at request time, inside
 // <Suspense>, because it needs request data: the `?next=` target, and whether the visitor is
 // already signed in. The hidden `next` field is rendered by the form component itself, so it
@@ -19,18 +17,11 @@ export const metadata: Metadata = { title: "Sign in" };
 // submit goes without it.)
 export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6">
-      <h1 className="text-2xl font-semibold">Sign in</h1>
-      <Suspense fallback={<p>Loading…</p>}>
+    <AuthScreen title="Sign in" lead="Welcome back. Your trips are where you left them." other={{ question: "New here?", label: "Create an account", href: "/sign-up" }}>
+      <Suspense fallback={<AuthFormSkeleton fields={2} />}>
         <SignInForm searchParams={searchParams} />
       </Suspense>
-      <p>
-        New here?{" "}
-        <Link href="/sign-up" className="underline">
-          Create an account
-        </Link>
-      </p>
-    </main>
+    </AuthScreen>
   );
 }
 

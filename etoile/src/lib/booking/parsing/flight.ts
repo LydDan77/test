@@ -2,7 +2,8 @@
 // confirmation code and, where a label makes them clear, who is flying.
 
 import { airlineMentions, airlineName, airlinesNamedIn, flightNumbersByShortName, isKnownAirlineCode } from "@/lib/airlines";
-import { findDates, findTimes, withDayOffset, type DateHit } from "./dates";
+import { findAddresses } from "./common";
+import { findDates, findOwnTimes, withDayOffset, type DateHit } from "./dates";
 import { titleCase, type Prepared } from "./text";
 
 /** One flight as the confirmation printed it. Dates and times are LOCAL to each airport. */
@@ -33,6 +34,45 @@ const CALENDAR_WORDS = new Set(["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT",
 
 type Designator = { code?: string; number: string; index: number; end: number };
 
+// Three capitals that stand in front of a time without being an airport: "DEP 7:35".
+const NOT_BEFORE_A_TIME = new Set(["DEP", "ARR", "STD", "STA", "DUE", "NOW", "ROW", "DAY", "RUN", "PIN"]);
+
+// The end of a street address: one to three words, then the kind of street, closing the line or a
+// clause. Only words that are rarely anything else, so "Alaska 1054 one way" is still a flight.
+const STREET_TAIL = /^[ \t]+(?:[A-Za-z][A-Za-z.']*[ \t]+){1,3}(?:Street|St|Avenue|Ave|Boulevard|Blvd|Road|Rd|Drive|Dr|Lane|Ln|Parkway|Pkwy|Highway|Hwy|Court|Ct|Circle|Cir|Terrace|Ter|Trail|Trl)\b\.?[ \t]*(?:$|,)/i;
+
+/**
+ * Whether the number that follows an airline's name is a flight number. A footer's street
+ * address ("Southwest Airlines 2702 Love Field Drive"), a phone number ("Alaska Airlines
+ * 800-252-7522") and the year of a copyright line ("Copyright Alaska Airlines 2026.") are not.
+ */
+function isFlightNumberAt(text: string, nameIndex: number, numberIndex: number, end: number): boolean {
+  const lineEnd = lineEndAt(text, end);
+  const after = text.slice(end, lineEnd);
+  if (/^[-.]\d/.test(after)) return false;
+  if (STREET_TAIL.test(after) || findAddresses(text.slice(numberIndex, numberIndex + 160)).some((found) => found.index === 0)) return false;
+  const line = text.slice(text.lastIndexOf("\n", nameIndex) + 1, lineEnd);
+  if (/^(?:19|20)\d{2}$/.test(text.slice(numberIndex, end)) && /©|\(c\)|\bcopyright\b|\ball rights reserved\b/i.test(line)) return false;
+  return true;
+}
+
+/**
+ * True for a second number that names the SAME flight as the one before it: the operating
+ * carrier's own number in a codeshare ("UA 8843 operated by Lufthansa as LH 431", on the
+ * flight's line or the one under it), or one set beside the first ("UA 8843 / LH 431",
+ * "UA 8843 (LH 431)"). Two flights merely named on one line ("UA 437 and UA 1876") are two.
+ */
+function isSameFlightAgain(text: string, previous: Designator | undefined, designator: Designator): boolean {
+  if (!previous) return false;
+  const between = text.slice(previous.end, designator.index);
+  // Only the flight's own line and the one under it: further down is another flight.
+  if (between.length > 160 || between.split("\n").length > 2) return false;
+  const lineStart = text.lastIndexOf("\n", designator.index) + 1;
+  const lead = text.slice(Math.max(lineStart, previous.end), designator.index);
+  if (/\b(?:operated|marketed|sold)\s+(?:by|as)\b|\bcode-?\s?share\b/i.test(lead)) return true;
+  return previous.end > lineStart && /^\s*[/(]\s*$/.test(between);
+}
+
 /** Flight numbers in the text: "AS 1054", "Flight 1054", "Flight # 1432", "DL1423", "Alaska 1054". */
 function findDesignators(text: string, named: readonly string[]): Designator[] {
   const found: Designator[] = [];
@@ -49,10 +89,12 @@ function findDesignators(text: string, named: readonly string[]): Designator[] {
   }
 
   // "Alaska 1054", "Delta Air Lines flight 1423": the airline's name, then the number.
+  // The number is on the name's own line: an address under the airline's name in a footer is not a flight.
   for (const mention of airlineMentions(text)) {
-    const after = /^\s+(?:[Ff]light\s+)?#?\s?(\d{1,4})(?![\d:/%A-Za-z])/.exec(text.slice(mention.end, mention.end + 24));
+    const after = /^[ \t]+(?:[Ff]light[ \t]+)?#?[ \t]?(\d{1,4})(?![\d:/%A-Za-z])/.exec(text.slice(mention.end, mention.end + 24));
     if (!after) continue;
     const end = mention.end + after[0].length;
+    if (!isFlightNumberAt(text, mention.index, end - after[1].length, end)) continue;
     const existing = found.find((other) => mention.index < other.end && other.index < end);
     if (existing) existing.code ??= mention.iata;
     else found.push({ code: mention.iata, number: after[1], index: mention.index, end });
@@ -60,6 +102,7 @@ function findDesignators(text: string, named: readonly string[]): Designator[] {
 
   // "Alaska 1054", "UNITED 437": a one-word airline name is believed when a number follows it.
   for (const hit of flightNumbersByShortName(text)) {
+    if (!isFlightNumberAt(text, hit.index, hit.end - hit.number.length, hit.end)) continue;
     const existing = found.find((other) => hit.index < other.end && other.index < hit.end);
     if (existing) existing.code ??= hit.iata;
     else found.push({ code: hit.iata, number: hit.number, index: hit.index, end: hit.end });
@@ -72,7 +115,13 @@ function findDesignators(text: string, named: readonly string[]): Designator[] {
     if (overlaps(m.index, m.index + m[0].length)) continue;
     found.push({ code: m[1], number: m[2], index: m.index, end: m.index + m[0].length });
   }
-  return found.sort((a, b) => a.index - b.index);
+  found.sort((a, b) => a.index - b.index);
+  // A codeshare prints one flight under two numbers. The first is the one that was booked.
+  const flights: Designator[] = [];
+  for (const designator of found) {
+    if (!isSameFlightAgain(text, flights[flights.length - 1], designator)) flights.push(designator);
+  }
+  return flights;
 }
 
 function airportCodes(text: string, isAirportCode: ((code: string) => boolean) | undefined): Array<{ code: string; index: number }> {
@@ -95,6 +144,12 @@ function airportCodes(text: string, isAirportCode: ((code: string) => boolean) |
   while ((m = labelled.exec(text))) {
     if (NOT_AIRPORTS.has(m[1]) || !ok(m[1])) continue;
     found.push({ code: m[1], index: m.index + m[0].length - 3 });
+  }
+  // "SEA 7:35 AM → MCO 4:10 PM": a code with its time right after it.
+  const timed = /(?<![A-Za-z0-9])([A-Z]{3})[ \t]+(?=\d{1,2}:\d{2}(?![\d:]))/g;
+  while ((m = timed.exec(text))) {
+    if (NOT_AIRPORTS.has(m[1]) || NOT_BEFORE_A_TIME.has(m[1]) || !ok(m[1])) continue;
+    found.push({ code: m[1], index: m.index });
   }
   found.sort((a, b) => a.index - b.index);
   // The same code found by two patterns at the same spot counts once.
@@ -130,14 +185,23 @@ function linesAhead(text: string, index: number, count: number): number {
 /**
  * One end of a flight, read from the lines that follow a "Departs" or "Arrives" word: the
  * airport, the time, and a date when one is printed up to the end of the time's own line.
+ *
+ * The airport is the first one after the word. When the word's own line has none after it and
+ * exactly one before it ("Seattle (SEA): boarding 6:55 AM, departs 7:35 AM"), that one is it;
+ * `floor` is where this end's part of the text begins, so the other end's airport is never taken.
  */
-function readEnd(reader: Reader, start: number, limit: number): { airport?: string; date?: string; time?: string } {
+function readEnd(reader: Reader, start: number, limit: number, floor: number): { airport?: string; date?: string; time?: string } {
   const end = Math.min(limit, linesAhead(reader.text, start, 3));
   const part = reader.text.slice(start, end);
-  const time = findTimes(part)[0];
+  // The flight's own time: not when boarding starts or the gate closes.
+  const time = findOwnTimes(part)[0];
   const dateLimit = time ? lineEndAt(reader.text, start + time.index) : end;
+  const ownLineEnd = Math.min(end, lineEndAt(reader.text, start));
+  const afterWord = airportCodes(reader.text.slice(start, ownLineEnd), reader.isAirportCode)[0];
+  const lineStart = reader.text.lastIndexOf("\n", start - 1) + 1;
+  const beforeWord = afterWord || lineStart < floor ? [] : airportCodes(reader.text.slice(lineStart, start), reader.isAirportCode);
   return {
-    airport: airportCodes(part, reader.isAirportCode)[0]?.code,
+    airport: (afterWord ?? (beforeWord.length === 1 ? beforeWord[0] : undefined) ?? airportCodes(part, reader.isAirportCode)[0])?.code,
     time: time?.time,
     date: reader.dates.find((hit) => hit.index >= start && hit.index < dateLimit && hit.date)?.date ?? undefined,
   };
@@ -162,8 +226,9 @@ function readSegment(reader: Reader, designator: Designator, blockEnd: number): 
   const arriveAt = ARRIVE_WORD.exec(block);
   const departStart = departAt ? lineStart + departAt.index : -1;
   const arriveStart = arriveAt ? lineStart + arriveAt.index : -1;
-  const depart = departAt && arriveAt && departStart < arriveStart ? readEnd(reader, departStart, arriveStart) : undefined;
-  const arrive = depart ? readEnd(reader, arriveStart, blockEnd) : undefined;
+  const depart = departAt && arriveAt && departStart < arriveStart ? readEnd(reader, departStart, arriveStart, lineStart) : undefined;
+  // What comes before the word "Arrives" on a line it shares with "Departs" belongs to the departure.
+  const arrive = depart ? readEnd(reader, arriveStart, blockEnd, departStart + 1) : undefined;
   // The words must each lead to something. "DEPART   ARRIVE" as column headings lead to
   // nothing, and then the flight is read in order instead.
   if (depart && arrive && (depart.airport || depart.time) && (arrive.airport || arrive.time)) {
@@ -182,7 +247,8 @@ function readSegment(reader: Reader, designator: Designator, blockEnd: number): 
 
   // No "departs" and "arrives" words: read in order. First airport and time are the departure.
   const airports = airportCodes(block, reader.isAirportCode);
-  const times = findTimes(block);
+  // "Boarding 6:55 AM" above the flight's own times is not when it leaves.
+  const times = findOwnTimes(block);
   const firstTime = times[0] ? lineStart + times[0].index : undefined;
   const secondTime = times[1] ? lineStart + times[1].index : undefined;
   segment.originIata = airports[0]?.code;
@@ -260,7 +326,11 @@ export function readFlight(prepared: Prepared, opts: { sentDate?: string; refere
     if (!existing) best.set(key, { segment, order: i });
     else if (completeness(segment) > completeness(existing.segment)) best.set(key, { segment, order: existing.order });
   });
-  const segments = [...best.values()].sort((a, b) => a.order - b.order).map((entry) => entry.segment);
+  const read = [...best.values()].sort((a, b) => a.order - b.order).map((entry) => entry.segment);
+  // Once the text has given whole flights, a number with no airport and no time beside it is
+  // not another flight ("Rate your flight 5 stars"). With nothing whole, it is kept and asked about.
+  const whole = read.some((segment) => segment.airlineIata && completeness(segment) === 6);
+  const segments = whole ? read.filter((segment) => segment.originIata || segment.destinationIata || segment.departTime || segment.arriveTime) : read;
 
   const first = segments.find((segment) => segment.airlineIata)?.airlineIata ?? named[0];
   return {

@@ -41,6 +41,19 @@ export function headcount(plan: Pick<Plan, "expectedPeople">, peopleAdded: numbe
   return Math.max(plan.expectedPeople, peopleAdded);
 }
 
+/** The most plans whose next thing "needs you" at once: the ones Home reads in full. */
+export const NEEDS_YOU_PLAN_LIMIT = 8;
+
+/**
+ * The plans whose one next thing "needs you": under way, coming up or not dated yet, in list
+ * order, at most NEEDS_YOU_PLAN_LIMIT. Home's sentence, the badge on the Heads up tab and the
+ * "Needs you" group of the Heads up page all start from this one selection (DESIGN.md
+ * section 1), so they cannot count different plans. A finished or archived plan needs nothing.
+ */
+export function plansThatCanNeedYou<T extends { status: PlanStatus }>(list: readonly T[]): T[] {
+  return list.filter((plan) => plan.status === "in_progress" || plan.status === "upcoming" || plan.status === "draft").slice(0, NEEDS_YOU_PLAN_LIMIT);
+}
+
 /** Lists show plans in this order: happening now, coming up, drafts, finished, put away. */
 export const PLAN_STATUS_ORDER: Record<PlanStatus, number> = {
   in_progress: 0,

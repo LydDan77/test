@@ -139,9 +139,13 @@ export type TravelDay = {
   /** "Ruth and Dale", "The Seattle Hartleys", "Everyone". */
   who: string;
   personIds: string[];
-  /** In order. Empty when nothing involves these people that day. */
+  /** In order. Empty when nothing involves these people that day. Every timed step happens on `date`, on the clocks of its own place. */
   steps: TravelDayStep[];
-  /** The leave-by behind the first step, when the day starts with a flight and drive time was given. */
+  /**
+   * The leave-by behind this day's "Leave home" step, when drive time was given. Null on a day
+   * with no such step: for a flight just after midnight the leaving is the evening before, so
+   * it is on that day's view, and the flight's own day says so in words on its take-off step.
+   */
   leaveBy: LeaveBy | null;
 };
 
@@ -158,8 +162,9 @@ export type TravelDayOptions = DeriveOptions & { wording?: Wording };
  *   day.leaveBy?.steps  // the arithmetic, line by line
  *
  * Leave out `leaveInputs` when the drive time is not known: the steps still come back, without
- * the leave-by. Steps are in order of when they happen; a flight is two steps (leaving and
- * landing), each on its own local day, so a red-eye's landing shows on the next day's view.
+ * the leave-by. Steps are in order of when they happen; a flight is up to three steps (leaving
+ * home, taking off and landing), each on its own local day: a red-eye's landing shows on the
+ * next day's view, and "Leave home" for a 12:30 AM flight shows on the evening before.
  */
 export function travelDay(
   input: Pick<PlanData, "plan" | "parties" | "people" | "arrivals" | "bookings" | "items">,
@@ -189,11 +194,46 @@ export function travelDay(
   };
   let leave: LeaveBy | null = null;
 
+  // The first flight of each local day that is not a change of planes is the one to leave for.
+  const leaveFor = new Set<string>();
+  const daysSeen = new Set<LocalDate>();
+  for (const item of mine) {
+    if (item.type !== "flight" || !item.flight || !item.start || !item.end || isConnectingFlight(item, mine)) continue;
+    if (daysSeen.has(item.localDate)) continue;
+    daysSeen.add(item.localDate);
+    leaveFor.add(item.key);
+  }
+
   for (const item of mine) {
     if (item.type === "note" || item.type === "shipment_due") continue;
     if (item.type === "flight" && item.flight && item.start && item.end) {
       const landsOn = localDateOf(item.end.at, item.end.tz);
+      // Leaving for a flight happens on its own local day: the evening before for a flight in
+      // the small hours. The step goes on that day's view, never under the flight's date.
+      const leaving =
+        leaveInputs && leaveFor.has(item.key)
+          ? leaveBy(item.start, leaveInputs, { wording, flightLabel: item.flight.designator, fromHome: startsFromHome(item, mine, input.plan.startDate) })
+          : null;
+      const leavesOn = leaving ? localDateOf(leaving.at.at, leaving.at.tz) : null;
+      const leaveTitle = leaving?.label === "Leave home by" ? "Leave home" : "Leave for the airport";
+      if (leaving && leavesOn === date && !leave) {
+        leave = leaving;
+        add(
+          {
+            key: `${item.key}:leave`,
+            kind: "leave",
+            at: leaving.at,
+            timeText: leaving.timeText,
+            title: leaveTitle,
+            detail: item.localDate === date ? leaving.sentence : `${leaving.sentence} ${item.flight.designator} leaves ${dayText(item.localDate)}.`,
+            itemKey: item.key,
+          },
+          toEpochMs(leaving.at.at),
+        );
+      }
       if (item.localDate === date) {
+        const lands = landsOn === date ? null : `Lands ${dayText(landsOn)} at ${clockText(item.end.at, item.end.tz, wording)}.`;
+        const leftBefore = leaving && leavesOn && leavesOn !== date ? `${leaveTitle} on ${dayText(leavesOn)} by about ${leaving.timeText}.` : null;
         add(
           {
             key: `${item.key}:takeoff`,
@@ -201,31 +241,11 @@ export function travelDay(
             at: item.start,
             timeText: clockText(item.start.at, item.start.tz, wording),
             title: `${item.flight.designator} leaves ${item.flight.originIata}`,
-            detail: landsOn === date ? null : `Lands ${dayText(landsOn)} at ${clockText(item.end.at, item.end.tz, wording)}.`,
+            detail: [leftBefore, lands].filter(Boolean).join(" ") || null,
             itemKey: item.key,
           },
           toEpochMs(item.start.at),
         );
-        // The day's first flight that is not a change of planes is the one to leave for.
-        if (leaveInputs && !leave && !isConnectingFlight(item, mine)) {
-          leave = leaveBy(item.start, leaveInputs, {
-            wording,
-            flightLabel: item.flight.designator,
-            fromHome: startsFromHome(item, mine, input.plan.startDate),
-          });
-          add(
-            {
-              key: `${item.key}:leave`,
-              kind: "leave",
-              at: leave.at,
-              timeText: leave.timeText,
-              title: leave.label === "Leave home by" ? "Leave home" : "Leave for the airport",
-              detail: leave.sentence,
-              itemKey: item.key,
-            },
-            toEpochMs(leave.at.at),
-          );
-        }
       }
       if (landsOn === date) {
         const landing = item.flight.expectedArrival ?? item.end;

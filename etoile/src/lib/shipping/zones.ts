@@ -7,6 +7,7 @@
 // absorbs that, and shipByPlan() always offers the carrier's own calculator. Pass a known `zone`
 // to shipByPlan() to bypass it.
 
+import { distanceMiles } from "@/lib/places/distance";
 import { zoneFromMiles } from "./calendar";
 import { OFFSHORE_ZONE } from "./config";
 
@@ -107,16 +108,9 @@ function regionOf(zip5: string): Region | null {
   return REGIONS.find((region) => prefix >= region.from && prefix <= region.to) ?? null;
 }
 
-const EARTH_RADIUS_MILES = 3958.8;
-const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
-
-// A second copy of the haversine formula on purpose: the other one lives in
-// src/lib/places/airports.ts, which is server-only and loads the 886 kB airport table.
+// The formula is the one in "@/lib/places/distance" (pure: it does not load the airport table).
 function milesBetween(a: Region, b: Region): number {
-  const dLat = toRadians(b.lat - a.lat);
-  const dLon = toRadians(b.lon - a.lon);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRadians(a.lat)) * Math.cos(toRadians(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_MILES * Math.asin(Math.min(1, Math.sqrt(h)));
+  return distanceMiles(a.lat, a.lon, b.lat, b.lon);
 }
 
 /** Assumed distance between two different ZIP3 areas of the same region: a long day's drive. */

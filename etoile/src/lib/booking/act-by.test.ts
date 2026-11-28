@@ -88,7 +88,7 @@ describe("flights, stay and car: T minus days (product spec 10.4)", () => {
 
   it("has no dates, and says what to do, when the plan has none", () => {
     const result = actByFor("flight", planData({ plan: makePlan({ startDate: null, endDate: null }) }), null, NOW);
-    expect(result).toEqual({ reason: "Pick your dates and we'll work out when to book.", line: null, holiday: null, level: "none" });
+    expect(result).toEqual({ reason: "Pick your dates and we'll work out when to book.", line: null, holiday: null, level: "none", passed: false });
   });
 });
 
@@ -182,7 +182,7 @@ describe("send ahead", () => {
   it("says what is needed when there is no shipment or no date yet", () => {
     expect(actByFor("shipment", hartley(), null, NOW).reason).toBe("Add what you're sending and where, and we'll work out the last safe day to ship.");
     const undated = makeBooking("shipment", { id: "b", title: "Skis" });
-    expect(actByFor("shipment", hartley(), undated, NOW)).toEqual({ reason: "Add where it's going and when you arrive, and we'll work out the last safe day to ship.", line: null, holiday: null, level: "none" });
+    expect(actByFor("shipment", hartley(), undated, NOW)).toEqual({ reason: "Add where it's going and when you arrive, and we'll work out the last safe day to ship.", line: null, holiday: null, level: "none", passed: false });
   });
 });
 

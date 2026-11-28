@@ -378,7 +378,11 @@ describe("settling a plan", () => {
   });
 
   it("settles by person when asked, exactly", () => {
-    const result = settleUpPlan(data);
+    // Left to itself a family get-together settles between households: the plan's own way,
+    // so every caller that does not say counts the same payments.
+    expect(settleUpPlan(data).by).toBe("party");
+    expect(settleUpPlan({ ...data, plan: { ...data.plan, template: "trip" } }).by).toBe("person");
+    const result = settleUpPlan(data, { by: "person" });
     expect(result.by).toBe("person");
     // Eight people owe; Lydia is owed. Ruth paid the catering, so she owes less.
     expect(result.payments).toHaveLength(8);
@@ -390,7 +394,7 @@ describe("settling a plan", () => {
 
   it("says one payment in the singular, and nothing to settle for one person or an empty plan", () => {
     const pizza = makeExpense(f.plan.id, "Pizza", 2_000, { paidByPersonId: f.lydia.id, split: { method: "equal", parts: f.all([f.lydia, f.dana]) } });
-    const one = settleUpPlan({ ...data, expenses: [pizza] });
+    const one = settleUpPlan({ ...data, expenses: [pizza] }, { by: "person" });
     expect(one.line).toBe("1 payment settles everything.");
     expect(one.payments[0].text).toBe("Dana Hartley to Lydia Hartley: $10.00");
     expect(settleUpPlan(makePlanData()).settled).toBe(true);

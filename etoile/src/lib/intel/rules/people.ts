@@ -70,7 +70,8 @@ export function peopleRule(facts: PeopleInput): RuleItem[] {
     // D4: someone lands (or leaves) with no ride; and households nobody has asked yet.
     if (thing.kind === "rides" && !thing.target.bookingId) {
       const level = severityForUrgency(thing.urgency);
-      if (!level) continue;
+      // Rides come up a week before the arrival, not before (product spec 10.3).
+      if (!level || level === "info") continue;
       const asked = thing.key.startsWith("rides:needs:");
       items.push(
         itemFromThing(thing, facts, {
@@ -85,7 +86,11 @@ export function peopleRule(facts: PeopleInput): RuleItem[] {
   }
 
   // P2: an order is open and some people have not answered at all, so their needs are unknown.
-  const orderOpen = facts.readiness.thingsLeft.find((thing) => thing.kind === "food" && !thing.waiting && thing.target.bookingId && severityForUrgency(thing.urgency));
+  const stillAhead = (bookingId: string | undefined) => {
+    const booking = data.bookings.find((candidate) => candidate.id === bookingId);
+    return booking !== undefined && (!booking.startsAt || toEpochMs(booking.startsAt) > now.getTime());
+  };
+  const orderOpen = facts.readiness.thingsLeft.find((thing) => thing.kind === "food" && !thing.waiting && stillAhead(thing.target.bookingId) && severityForUrgency(thing.urgency));
   const silent = data.people.filter((person) => isExpected(person) && !hasReplied(person) && person.role !== "organizer" && person.dietaryTags.length === 0 && !person.dietaryNote?.trim());
   if (orderOpen && silent.length > 0) {
     const who = silent.length > 3 ? `${silent.length} people` : listOf(firstNames(silent));

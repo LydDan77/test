@@ -360,3 +360,38 @@ describe("templateConfig", () => {
     expect(second.money.categories[0].label).toBe("Travel");
   });
 });
+
+describe("a plan made close to its dates starts with nothing overdue", () => {
+  const lisbon = { kind: "city" as const, name: "Lisbon", countryCode: "PT", tz: "Europe/Lisbon" };
+  const chicago = { kind: "home" as const, name: "Chicago", countryCode: "US", tz: "America/Chicago" };
+
+  it("never gives a seeded to-do a due date before the day the plan is made", () => {
+    // A trip to Lisbon made on Feb 18 for Mar 20: passports would have been "due" Jan 19.
+    const trip = { template: "trip" as const, origin: chicago, destination: lisbon, startDate: "2027-03-20", endDate: "2027-03-27" };
+    const due = (today?: string) => Object.fromEntries(seededTasksFor(trip, today).map((task) => [task.ruleKey, task.dueDate]));
+    expect(due()).toMatchObject({ "template:passport": "2027-01-19", "template:tell-bank": "2027-03-13" });
+    expect(due("2027-02-18")).toMatchObject({ "template:passport": "2027-02-18", "template:tell-bank": "2027-03-13", "template:offline-maps": "2027-03-19" });
+    // Made months ahead, the usual dates stand.
+    expect(due("2026-11-01")).toEqual(due());
+    // A family plan made ten days out.
+    const family = seededTasksFor({ template: "family_event", startDate: "2026-12-19", endDate: "2026-12-27" }, "2026-12-09");
+    expect(family.map((task) => [task.title, task.dueDate])).toEqual([
+      ["Ask about dietary needs", "2026-12-09"],
+      ["Arrange airport pickups", "2026-12-12"],
+      ["Confirm who cooks what", "2026-12-12"],
+      ["Hold the mail", "2026-12-16"],
+    ]);
+  });
+
+  it("never sets a reply deadline that has already passed", () => {
+    const family = { template: "family_event" as const, startDate: "2026-12-19", endDate: "2026-12-27" };
+    expect(defaultReplyDeadline(family)).toBe("2026-11-28");
+    expect(defaultReplyDeadline(family, "2026-11-01")).toBe("2026-11-28");
+    // Made on Dec 9, ten days out: three days to reply, not a date in November.
+    expect(defaultReplyDeadline(family, "2026-12-09")).toBe("2026-12-12");
+    // Made the day before, or on the day: no deadline at all.
+    expect(defaultReplyDeadline(family, "2026-12-18")).toBeNull();
+    expect(defaultReplyDeadline(family, "2026-12-19")).toBeNull();
+    expect(defaultReplyDeadline({ template: "trip", startDate: "2027-03-20", endDate: "2027-03-27" }, "2027-02-18")).toBe("2027-02-21");
+  });
+});

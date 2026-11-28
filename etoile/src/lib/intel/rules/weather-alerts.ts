@@ -4,7 +4,8 @@
 // When it speaks (product spec 10.3):
 //   more than 7 days before the plan reaches that place    never
 //   7 to 3 days before                                     only when the alert's own period overlaps the plan's days there
-//   2 days before, and while the plan is there             any alert in force
+//   2 days before, and while the plan is there             any alert in force; one that is due to end
+//                                                          before the plan gets there is only ever a note
 //
 // How much it matters, from the service's own fields:
 //   severity Extreme or Severe with urgency Immediate or Expected    "important"
@@ -92,6 +93,9 @@ export function weatherAlertsRule(facts: WeatherAlertsInput, alerts: PlanSignals
       if (!there && daysUntil > 2 && !overlaps) continue;
 
       let severity = alertLevel(alert, isAirport || overlaps);
+      // In force now but due to end before the plan gets there: worth knowing, and no more than that.
+      const overBeforehand = !there && !overlaps;
+      if (overBeforehand) severity = "info";
       if (tooOld) severity = oneLevelDown(severity);
       const until = alert.endsAt ? ` until ${clockText(alert.endsAt, signal.tz, facts.wording)} ${dayText(localDateOf(alert.endsAt, signal.tz))}` : "";
       const subject = `alert:${slug(alert.event)}:${signal.key}`;
@@ -109,7 +113,7 @@ export function weatherAlertsRule(facts: WeatherAlertsInput, alerts: PlanSignals
         severity,
         bucket: { rank: SEVERITY_RANK[severity], label: `${alert.severity} ${alert.urgency}` },
         headline: clip(`${alert.event} in ${signal.label}${until} (${DATA_SOURCES.weatherAlerts.name})${ROLE_SUFFIX[signal.role]}.`, 110),
-        detail: firstSentence(alert.instruction) ?? firstSentence(alert.description),
+        detail: [overBeforehand ? "It is due to end before you are there." : null, firstSentence(alert.instruction) ?? firstSentence(alert.description)].filter(Boolean).join(" ") || null,
         why: isAirport ? `For your flight through ${signal.label} on ${dayText(signal.dates.from)}` : `For your time in ${signal.label}`,
         explain: `An official ${DATA_SOURCES.weatherAlerts.fullName} alert is in force for ${alert.area ? clip(alert.area, 80) : signal.label}.`,
         affects: { place: signal.label, date: signal.dates.from, ...(signal.airport ? { airport: signal.airport } : {}) },
@@ -142,6 +146,8 @@ function firstSentence(text: string | null): string | null {
   const tidy = text.replace(/\s+/g, " ").trim();
   if (!tidy) return null;
   const end = tidy.search(/[.?!](\s|$)/);
-  const first = end === -1 ? tidy : tidy.slice(0, end + 1);
-  return clip(first.replace(/!$/, "."), 160);
+  let first = (end === -1 ? tidy : tidy.slice(0, end + 1)).replace(/!$/, ".");
+  // The service sometimes writes in capitals. Calm it down.
+  if (!/[a-z]/.test(first)) first = first[0] + first.slice(1).toLowerCase();
+  return clip(first, 160);
 }

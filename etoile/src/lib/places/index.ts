@@ -6,6 +6,8 @@ import "server-only";
 //   searchAirports(query, limit?)   the bundled airport table, by code, city or name
 //   airportByIata(code)             one airport, or undefined
 //   nearestAirports(lat, lon, n)    the closest airports with scheduled service
+//   mainAirportNear(place)          the airport most people near a place fly from, as a code
+//   airportPlaceByIata(code)        one airport as a PlaceRef, or null
 //   airportPlace(airport)           an airport as a PlaceRef
 //   placeLabel(place) …             how a place is written (also in "@/lib/places/labels",
 //                                   which a Client Component may import)
@@ -16,9 +18,11 @@ import "server-only";
 export {
   airportByIata,
   airportPlace,
+  airportPlaceByIata,
   airportsSource,
   distanceKm,
   hasScheduledService,
+  mainAirportNear,
   nearestAirports,
   searchAirports,
   type Airport,

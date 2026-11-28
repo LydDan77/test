@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   authFormAlert,
   emailField,
@@ -13,6 +13,11 @@ import {
 } from "./support/account";
 
 const WRONG = "That email or password is not right. Check them and try again.";
+
+/** Home's title is its greeting: "Good afternoon, Lydia." By night "Hello, Lydia."; before any plan exists, "Welcome, Lydia." */
+const HOME_TITLE = /^(Good (morning|afternoon|evening)|Hello|Welcome), .+\.$/;
+const homeHeading = (page: Page) => page.getByRole("heading", { level: 1, name: HOME_TITLE });
+const firstName = (account: { name: string }) => account.name.trim().split(/\s+/)[0];
 
 test("landing page offers both ways in", async ({ page }) => {
   const errors: string[] = [];
@@ -67,7 +72,7 @@ test("the content security policy does not get in the app's own way", async ({ p
   await page.goto("/sign-up");
   const account = freshAccount();
   await submitSignUp(page, account);
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
   // The theme script in <head> ran (it is inline, which the policy has to allow).
   await page.evaluate(() => localStorage.setItem("theme", "dark"));
   await page.reload();
@@ -87,12 +92,13 @@ test("sign up, land on Home, sign out, sign in again; a wrong password is refuse
 
   // Land on Home, signed in, with the name showing.
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
-  await expect(page.getByText(`Signed in as ${account.name}.`)).toBeVisible();
-  // The home clock was created from the browser's time zone.
+  await expect(homeHeading(page)).toBeVisible();
+  await expect(homeHeading(page)).toContainText(firstName(account));
+  // The home clock was created from the browser's time zone: it is the first clock on Home,
+  // named for a screen reader as "Chicago, home: 2:41 PM, …".
   const browserZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const city = browserZone === "UTC" ? "UTC" : browserZone.split("/").pop()!.replace(/_/g, " ");
-  await expect(page.getByText(`Home clock: ${city}.`)).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(`^${city}, home: `) })).toBeVisible();
 
   // The session cookie is httpOnly, SameSite=Lax and invisible to scripts.
   const cookie = await sessionCookie();
@@ -104,24 +110,25 @@ test("sign up, land on Home, sign out, sign in again; a wrong password is refuse
 
   // Still signed in after a full reload: the session is in the database, not in page state.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
 
   // Someone who is signed in has no use for the auth pages.
   await page.goto("/sign-in");
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
 
-  // Sign out with the real button: back to the landing page, cookie gone from the browser.
+  // Sign out with the real button (it lives under You): back to the landing page, cookie gone from the browser.
+  await page.goto("/you");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { name: "Home" })).toHaveCount(0);
+  await expect(homeHeading(page)).toHaveCount(0);
   expect(await sessionCookie()).toBeUndefined();
   // And the token it held is dead on the server too: putting it back signs nobody in.
   await context.addCookies([{ name: cookie!.name, value: cookie!.value, url: "http://localhost" }]);
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Home" })).toHaveCount(0);
+  await expect(homeHeading(page)).toHaveCount(0);
   await context.clearCookies({ name: cookie!.name });
 
   // A wrong password is refused.
@@ -138,8 +145,8 @@ test("sign up, land on Home, sign out, sign in again; a wrong password is refuse
   // The right password signs in again.
   await submitSignIn(page, account);
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
-  await expect(page.getByText(`Signed in as ${account.name}.`)).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
+  await expect(homeHeading(page)).toContainText(firstName(account));
   expect(await sessionCookie()).toBeDefined();
 });
 
@@ -172,7 +179,7 @@ test("sign-up refuses a password that is too easy to guess", async ({ page }) =>
   expect(await hasSessionCookie(page)).toBe(false);
   // The same account with a real password goes through.
   await submitSignUp(page, account);
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
 });
 
 test("sign-up says what is wrong with each field", async ({ page }) => {
@@ -209,7 +216,7 @@ test("pages that need an account send a signed-out visitor to sign-in, and back 
   await page.goto("/sign-in?next=%2F%3Ffrom%3Dnext%23top");
   await submitSignIn(page, account);
   await expect(page).toHaveURL("/?from=next#top");
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
 
   // Someone already signed in who opens such a link is sent straight on.
   await page.goto("/sign-in?next=%2F%3Fagain%3D1");
@@ -238,7 +245,7 @@ test("the ?next= target cannot send anyone off the site", async ({ page }) => {
     await page.goto(`/sign-in?next=${encodeURIComponent(attack)}`);
     await submitSignIn(page, account);
     // Signed in, and still here: the bad target was replaced by Home.
-    await expect(page.getByRole("heading", { name: "Home", level: 1 }), attack).toBeVisible();
+    await expect(homeHeading(page), attack).toBeVisible();
     await expect(page, attack).toHaveURL("/");
   }
 });
@@ -259,7 +266,7 @@ test("someone who is already signed in is not sent off the site by a ?next= link
   for (const attack of OFF_SITE) {
     // The sign-in page itself redirects a signed-in visitor to the target, without any form.
     await page.goto(`/sign-in?next=${encodeURIComponent(attack)}`);
-    await expect(page.getByRole("heading", { name: "Home", level: 1 }), attack).toBeVisible();
+    await expect(homeHeading(page), attack).toBeVisible();
     const url = new URL(page.url());
     expect(url.origin, attack).toBe("http://localhost:" + url.port);
     expect(url.hostname, attack).toBe("localhost");
@@ -300,14 +307,14 @@ test("a form sent before the page's scripts have loaded still works", async ({ p
   await page.goto("/sign-in?next=%2F%3Ffrom%3Dnext", { waitUntil: "domcontentloaded" });
   await submitSignIn(page, account);
   await expect(page).toHaveURL("/?from=next");
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
 });
 
 test("a session cookie that is made up does not sign anyone in", async ({ page, context }) => {
   await context.addCookies([{ name: "etoile_session", value: "forged-forged-forged-forged-forged-forged-f", url: "http://localhost" }]);
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Home" })).toHaveCount(0);
+  await expect(homeHeading(page)).toHaveCount(0);
 });
 
 test("the shared steps survive a restyle of the auth form", async ({ page }) => {
@@ -357,7 +364,7 @@ test("the shared steps survive a restyle of the auth form", async ({ page }) => 
 
   const account = freshAccount("Lydia Hartley");
   await submitSignUp(page, account);
-  await expect(page.getByText("Signed in as Lydia.")).toBeVisible(); // the first-name field is the one that is sent
+  await expect(homeHeading(page)).toContainText(", Lydia."); // the first-name field is the one that is sent
   expect(await hasSessionCookie(page)).toBe(true);
   await expect(page.locator("#restyle-last-name")).toHaveCount(0);
 
@@ -367,11 +374,224 @@ test("the shared steps survive a restyle of the auth form", async ({ page }) => 
   // … and still signs the browser out on a page that has none.
   await page.goto("/sign-in");
   await submitSignIn(page, account);
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
   await page.evaluate(() => document.querySelectorAll("form").forEach((form) => form.remove()));
   await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
   await signOut(page);
   expect(await hasSessionCookie(page)).toBe(false);
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+});
+
+// ------------------------------------------------------------------------------------------------
+// The look. These pages are the first ones a person sees, so the spec that walks them also
+// checks that they are in the design system: its type, its one filled button, its shell.
+// (How each component looks is checked by eye against the drawings, at /dev/kit.)
+
+test("the landing and account pages are in the app's look", async ({ page }) => {
+  await page.goto("/");
+  // The idea in one sentence, the plate with the first constellation, one filled button.
+  await expect(page.getByText("Every trip is a constellation.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your first constellation" })).toBeVisible();
+  const fonts = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return {
+      body: getComputedStyle(document.body).fontFamily,
+      moment: getComputedStyle(document.querySelector(".moment")!).fontFamily,
+      loaded: [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.family.replace(/"/g, "")),
+    };
+  });
+  expect(fonts.body).toMatch(/^"?Figtree/);
+  expect(fonts.moment).toMatch(/^"?Fraunces/);
+  expect(fonts.loaded).toEqual(expect.arrayContaining(["Figtree", "Fraunces"]));
+  // Nothing comes from another site: fonts included.
+  const foreign: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).hostname !== "localhost") foreign.push(request.url());
+  });
+
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page.getByRole("heading", { name: "Create an account", level: 1 })).toBeVisible();
+  // Every field has its label, and the button says what it does.
+  for (const label of ["Name", "Email", "Password"]) await expect(page.getByLabel(label, { exact: true })).toBeVisible();
+  const create = page.getByRole("button", { name: "Create account" });
+  await expect(create).toBeVisible();
+  // The main button is 56 tall; a field is 56 tall. Nothing to press is under 44.
+  expect(Math.round((await create.boundingBox())!.height)).toBe(56);
+  expect(Math.round((await page.getByLabel("Email", { exact: true }).boundingBox())!.height)).toBe(56);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  expect(foreign, foreign.join("\n")).toEqual([]);
+});
+
+test("a mistake is explained beside its field in a sentence, not by colour", async ({ page }) => {
+  await page.goto("/sign-up");
+  await page.locator("form").evaluate((form: HTMLFormElement) => (form.noValidate = true));
+  await submitSignUp(page, { name: "Short Password", email: "not-an-email", password: "short" });
+  const email = emailField(page);
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+  // The sentence is tied to the field for a screen reader …
+  const describedBy = await email.getAttribute("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText("Enter a valid email address");
+  // … and the field's edge is ink, the same ink as the words: no red anywhere.
+  const colours = await page.evaluate((id) => {
+    const message = document.getElementById(id!)!;
+    return { message: getComputedStyle(message).color, ink: getComputedStyle(document.body).color };
+  }, describedBy);
+  expect(colours.message).toBe(colours.ink);
+});
+
+test("the tabs reach every page of the signed-in app, on a phone and on a wide screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signUpFreshAccount(page);
+  await page.goto("/plans");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(page.getByRole("heading", { name: "Trips", level: 1 })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Trips", exact: true })).toHaveAttribute("aria-current", "page");
+  // A phone: a bar along the bottom of the window.
+  const bar = (await nav.boundingBox())!;
+  expect(Math.round(bar.y + bar.height)).toBe(844);
+  expect(bar.height).toBeGreaterThanOrEqual(84);
+
+  // (Heads up is named with its count when something needs her: "Heads up 1 needs you".)
+  const stops: [tab: string | RegExp, path: string, heading: string | RegExp][] = [
+    [/^Heads up/, "/heads-up", "Heads up"],
+    ["Plan something new", "/plans/new", "What would you like to plan?"],
+    ["Trips", "/plans", "Trips"],
+    ["Home", "/", HOME_TITLE],
+  ];
+  for (const [tab, path, heading] of stops) {
+    await nav.getByRole("link", { name: tab, exact: true }).click();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+    // (New is written twice, once for the bar and once for the rail, and each width shows one.)
+    await expect(nav.locator('[aria-current="page"]:visible')).toHaveCount(1);
+    await expect(nav.getByRole("link", { name: tab, exact: true })).toHaveAttribute("aria-current", "page");
+  }
+  // Everything that says "needs you" counts the same set: the number on the tab and the
+  // sentence on the page agree. (A new account starts with the example plan, so there is
+  // usually one; the count itself belongs to the Home feature.)
+  await page.goto("/heads-up");
+  await expect(page.getByRole("heading", { name: "Heads up", level: 1 })).toBeVisible();
+  const tabName = (await nav.getByRole("link", { name: /^Heads up/ }).getAttribute("aria-label")) ?? (await nav.getByRole("link", { name: /^Heads up/ }).innerText());
+  const badge = nav.getByLabel(/^\d+ needs? you$/);
+  const count = (await badge.count()) === 0 ? 0 : Number((await badge.innerText()).trim());
+  const sentence = count === 0 ? /^Nothing needs you right now\./ : count === 1 ? /^Just one thing needs you\./ : /^\w+ things need you\./;
+  await expect(page.getByText(sentence), `the tab says "${tabName.replace(/\s+/g, " ")}"`).toBeVisible();
+  // You: the person's own page, reached from the tab and from the initial in the top bar.
+  await nav.getByRole("link", { name: "You", exact: true }).click();
+  await expect(page).toHaveURL("/you");
+  await expect(page.getByRole("heading", { name: "Lydia Hartley", level: 1 })).toBeVisible();
+  await page.goto("/plans");
+  await page.getByRole("link", { name: "You, Lydia" }).click();
+  await expect(page).toHaveURL("/you");
+
+  // A wide screen: the same five as a rail down the left, with the wordmark above them.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const rail = (await nav.boundingBox())!;
+  expect(Math.round(rail.width)).toBe(264);
+  expect(Math.round(rail.height)).toBe(900);
+  await expect(nav.getByRole("link", { name: "Étoile, home" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Plan something new" })).toBeVisible();
+  // Nothing scrolls sideways at either width.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("under You: light or dark can be chosen, and Sign out signs out", async ({ page }) => {
+  await signUpFreshAccount(page);
+  await page.goto("/you");
+  const theme = page.getByRole("group", { name: "Light or dark" });
+  await expect(theme.getByRole("button", { name: /^Match my phone/ })).toHaveAttribute("aria-pressed", "true");
+  await theme.getByRole("button", { name: /^Dark/ }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(theme.getByRole("button", { name: /^Dark/ })).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(7, 11, 26)");
+  // The choice is applied before first paint on the next visit.
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await theme.getByRole("button", { name: /^Light/ }).click();
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(243, 245, 249)");
+  await theme.getByRole("button", { name: /^Match my phone/ }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme");
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  expect(await hasSessionCookie(page)).toBe(false);
+});
+
+test("the design system's gallery shows every group and reports no errors", async ({ page }) => {
+  // /dev/kit exists outside production only; `npm run e2e` tests a production build.
+  test.skip(process.env.E2E_MODE !== "dev", "the gallery is not served in production");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.goto("/dev/kit");
+  await expect(page.getByRole("heading", { name: "The kit", level: 1 })).toBeVisible();
+  for (const group of ["Type and colour", "Brand", "Buttons", "Status", "Tiles", "Cards", "Cards of a shared page", "List rows", "A guided flow", "Sheet", "Top bar and tabs", "Inputs", "Chips and tags", "Toast", "Empty, loading, errors", "Time", "Headings"]) {
+    await expect(page.getByRole("heading", { name: group, level: 2, exact: true })).toBeVisible();
+  }
+  // A sheet is a modal dialog: focus goes in, Escape closes it, focus comes back.
+  const opener = page.getByRole("button", { name: "Open the sheet" });
+  await opener.click();
+  const sheet = page.getByRole("dialog", { name: "Did you book it?" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /Yes, I booked it/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(opener).toBeFocused();
+  // A guided flow stands alone and its steps say where you are.
+  await page.goto("/dev/kit/flow");
+  await expect(page.getByRole("heading", { name: "Ready to search for your minivan.", level: 1 })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Step 2 of 3" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Change pick up" })).toBeVisible();
+  expect(errors, errors.join("\n")).toEqual([]);
+});
+
+test("a guided flow stands alone: the tabs step aside, and come back afterwards", async ({ page, browser }) => {
+  test.skip(process.env.E2E_MODE !== "dev", "the sample pages under /dev are not served in production");
+  const tabsShown = (on: typeof page) =>
+    on.evaluate(() => {
+      const nav = document.querySelector("[data-shell-nav]");
+      return !!nav && getComputedStyle(nav).display !== "none";
+    });
+
+  // Before any script has run, the server's own HTML already hides the tabs on a flow.
+  const plain = await browser.newContext({ javaScriptEnabled: false });
+  const still = await plain.newPage();
+  await still.goto("/dev/kit/shell/flow");
+  expect(await tabsShown(still)).toBe(false);
+  await still.goto("/dev/kit/shell");
+  expect(await tabsShown(still)).toBe(true);
+  await plain.close();
+
+  // Opened directly, a flow has no tabs, and its one main button is pinned to the foot of the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dev/kit/shell/flow");
+  await expect(page.getByRole("heading", { name: "When do you need the car?", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
+  const main = (await page.getByRole("link", { name: "That’s right" }).boundingBox())!;
+  expect(Math.round(main.height)).toBe(56);
+  expect(main.y + main.height).toBeLessThanOrEqual(844);
+  expect(main.y + main.height).toBeGreaterThan(800);
+
+  // Close: back on a screen with tabs.
+  await page.getByRole("link", { name: "Close" }).click();
+  await expect(page.getByRole("heading", { name: "A screen with tabs", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  // Into the flow again, then the browser's own back and forward. (Next keeps the page you
+  // came from mounted but hidden: a flow left behind must not go on hiding the tabs.)
+  await page.getByRole("link", { name: "Find a minivan" }).click();
+  await expect(page.getByRole("heading", { name: "When do you need the car?", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "A screen with tabs", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "When do you need the car?", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
 });

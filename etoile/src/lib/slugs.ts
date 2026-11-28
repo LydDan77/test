@@ -13,6 +13,8 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "plans", "plan", "heads-up", "you", "sign-in", "sign-up", "sign-out", "api", "home", "new",
   "flights", "stay", "car", "rides", "food", "send-ahead", "people", "schedule", "money", "page",
   "settings", "print", "briefing", "clock", "clocks", "sites", "site", "share", "example",
+  // the design system's gallery (/dev/kit, /dev/sky), which is not served in production
+  "dev",
   // public page sub-routes and guest links
   "rsvp", "agenda", "g", "guest", "guests", "invite", "calendar", "ics", "passcode", "unlock",
   // other spellings people try for accounts

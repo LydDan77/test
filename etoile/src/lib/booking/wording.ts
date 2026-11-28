@@ -3,6 +3,7 @@
 
 import { clockText } from "@/lib/calendar";
 import type { Cabin, LodgingType, MealType, PlaceRef, ZonedInstant } from "@/lib/domain";
+import { countryName } from "@/lib/places/labels";
 import { EN_DASH, formatClock, formatDate, utcToZoned } from "@/lib/time";
 
 /** What an empty line of a proposal says. */
@@ -98,23 +99,8 @@ export function addressText(place: PlaceRef): string {
   return lines.length > 0 && (place.addressLines?.length ?? 0) > 0 ? lines.join(", ") : placeLabel(place);
 }
 
-let regionNames: Intl.DisplayNames | null | undefined;
-
-/** "Portugal" for "PT". The code itself when the runtime cannot name it. */
-export function countryName(code: string): string {
-  if (regionNames === undefined) {
-    try {
-      regionNames = new Intl.DisplayNames(["en"], { type: "region" });
-    } catch {
-      regionNames = null;
-    }
-  }
-  try {
-    return regionNames?.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
+/** "Portugal" for "PT". The code itself when the runtime cannot name it. The one in "@/lib/places/labels". */
+export { countryName };
 
 export const CABIN_LABELS: Readonly<Record<Cabin, string>> = {
   economy: "Economy",

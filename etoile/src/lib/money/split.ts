@@ -14,6 +14,7 @@ import type { Expense, Person } from "@/db/schema";
 import type { ExpenseSplit } from "@/lib/domain";
 import { formatMoney } from "@/lib/domain";
 import type { PlanData } from "@/lib/plan-data";
+import { templateConfig } from "@/lib/templates";
 
 // --- sharing out an amount ------------------------------------------------------------------------
 
@@ -408,10 +409,12 @@ export type SettleUpPlan = {
  *   settleUpPlan(planData, { by: "party" }).payments[0].text
  *   // "The Portland Hartleys to The Seattle Hartleys: $182.50"
  *
- * Family plans settle by household by default in the product; pass `by` to say which.
+ * Left out, `by` follows the plan's template: a family get-together settles between households,
+ * everything else between people. Every caller that leaves it out therefore counts the same
+ * payments (the Money tool, and Heads up's wrap-up after the plan). Pass `by` to say otherwise.
  */
 export function settleUpPlan(input: MoneyInput, options: { by?: "person" | "party"; currency?: string } = {}): SettleUpPlan {
-  const by = options.by ?? "person";
+  const by = options.by ?? (templateConfig(input.plan).money.split === "by_party" ? "party" : "person");
   const balances = computeBalances(input, options.currency ?? input.plan.currency);
   const currency = balances.currency;
   const personName = new Map(balances.people.map((row) => [row.personId, row.name]));

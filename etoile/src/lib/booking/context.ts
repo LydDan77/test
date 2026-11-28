@@ -2,9 +2,9 @@
 // leaves. Proposals, links, next steps and act-by dates all start from these.
 
 import type { Booking, BookingOf, Party, Person } from "@/db/schema";
-import { flightDesignator, type DietaryTag, type FlightSegment, type PlaceRef, type RideNeed, type ZonedInstant } from "@/lib/domain";
+import { flightDesignator, type DietaryTag, type PlaceRef, type RideNeed, type ZonedInstant } from "@/lib/domain";
+import { flightClues, flightEnds, flightJourneys, flightPassengerIds } from "@/lib/people/shared";
 import type { PlanData } from "@/lib/plan-data";
-import { diffDays, localDateOf } from "@/lib/time";
 import type { BookingContext } from "./types";
 import { countOf, listOf } from "./wording";
 
@@ -177,8 +177,15 @@ export type AirportRun = {
   /** The arrivals row, when there is one. */
   arrivalId?: string;
   direction: "arrival" | "departure";
-  /** The landing time (arrival) or take-off time (departure), in the airport's zone. */
+  /**
+   * The time to go by, in the airport's zone: the landing (arrival) or take-off (departure) as
+   * it is now expected. The same time the arrivals board shows.
+   */
   at: ZonedInstant;
+  /** The booked time. Differs from `at` only when someone entered a new time by hand. */
+  scheduled: ZonedInstant;
+  /** True when `at` is not the booked time: say "now due 7:30 PM". */
+  changed: boolean;
   airportIata?: string;
   /** The airport as a place: from the arrivals row, or looked up through ctx.airport. */
   airportPlace?: PlaceRef;
@@ -197,23 +204,9 @@ export type AirportRun = {
   international: boolean;
 };
 
-const CONNECTION_MAX_MS = 24 * 3_600_000;
-
-/**
- * A flight booking's segments grouped into journeys: a new journey starts when a flight does
- * not leave from where the last one landed, or leaves more than a day later.
- */
-export function flightJourneys(segments: readonly FlightSegment[]): Array<{ first: number; last: number }> {
-  const journeys: Array<{ first: number; last: number }> = [];
-  segments.forEach((segment, index) => {
-    const previous = index > 0 ? segments[index - 1] : undefined;
-    const gap = previous ? Date.parse(segment.departsAt) - Date.parse(previous.arrivesAt) : Number.NaN;
-    const connects = previous && segment.originIata === previous.destinationIata && gap >= 0 && gap <= CONNECTION_MAX_MS;
-    if (connects) journeys[journeys.length - 1].last = index;
-    else journeys.push({ first: index, last: index });
-  });
-  return journeys;
-}
+// One reading of a flight booking for the whole app: the journeys, the two ends and who is on
+// it all come from src/lib/people/shared.ts, which the arrivals board reads too.
+export { flightJourneys };
 
 function airportPlaceFor(ctx: BookingContext, iata: string | undefined, tz: string, given?: PlaceRef | null): PlaceRef | undefined {
   if (given) return given;
@@ -235,21 +228,36 @@ function isInternational(ctx: BookingContext, a: string, b: string): boolean {
   return Boolean(from && to && from !== to);
 }
 
+/** The time to go by: a later (or earlier) time entered by hand when there is one, else the booked time. */
+function timesOf(scheduledAt: string, expectedAt: string | null | undefined, tz: string): Pick<AirportRun, "at" | "scheduled" | "changed"> {
+  const scheduled = { at: scheduledAt, tz };
+  const changed = Boolean(expectedAt) && Date.parse(expectedAt as string) !== Date.parse(scheduledAt);
+  return { at: changed ? { at: new Date(expectedAt as string).toISOString(), tz } : scheduled, scheduled, changed };
+}
+
 /**
  * Every landing and departure the plan knows about, earliest first: the arrivals board's
  * flights, plus recorded flights that have no row on the board yet. Only flights: people who
  * drive or are already there need no airport ride.
+ *
+ * A flight booking is read exactly as the arrivals board reads it (flightEnds in
+ * src/lib/people/shared.ts): the same flight is the way there, the same people are on it, and a
+ * time changed by hand ("now due 7:30 PM") moves the run as it moves the board.
  */
 export function airportRuns(ctx: BookingContext): AirportRun[] {
   const { data } = ctx;
   const runs: AirportRun[] = [];
   const flights = bookingsOf(data, "flight");
+  const clues = flightClues(data);
   const covered = new Set<string>();
 
   for (const arrival of data.arrivals) {
     if (arrival.mode !== "flight" || arrival.status === "cancelled") continue;
     const booking = arrival.bookingId ? flights.find((flight) => flight.id === arrival.bookingId) : undefined;
-    const segment = booking && arrival.segmentIndex != null ? booking.details.segments[arrival.segmentIndex] : undefined;
+    // An arrival that points at a booking without naming the segment means the booking's own
+    // way there (or way home), as on the board.
+    const index = booking ? (arrival.segmentIndex ?? flightEnds(booking.details, data.plan, clues)[arrival.direction]) : null;
+    const segment = booking && index !== null ? booking.details.segments[index] : undefined;
     const party = data.parties.find((p) => p.id === arrival.partyId);
     const common = {
       key: arrival.id,
@@ -268,9 +276,10 @@ export function airportRuns(ctx: BookingContext): AirportRun[] {
       const landing = arrival.direction === "arrival";
       const iata = landing ? segment.destinationIata : segment.originIata;
       const tz = landing ? segment.destinationTz : segment.originTz;
+      const expected = (landing ? segment.expectedArrivalAt : undefined) ?? arrival.expectedAt?.toISOString();
       runs.push({
         ...common,
-        at: { at: landing ? segment.arrivesAt : segment.departsAt, tz },
+        ...timesOf(landing ? segment.arrivesAt : segment.departsAt, expected, tz),
         airportIata: iata,
         airportPlace: airportPlaceFor(ctx, iata, tz, arrival.toPlace),
         flight: flightDesignator(segment),
@@ -281,7 +290,7 @@ export function airportRuns(ctx: BookingContext): AirportRun[] {
       const iata = arrival.toPlace?.iata;
       runs.push({
         ...common,
-        at: { at: arrival.scheduledAt.toISOString(), tz: arrival.tz },
+        ...timesOf(arrival.scheduledAt.toISOString(), arrival.expectedAt?.toISOString(), arrival.tz),
         airportIata: iata,
         airportPlace: airportPlaceFor(ctx, iata, arrival.tz, arrival.toPlace),
         flight: [arrival.carrier, arrival.number].filter(Boolean).join(" ") || undefined,
@@ -293,15 +302,13 @@ export function airportRuns(ctx: BookingContext): AirportRun[] {
   for (const booking of flights) {
     const segments = booking.details.segments;
     if (segments.length === 0) continue;
-    const journeys = flightJourneys(segments);
+    const ends = flightEnds(booking.details, data.plan, clues);
     const picks: Array<{ direction: "arrival" | "departure"; index: number }> = [];
-    if (journeys.length >= 2) {
-      picks.push({ direction: "arrival", index: journeys[0].last });
-      picks.push({ direction: "departure", index: journeys[journeys.length - 1].first });
-    } else {
-      picks.push(singleJourneyDirection(data, segments, journeys[0]));
-    }
-    const party = partyOfPeople(data, booking.personIds);
+    if (ends.arrival !== null) picks.push({ direction: "arrival", index: ends.arrival });
+    if (ends.departure !== null) picks.push({ direction: "departure", index: ends.departure });
+    // Who is on it: the people ticked, or everyone when the plan has one household (as on the board).
+    const personIds = flightPassengerIds(booking, data);
+    const party = partyOfPeople(data, personIds);
     for (const pick of picks) {
       if (covered.has(`${booking.id}:${pick.direction}`)) continue;
       const segment = segments[pick.index];
@@ -311,11 +318,11 @@ export function airportRuns(ctx: BookingContext): AirportRun[] {
       runs.push({
         key: `${booking.id}:${pick.index}`,
         direction: pick.direction,
-        at: { at: landing ? segment.arrivesAt : segment.departsAt, tz },
+        ...timesOf(landing ? segment.arrivesAt : segment.departsAt, landing ? segment.expectedArrivalAt : undefined, tz),
         airportIata: iata,
         airportPlace: airportPlaceFor(ctx, iata, tz),
         flight: flightDesignator(segment),
-        personIds: booking.personIds,
+        personIds,
         partyId: party?.id,
         partyName: party?.name,
         rideNeed: "unknown",
@@ -326,22 +333,6 @@ export function airportRuns(ctx: BookingContext): AirportRun[] {
   }
 
   return runs.sort((a, b) => Date.parse(a.at.at) - Date.parse(b.at.at));
-}
-
-/** A one-way booking is the trip home when it leaves nearer the plan's end than its start. */
-function singleJourneyDirection(
-  data: PlanData,
-  segments: readonly FlightSegment[],
-  journey: { first: number; last: number },
-): { direction: "arrival" | "departure"; index: number } {
-  const { startDate, endDate } = data.plan;
-  if (startDate && endDate && startDate !== endDate) {
-    const leaves = localDateOf(segments[journey.first].departsAt, segments[journey.first].originTz);
-    if (Math.abs(diffDays(leaves, endDate)) < Math.abs(diffDays(leaves, startDate))) {
-      return { direction: "departure", index: journey.first };
-    }
-  }
-  return { direction: "arrival", index: journey.last };
 }
 
 /** The landing to plan the car, the stay and dinner around: the organizer's, else the first. */

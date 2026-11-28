@@ -78,6 +78,19 @@ function ageWords(publishedAt: string | null, now: Date): string | null {
   return `${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
+/**
+ * What a headline might call an airport: its full name, and the short form people use
+ * ("Heathrow", "O'Hare"). A short form that is just the city's name is left out: a story about
+ * the city is not a story about the airport.
+ */
+function airportWords(airport: { name: string; city: string } | null | undefined): string[] {
+  if (!airport?.name) return [];
+  const words = [airport.name];
+  const short = airport.name.replace(/\s+Airport$/i, "").replace(/\s+International$/i, "").trim();
+  if (short && short !== airport.name && short.toLowerCase() !== airport.city.toLowerCase()) words.push(short);
+  return words;
+}
+
 /** A short stable name for a story: the letters and digits of its address, tail first. */
 function storyId(link: string): string {
   let hash = 5381;
@@ -98,7 +111,7 @@ export function newsRule(facts: NewsInput, news: PlanSignals["news"]): RuleItem[
   if (!news?.ok || maxAge === null || !plan.destination) return [];
 
   const airports = [...new Set(facts.flights.flatMap((leg) => [leg.originIata, leg.destinationIata]))];
-  const airportNames = airports.map((code) => facts.airports(code)?.name).filter((name): name is string => Boolean(name));
+  const airportNames = airports.flatMap((code) => airportWords(facts.airports(code)));
   const airlines = [...new Set(facts.flights.map((leg) => leg.airlineName ?? airlineName(leg.airlineIata)).filter((name): name is string => Boolean(name)))];
   const countries = [plan.destination.countryCode, ...plan.stops.map((stop) => stop.place.countryCode)].filter((code): code is string => Boolean(code) && code !== plan.origin.countryCode);
   const places = [plan.destination.name, plan.destination.locality, ...plan.stops.map((stop) => stop.place.name)].filter((name): name is string => Boolean(name));

@@ -85,6 +85,25 @@ describe("asking MET Norway", () => {
     expect(stub.calls[0].headers.get("user-agent")).toBe("Example Planner/2.0 (https://example.org; ops@example.org)");
   });
 
+  it("says once, on a hosted server, when the app has not been given a name to introduce itself with", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubFetch(() => good());
+    // Not in development or under test: nothing is said.
+    await getMetNorwayDocument(CHICAGO, NOW);
+    expect(warn).not.toHaveBeenCalled();
+
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("LIVE_DATA_USER_AGENT", "Example Planner/2.0 (https://example.org)");
+    await getMetNorwayDocument(LISBON, NOW);
+    expect(warn).not.toHaveBeenCalled(); // it has a name
+
+    vi.stubEnv("LIVE_DATA_USER_AGENT", "");
+    await getMetNorwayDocument(TROMSO, NOW);
+    await getMetNorwayDocument(point(6.4541, 3.3947, "Africa/Lagos"), NOW);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain("LIVE_DATA_USER_AGENT is not set");
+  });
+
   it("never sends more than four decimals, wherever the place is", () => {
     expect(MET_NORWAY_COMPACT).toBe("https://api.met.no/weatherapi/locationforecast/2.0/compact");
     for (const [lat, lon] of [[41.87812345, -87.62987654], [-33.8688197, 151.2092955], [0.000049, -0.000049], [69.6492, 18.9553], [-89.99999, 179.99999], [5, 100]]) {
