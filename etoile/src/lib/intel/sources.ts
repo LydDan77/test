@@ -1,7 +1,7 @@
 // Where live data comes from: the news feeds the app may read, and how to credit every source.
 // Pure data: safe to import anywhere, including a settings screen.
 
-import type { NewsSourceKind } from "./signals";
+import type { NewsSourceKind, WeatherSourceId } from "./signals";
 
 export type NewsSource = {
   /** Stable id: stored with a person's choices, used in cache keys. Never rename one. */
@@ -109,6 +109,16 @@ export const DATA_SOURCES = {
     requiredCredit: "Weather data by Open-Meteo.com",
     covers: "Forecasts up to 16 days ahead, worldwide",
   },
+  forecastBackup: {
+    name: "MET Norway",
+    fullName: "The Norwegian Meteorological Institute",
+    url: "https://api.met.no/",
+    // Norwegian Licence for Open Government Data 2.0 and CC BY 4.0: "Credit should be given to
+    // The Norwegian Meteorological Institute, shortened MET Norway, as the source of data."
+    // The app converts units and sums hours into days, hence "based on".
+    requiredCredit: "Based on data from MET Norway",
+    covers: "Forecasts about nine days ahead, worldwide. Used when the main forecast is not answering",
+  },
   typicalWeather: {
     name: "Open-Meteo",
     fullName: "Open-Meteo historical weather",
@@ -147,3 +157,16 @@ export const DATA_SOURCES = {
 } as const satisfies Record<string, DataSourceCredit>;
 
 export type DataSourceId = keyof typeof DATA_SOURCES;
+
+/**
+ * How to credit the service that answered a forecast or a reading of the sky.
+ *
+ *   const credit = weatherSourceCredit(forecast.data.source);
+ *   <a href={credit.url}>{credit.requiredCredit}</a>   // beside the numbers, every time
+ *
+ * The weather has two sources and either can answer, so read the credit from the signal
+ * rather than writing one of them in.
+ */
+export function weatherSourceCredit(source: WeatherSourceId): DataSourceCredit & { requiredCredit: string } {
+  return source === "met-norway" ? DATA_SOURCES.forecastBackup : DATA_SOURCES.forecast;
+}

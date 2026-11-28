@@ -11,8 +11,10 @@
 //  - `null` always means "the source did not say", never zero.
 
 import type { UnitSystem } from "@/lib/domain/enums";
-import type { LocalDate } from "@/lib/time/dates";
+import { addDays, localDateOf, type LocalDate } from "@/lib/time/dates";
+import { sunTimes } from "@/lib/time/sun";
 import { EN_DASH } from "@/lib/time/symbols";
+import { utcToZoned } from "@/lib/time/zoned";
 
 // --- the result every source returns ---------------------------------------------------------
 
@@ -63,6 +65,16 @@ export type SourceFailure = Extract<SourceResult<never>, { ok: false }>;
 /** A place the weather sources can be asked about: coordinates and the place's zone. A PlaceRef fits. */
 export type WeatherPlace = { lat?: number; lon?: number; tz: string };
 
+/**
+ * Which service a forecast or a reading of the sky came from.
+ *  - "open-meteo": the main source.
+ *  - "met-norway": the backup, asked when the main one is over its allowance or not answering.
+ *
+ * Each asks for its own credit line wherever its numbers are shown:
+ * weatherSourceCredit(signal.source) in ./sources gives it.
+ */
+export type WeatherSourceId = "open-meteo" | "met-norway";
+
 /** Broad kinds of sky, for choosing a picture or an icon. */
 export type SkyKind =
   | "clear"
@@ -77,7 +89,10 @@ export type SkyKind =
   | "unknown";
 
 export type WeatherCondition = {
-  /** The WMO weather code the source reported. */
+  /**
+   * The WMO weather code: the one the source reported, or, for a source with symbols of its
+   * own (the backup forecast), the code that says the same thing.
+   */
   code: number;
   /** Plain words for it: "Partly cloudy", "Light rain". "Unknown" for a code not in the table. */
   label: string;
@@ -102,6 +117,9 @@ const WEATHER_CODES: Record<number, { label: string; sky: SkyKind }> = {
   65: { label: "Heavy rain", sky: "rain" },
   66: { label: "Light freezing rain", sky: "freezing_rain" },
   67: { label: "Freezing rain", sky: "freezing_rain" },
+  // 68, 69, 83 and 84 (rain and snow falling together) come from the backup forecast only.
+  68: { label: "Light rain and snow", sky: "snow" },
+  69: { label: "Rain and snow", sky: "snow" },
   71: { label: "Light snow", sky: "snow" },
   73: { label: "Snow", sky: "snow" },
   75: { label: "Heavy snow", sky: "snow" },
@@ -109,6 +127,8 @@ const WEATHER_CODES: Record<number, { label: string; sky: SkyKind }> = {
   80: { label: "Light showers", sky: "rain" },
   81: { label: "Showers", sky: "rain" },
   82: { label: "Heavy showers", sky: "rain" },
+  83: { label: "Light rain and snow showers", sky: "snow" },
+  84: { label: "Rain and snow showers", sky: "snow" },
   85: { label: "Light snow showers", sky: "snow" },
   86: { label: "Heavy snow showers", sky: "snow" },
   95: { label: "Thunderstorm", sky: "thunderstorm" },
@@ -117,7 +137,7 @@ const WEATHER_CODES: Record<number, { label: string; sky: SkyKind }> = {
   99: { label: "Thunderstorm with heavy hail", sky: "thunderstorm" },
 };
 
-/** Every WMO weather code the forecast source documents, in ascending order. */
+/** Every WMO weather code a forecast can carry, from either source, in ascending order. */
 export const KNOWN_WEATHER_CODES: readonly number[] = Object.keys(WEATHER_CODES).map(Number).sort((a, b) => a - b);
 
 /**
@@ -135,30 +155,45 @@ export const UNIT_LABELS: Record<UnitSystem, { temperature: string; rain: string
   metric: { temperature: "°C", rain: "mm", snow: "cm", wind: "km/h" },
 };
 
-/** One local day of the forecast. Numbers are in the signal's `units` (see UNIT_LABELS). */
+/**
+ * One local day of the forecast. Numbers are in the signal's `units` (see UNIT_LABELS).
+ *
+ * The backup source (`source: "met-norway"`) does not say everything the main one does:
+ * `precipitationChance`, `snowfall` and `windGust` are null in its days. Rain or snow still
+ * shows in `condition` and `precipitation`, so write rules that can do without those three.
+ */
 export type DailyForecast = {
   /** The local calendar day at the place. */
   date: LocalDate;
+  /** The most notable weather of the day: rain, snow or a storm at any hour wins over cloud. */
   condition: WeatherCondition;
   /** Highest temperature of the day. */
   high: number | null;
   /** Lowest temperature of the day. */
   low: number | null;
-  /** Chance of any rain or snow that day, 0 to 100. */
+  /** Chance of any rain or snow that day, 0 to 100. Null from the backup source. */
   precipitationChance: number | null;
   /** Rain and melted snow together: inches (imperial) or millimetres (metric). */
   precipitation: number | null;
-  /** Fresh snow: inches (imperial) or centimetres (metric). */
+  /** Fresh snow: inches (imperial) or centimetres (metric). Null from the backup source. */
   snowfall: number | null;
-  /** Strongest gust: mph (imperial) or km/h (metric). */
+  /** Strongest gust: mph (imperial) or km/h (metric). Null from the backup source. */
   windGust: number | null;
 };
 
-/** The daily forecast for a place: local today and up to 15 days after it. */
+/**
+ * The daily forecast for a place: local today and up to 15 days after it.
+ *
+ * From the backup source (`source: "met-norway"`) it is shorter and plainer: about nine days,
+ * and today's figures cover only what is left of today. Never count on a date being there:
+ * look it up, `days.find((day) => day.date === date)`, and say nothing when it is missing.
+ */
 export type ForecastSignal = {
   /** The zone the days are counted in (the place's own). */
   tz: string;
   units: UnitSystem;
+  /** Which service answered. Credit it: weatherSourceCredit(source) in ./sources. */
+  source: WeatherSourceId;
   /** Oldest first. Starts at local today; days that have already passed are left out. */
   days: DailyForecast[];
 };
@@ -167,17 +202,22 @@ export type ForecastSignal = {
 export type CurrentConditionsSignal = {
   tz: string;
   units: UnitSystem;
-  /** When the source measured or modelled this (an instant). Usually within the last 15 minutes. */
+  /** Which service answered. Credit it: weatherSourceCredit(source) in ./sources. */
+  source: WeatherSourceId;
+  /**
+   * When the source measured or modelled this (an instant). Usually within the last 15 minutes;
+   * from the backup source, the start of the current hour.
+   */
   observedAt: string;
   condition: WeatherCondition;
   /** True between sunrise and sunset at the place. */
   isDay: boolean;
   temperature: number;
-  /** "Feels like", when the source gives it. */
+  /** "Feels like", when the source gives it. The backup source does not. */
   feelsLike: number | null;
   /** Share of the sky covered by cloud, 0 to 100. */
   cloudCover: number | null;
-  /** Rain or melted snow in the last hour: inches or millimetres. */
+  /** Rain or melted snow in the last hour (from the backup source: in the current hour): inches or millimetres. */
   precipitation: number | null;
   /** Wind speed: mph or km/h. */
   windSpeed: number | null;
@@ -228,6 +268,139 @@ export function dailyForecastInImperial(day: DailyForecast, units: UnitSystem): 
 export const celsiusToFahrenheit = (celsius: number): number => (celsius * 9) / 5 + 32;
 export const fahrenheitToCelsius = (fahrenheit: number): number => ((fahrenheit - 32) * 5) / 9;
 const round1 = (value: number): number => Math.round(value * 10) / 10;
+
+// --- the sky behind a clock ------------------------------------------------------------------
+//
+// Every world clock draws the sky of its place. There is always something truthful to draw:
+// what a weather source says now, what it said last, or, when no source has answered at all,
+// plain day or night from where the sun is. clockSky() chooses; nothing here needs a network,
+// so a clock that ticks in the browser can call it every minute.
+
+/** A sky that can be drawn: every kind except "unknown". */
+export type DrawableSky = Exclude<SkyKind, "unknown">;
+
+/**
+ * How much a clock's sky knows.
+ *  - "live": a weather source's reading from the last half hour.
+ *  - "last_known": the last reading there is, between half an hour and two hours old (the
+ *    sources have stopped answering, or the page has been open a while). Still worth drawing;
+ *    if you show the temperature, show `asOf` with it.
+ *  - "estimated": no reading. Day or night comes from the sun's position and the sky is drawn
+ *    clear. Draw it; show no temperature and no weather words, because nothing was measured.
+ */
+export type ClockSkyBasis = "live" | "last_known" | "estimated";
+
+/** What to draw behind a clock, and how far to trust it. */
+export type ClockSky = {
+  basis: ClockSkyBasis;
+  /** The sky to draw. Always "clear" when estimated. */
+  sky: DrawableSky;
+  /** True while the sun is up at the place, at the moment asked about. */
+  isDay: boolean;
+  /** The reading behind "live" and "last_known": temperature, cloud cover, plain words. Null when estimated. */
+  conditions: CurrentConditionsSignal | null;
+  /** When that reading came from its source. Null when estimated. */
+  asOf: Date | null;
+};
+
+/** A reading counts as "live" for this long after it came from its source. */
+export const SKY_LIVE_FOR_MS = 30 * 60_000;
+/** After this long a reading is too old to draw: weather from two hours ago is not "now". */
+export const SKY_KEPT_FOR_MS = 2 * 60 * 60_000;
+
+function coordinatesOf(place: WeatherPlace): { lat: number; lon: number } | null {
+  const { lat, lon } = place;
+  if (typeof lat !== "number" || typeof lon !== "number") return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
+/**
+ * Whether the sun is up at a place at an instant. Never throws.
+ *
+ *   isDaytime(clock.place, now)
+ *
+ * With coordinates it follows the real sunrise and sunset (sunTimes() in @/lib/time), midnight
+ * sun and polar night included. A place known only by its time zone has no sun to work from,
+ * so it goes by the clock there: day from 6 in the morning to 6 in the evening.
+ */
+export function isDaytime(place: WeatherPlace, at: Date): boolean {
+  const point = coordinatesOf(place);
+  if (point) {
+    try {
+      const time = at.getTime();
+      const today = localDateOf(at, place.tz);
+      // The night before and the morning after belong to their own solar days, so look at three.
+      let nearest: { distance: number; sunStaysUp: boolean } | null = null;
+      for (const date of [addDays(today, -1), today, addDays(today, 1)]) {
+        const sun = sunTimes(point.lat, point.lon, date, place.tz);
+        if (sun.sunrise && sun.sunset && time >= sun.sunrise.getTime() && time < sun.sunset.getTime()) return true;
+        const distance = Math.abs(sun.solarNoon.getTime() - time);
+        if (!nearest || distance < nearest.distance) nearest = { distance, sunStaysUp: sun.kind === "polar_day" };
+      }
+      return nearest?.sunStaysUp ?? false;
+    } catch {
+      // A zone or a date the time library refuses: go by the clock below.
+    }
+  }
+  try {
+    const { hour } = utcToZoned(at, place.tz);
+    return hour >= 6 && hour < 18;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A plausible sky from nothing but the place and the moment: day or night by the sun, and a
+ * clear sky. For when no weather source has answered. Pure and small: fine in the browser.
+ *
+ *   estimateSky(clock.place, now)   // { basis: "estimated", sky: "clear", isDay: true, conditions: null, asOf: null }
+ */
+export function estimateSky(place: WeatherPlace, at: Date): ClockSky {
+  return { basis: "estimated", sky: "clear", isDay: isDaytime(place, at), conditions: null, asOf: null };
+}
+
+/** The sky a reading describes, or null when it does not say enough to draw one. */
+function skyOfReading(reading: CurrentConditionsSignal): DrawableSky | null {
+  if (reading.condition.sky !== "unknown") return reading.condition.sky;
+  if (reading.cloudCover === null) return null;
+  return reading.cloudCover >= 85 ? "cloudy" : reading.cloudCover >= 35 ? "partly_cloudy" : "clear";
+}
+
+/**
+ * The sky to draw behind a clock, whatever happened to the weather sources. Never throws,
+ * never needs a network: call it on the server and again in the browser as the clock ticks.
+ *
+ *   const reading = await getCurrentConditions(clock.place, { units: user.units, now });   // server
+ *   const sky = clockSky(reading, clock.place, now);                                        // server or browser
+ *   sky.sky; sky.isDay;                       // always there to draw
+ *   if (sky.conditions) sky.conditions.temperature;   // only when something was measured
+ *   switch (sky.basis) { case "live": … case "last_known": … case "estimated": … }
+ *
+ * Pass `null` for the reading when there is none to ask for (the person turned the clock's
+ * weather off, or the place has no coordinates): the answer is the estimate.
+ *
+ * `at` is the moment the clock shows. Day or night always follows the sun at `at`, so the sky
+ * turns at sunset even between two readings, and a reading that has grown old in an open page
+ * becomes "last_known" after half an hour and gives way to the estimate after two hours.
+ */
+export function clockSky(reading: SourceResult<CurrentConditionsSignal> | null | undefined, place: WeatherPlace, at: Date): ClockSky {
+  const estimate = estimateSky(place, at);
+  if (!reading || !reading.ok) return estimate;
+  const sky = skyOfReading(reading.data);
+  // A Date becomes a string on its way to the browser in some setups: read both.
+  const asOf = new Date(reading.fetchedAt);
+  const age = at.getTime() - asOf.getTime();
+  if (!sky || !Number.isFinite(age) || age > SKY_KEPT_FOR_MS) return estimate;
+  return {
+    basis: reading.stale || age > SKY_LIVE_FOR_MS ? "last_known" : "live",
+    sky,
+    isDay: coordinatesOf(place) ? estimate.isDay : reading.data.isDay,
+    conditions: reading.data,
+    asOf,
+  };
+}
 
 // --- airport status (FAA, United States only) ------------------------------------------------
 

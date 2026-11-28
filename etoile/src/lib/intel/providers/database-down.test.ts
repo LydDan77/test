@@ -85,10 +85,23 @@ describe("every provider, with the cache table unreachable", () => {
     expect(await getNews({ now: NOW })).toMatchObject(down);
   });
 
+  it("still turns to the backup forecast when the main one is rate-limited or down", async () => {
+    const at = new Date("2026-11-28T17:31:09Z"); // when the backup's capture was taken
+    const backup = () => json(fixture("met-norway-compact-chicago.json"));
+    for (const main of [() => json(fixture("open-meteo-archive-error-daily-limit.json"), 429), () => html("<html>Bad Gateway</html>", 502)]) {
+      const stub = stubFetch((url) => (url.host === "api.met.no" ? backup() : main()));
+      expect(await getForecast(CHICAGO, { units: "imperial", now: at })).toMatchObject({ ok: true, stale: false, fetchedAt: at, data: { source: "met-norway", days: { length: 10 } } });
+      expect(await getCurrentConditions(CHICAGO, { units: "imperial", now: at })).toMatchObject({ ok: true, stale: false, data: { source: "met-norway", temperature: 47.5 } });
+      // Nothing can be remembered, so each question asks both services again: once each.
+      expect(stub.calls.map((call) => call.url.host)).toEqual(["api.open-meteo.com", "api.met.no", "api.open-meteo.com", "api.met.no"]);
+    }
+  });
+
   it("cannot remember a rate limit without the table, so it simply reports each one", async () => {
     const stub = stubFetch(() => json(fixture("open-meteo-archive-error-daily-limit.json"), 429));
     expect(await getForecast(CHICAGO, { units: "imperial", now: NOW })).toMatchObject({ ok: false, reason: "rate_limited" });
     expect(await getTypicalWeather(CHICAGO, { startDate: "2027-12-20", endDate: "2027-12-26" }, { units: "imperial", now: NOW })).toMatchObject({ ok: false, reason: "rate_limited" });
-    expect(stub.calls).toHaveLength(2); // one request each, never a retry
+    // The forecast asks its two sources once each, the historical host is asked once: never a retry.
+    expect(stub.calls.map((call) => call.url.host)).toEqual(["api.open-meteo.com", "api.met.no", "archive-api.open-meteo.com"]);
   });
 });

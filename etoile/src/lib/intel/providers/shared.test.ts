@@ -55,6 +55,12 @@ describe("readThroughCache", () => {
     expect(await readThroughCache("k:limit", 10 * MINUTE, async () => "new", { now: at(120), maxStaleMs: MINUTE })).toEqual({ ok: true, data: "new", fetchedAt: at(120), stale: false });
   });
 
+  it("gives up on a source that takes longer than the time it is allowed, when one is given", async () => {
+    const slow = () => new Promise<string>((resolve) => setTimeout(() => resolve("late"), 200));
+    expect(await readThroughCache("k:slow", MINUTE, slow, { now: NOW, timeoutMs: 20 })).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(await readThroughCache("k:patient", MINUTE, slow, { now: NOW, timeoutMs: 2_000 })).toEqual({ ok: true, data: "late", fetchedAt: NOW, stale: false });
+  });
+
   it("reports why the source failed when nothing is stored", async () => {
     const limited = await readThroughCache("k:limited", MINUTE, async () => {
       throw new HttpError("rate_limited", "example.org/feed: HTTP 429, asked to slow down", { status: 429 });

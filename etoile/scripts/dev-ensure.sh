@@ -19,6 +19,12 @@
 # The server listens on this machine only (--hostname localhost): its rate limits are off and
 # every test account has the same published password, so it must not be reachable from the
 # network.
+#
+# On a machine that reaches the internet through a proxy (HTTPS_PROXY or https_proxy is set),
+# the server is started with NODE_USE_ENV_PROXY=1, so that Node's own fetch uses that proxy.
+# Without it every live-data source (weather, places, airports, holidays, news) fails in
+# development with no error to see, while curl on the same machine works. Set
+# NODE_USE_ENV_PROXY=0 yourself to start the server without it.
 
 set -u
 
@@ -183,8 +189,31 @@ acquire_lock() {
   printf '%s\n' "$$" > "$LOCK/pid"
 }
 
+# Outbound requests through this machine's proxy, when it has one.
+#
+# Node's fetch ignores HTTPS_PROXY unless NODE_USE_ENV_PROXY=1 (Node 22.21 and later; older
+# versions ignore the variable). The server inherits what is exported here. The machine's own
+# addresses are kept off the proxy, for the server's requests to itself and for the health
+# check below; whatever NO_PROXY already lists is kept.
+use_outbound_proxy() {
+  [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ] || return 0
+  export NODE_USE_ENV_PROXY="${NODE_USE_ENV_PROXY:-1}"
+  if [ "$NODE_USE_ENV_PROXY" != 1 ]; then
+    say "a proxy is set for outbound requests, but NODE_USE_ENV_PROXY=$NODE_USE_ENV_PROXY: the server will not use it"
+    return 0
+  fi
+  local direct="${NO_PROXY:-${no_proxy:-}}" host
+  for host in localhost 127.0.0.1 ::1; do
+    case ",$direct," in *",$host,"*) ;; *) direct="${direct:+$direct,}$host" ;; esac
+  done
+  export NO_PROXY="$direct" no_proxy="$direct"
+  # The proxy's address can carry a password: it is never printed.
+  say "outbound requests go through this machine's proxy (NODE_USE_ENV_PROXY=1)"
+}
+
 start_server() {
   : > "$LOG"
+  use_outbound_proxy
   say "starting the development server on port $PORT (log: .dev.log)"
   # Its own session (setsid) so it outlives this script and the terminal that ran it.
   # "9>&-": the server must not inherit the lock file, or it would hold the lock for as long as

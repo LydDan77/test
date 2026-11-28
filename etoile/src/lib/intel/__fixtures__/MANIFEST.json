@@ -67,6 +67,27 @@
    "note": "HTTP 503 text/html. Google News is not a source; this is only an example of a block page.",
    "bytes": 1103
   },
+  "met-norway-compact-chicago.json": {
+   "kind": "real",
+   "source": "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=41.88&lon=-87.63",
+   "fetched": "2026-11-28T17:31Z",
+   "note": "Chicago. Byte-exact. Answered with 'Expires: Sat, 28 Nov 2026 17:38:50 GMT' and 'Last-Modified: Sat, 28 Nov 2026 17:07:02 GMT'. 62 hourly steps, then 27 six-hourly ones, ending 2026-12-08T00:00Z. No gusts, no chance of rain, no snowfall: the compact form does not carry them.",
+   "bytes": 39277
+  },
+  "met-norway-compact-tromso.json": {
+   "kind": "real",
+   "source": "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=69.65&lon=18.96",
+   "fetched": "2026-11-28T17:38Z",
+   "note": "Tromso, in the polar night. Byte-exact. Answered with 'Expires: Sat, 28 Nov 2026 17:59:52 GMT' and 'Last-Modified: Sat, 28 Nov 2026 17:28:34 GMT'. Has the _polartwilight symbols and sleet.",
+   "bytes": 37450
+  },
+  "met-norway-symbol-codes.derived.json": {
+   "kind": "derived",
+   "source": "https://api.met.no/weatherapi/locationforecast/2.0/swagger",
+   "fetched": "2026-11-28T17:36Z",
+   "note": "The WeatherSymbol list from the service's own description of its API, in its order: all 83 symbol codes, with their _day, _night and _polartwilight forms. Two are misspelt by the service itself (lightssleetshowersandthunder, lightssnowshowersandthunder). Not a provider response.",
+   "bytes": 2298
+  },
   "nager-error-unknown-country.json": {
    "kind": "real",
    "source": "https://date.nager.at/api/v3/PublicHolidays/2026/XX",

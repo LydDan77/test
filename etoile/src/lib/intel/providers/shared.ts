@@ -57,12 +57,15 @@ export async function neverThrow<T>(source: string, work: () => Promise<SourceRe
  *  - `fetcher` threw: the last good value comes back with `stale: true`, unless it is older
  *    than `maxStaleMs`, in which case the result is a failure that carries `lastGoodAt`.
  *  - A failure is never stored as data.
+ *
+ * `timeoutMs` is how long `fetcher` may take in all (the cache's default is 10 s): raise it
+ * only for a fetcher that may ask two sources one after the other.
  */
 export async function readThroughCache<T>(
   key: string,
   lifetimeMs: number,
   fetcher: () => Promise<T>,
-  options: { now: Date; retryAfterMs?: number; maxStaleMs?: number },
+  options: { now: Date; retryAfterMs?: number; maxStaleMs?: number; timeoutMs?: number },
 ): Promise<SourceResult<T>> {
   let thrown: unknown;
   const result = await cached<T>(
@@ -76,7 +79,7 @@ export async function readThroughCache<T>(
         throw error;
       }
     },
-    { now: options.now, retryAfterMs: options.retryAfterMs },
+    { now: options.now, retryAfterMs: options.retryAfterMs, timeoutMs: options.timeoutMs },
   );
   if (!result.ok) return failure(reasonFor(thrown), result.reason);
 

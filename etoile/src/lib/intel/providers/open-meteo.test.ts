@@ -3,7 +3,8 @@ import { z } from "zod";
 import { schema } from "@/db";
 import { createTestDb, type TestDb } from "@/db/testing";
 import { HTTP_DEFAULTS, HttpError } from "../http";
-import { fetchOpenMeteo, isOpenMeteoPaused, openMeteoReason, openMeteoUrl, pauseLengthMs, unitParams, withPauseAsReason } from "./open-meteo";
+import { fetchOpenMeteo, isOpenMeteoPaused, isServiceFailure, openMeteoReason, openMeteoUrl, pauseLengthMs, unitParams, withPauseAsReason } from "./open-meteo";
+import { sourcePause } from "./pause";
 import { fixture, html, json, stubFetch } from "./test-support";
 
 // The error bodies are real: open-meteo-archive-error-daily-limit.json (HTTP 429, captured
@@ -125,6 +126,68 @@ describe("fetchOpenMeteo", () => {
     stubFetch(() => html("<html>Bad gateway</html>", 502));
     await expect(fetchOpenMeteo("forecast", URL, anything, now)).rejects.toMatchObject({ kind: "status", status: 502, message: "api.open-meteo.com/v1/forecast: HTTP 502" });
     expect(await isOpenMeteoPaused("forecast", now)).toBe(false);
+  });
+});
+
+describe("standing back after a failure, where another source can answer meanwhile", () => {
+  const now = new Date("2026-11-27T12:00:00Z");
+  const later = (minutes: number) => new Date(now.getTime() + minutes * MINUTE);
+  const withBackup = { http: { retries: 0 }, standBackMs: 5 * MINUTE };
+
+  it("tells a failure of the service from a failure of one question", () => {
+    const failure = (kind: ConstructorParameters<typeof HttpError>[0], status?: number) => isServiceFailure(new HttpError(kind, "x", { status }));
+    expect([failure("timeout"), failure("network"), failure("content_type"), failure("malformed"), failure("status", 500), failure("status", 503)]).toEqual([true, true, true, true, true, true]);
+    expect([failure("status", 400), failure("status", 404), failure("shape"), failure("rate_limited", 429), failure("too_large")]).toEqual([false, false, false, false, false]);
+    expect(isServiceFailure(new Error("a bug"))).toBe(false);
+    expect(isServiceFailure("text")).toBe(false);
+  });
+
+  it("is asked once, then left alone for the time given, for every question to that service", async () => {
+    let up = false;
+    const stub = stubFetch(() => (up ? json({ ok: true }) : html("<html>Bad gateway</html>", 502)));
+    await expect(fetchOpenMeteo("forecast", URL, anything, now, withBackup)).rejects.toMatchObject({ kind: "status", status: 502 });
+    expect(stub.calls).toHaveLength(1); // retries: 0
+    expect(await sourcePause("open-meteo:forecast", now)).toMatchObject({ kind: "failing", until: later(5) });
+
+    up = true;
+    await expect(fetchOpenMeteo("forecast", `${URL}&x=1`, anything, later(4), withBackup)).rejects.toMatchObject({
+      kind: "network",
+      message: "Open-Meteo forecast: left alone after a failure, nothing was sent",
+    });
+    expect(stub.calls).toHaveLength(1);
+    expect(await fetchOpenMeteo("forecast", URL, anything, later(6), withBackup)).toEqual({ ok: true });
+    expect(stub.calls).toHaveLength(2);
+  });
+
+  it("is not a rate limit, and does not touch the other service", async () => {
+    stubFetch(() => "network-error");
+    await fetchOpenMeteo("forecast", URL, anything, now, withBackup).catch(() => {});
+    expect(await isOpenMeteoPaused("forecast", now)).toBe(false);
+    expect(await sourcePause("open-meteo:archive", now)).toBeNull();
+    const failed = { ok: false as const, reason: "unavailable" as const, detail: "x", lastGoodAt: null };
+    expect(await withPauseAsReason(failed, "forecast", now)).toBe(failed);
+  });
+
+  it("does not stand back for a question the service refused, nor when no time is given", async () => {
+    stubFetch(() => json(fixture("open-meteo-error-forecast-days.json"), 400));
+    await fetchOpenMeteo("forecast", URL, anything, now, withBackup).catch(() => {});
+    expect(await sourcePause("open-meteo:forecast", now)).toBeNull();
+
+    // The historical host has no backup: it is tried twice and never paused for a failure.
+    const stub = stubFetch(() => html("<html>Bad gateway</html>", 502));
+    await fetchOpenMeteo("archive", URL, anything, now).catch(() => {});
+    expect(stub.calls).toHaveLength(2);
+    expect(await sourcePause("open-meteo:archive", now)).toBeNull();
+  });
+
+  it("gives way to a rate limit that arrives while it is in force", async () => {
+    stubFetch(() => "network-error");
+    await fetchOpenMeteo("forecast", URL, anything, now, withBackup).catch(() => {});
+    // Another request, sent before the failure was known, comes back with a 429.
+    const { pauseSource } = await import("./pause");
+    await pauseSource("open-meteo:forecast", "rate_limited", 60 * MINUTE, DAILY, later(1));
+    expect(await isOpenMeteoPaused("forecast", later(30))).toBe(true);
+    await expect(fetchOpenMeteo("forecast", URL, anything, later(30), withBackup)).rejects.toMatchObject({ kind: "rate_limited", message: expect.stringContaining("nothing was sent") });
   });
 });
 

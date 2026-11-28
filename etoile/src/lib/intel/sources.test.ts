@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isForbiddenFeed } from "./providers/news";
-import { DATA_SOURCES, defaultNewsSources, NEWS_SOURCES, newsSourceById } from "./sources";
+import { DATA_SOURCES, defaultNewsSources, NEWS_SOURCES, newsSourceById, weatherSourceCredit } from "./sources";
 
 describe("the news source table", () => {
   it("lists exactly the four agreed sources", () => {
@@ -47,7 +47,7 @@ describe("the news source table", () => {
 
 describe("credits for the data sources", () => {
   it("names every provider, with a link", () => {
-    expect(Object.keys(DATA_SOURCES).sort()).toEqual(["advisories", "airportStatus", "forecast", "holidays", "typicalWeather", "weatherAlerts"]);
+    expect(Object.keys(DATA_SOURCES).sort()).toEqual(["advisories", "airportStatus", "forecast", "forecastBackup", "holidays", "typicalWeather", "weatherAlerts"]);
     for (const source of Object.values(DATA_SOURCES)) {
       expect(source.name.length).toBeGreaterThan(1);
       expect(new URL(source.url).protocol).toBe("https:");
@@ -60,5 +60,29 @@ describe("credits for the data sources", () => {
     expect(DATA_SOURCES.typicalWeather.requiredCredit).toBe("Weather data by Open-Meteo.com");
     expect(DATA_SOURCES.airportStatus.requiredCredit).toBeNull();
     expect(DATA_SOURCES.airportStatus.name).toBe("FAA");
+  });
+
+  it("credits the backup forecast the way MET Norway asks", () => {
+    // https://api.met.no/doc/License: "Credit should be given to The Norwegian Meteorological
+    // Institute, shortened MET Norway, as the source of data. Some suggestions: «Data from MET
+    // Norway», «Based on data from MET Norway»."
+    expect(DATA_SOURCES.forecastBackup).toEqual({
+      name: "MET Norway",
+      fullName: "The Norwegian Meteorological Institute",
+      url: "https://api.met.no/",
+      requiredCredit: "Based on data from MET Norway",
+      covers: "Forecasts about nine days ahead, worldwide. Used when the main forecast is not answering",
+    });
+  });
+
+  it("gives the credit for whichever weather source answered", () => {
+    expect(weatherSourceCredit("open-meteo")).toBe(DATA_SOURCES.forecast);
+    expect(weatherSourceCredit("met-norway")).toBe(DATA_SOURCES.forecastBackup);
+    for (const source of ["open-meteo", "met-norway"] as const) {
+      const credit = weatherSourceCredit(source);
+      expect(credit.requiredCredit.length).toBeGreaterThan(10);
+      expect(credit.requiredCredit).not.toMatch(/!/);
+      expect(new URL(credit.url).protocol).toBe("https:");
+    }
   });
 });
