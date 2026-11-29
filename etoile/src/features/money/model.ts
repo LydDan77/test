@@ -3,7 +3,7 @@
 // words, says each payment as a sentence, and works out what the cost form starts from.
 //
 //   const model = moneyModel(view);
-//   model.sentence          "$4,280 so far." / "About $476 each."
+//   model.sentence          "$4,642 so far." / "$4,280 paid, $362 still to pay. About $1,410 a household."
 //   model.costs             one row per cost, newest first
 //   model.offers            booked things with a price that are not in Money yet
 //   model.settle            "The Seattle Hartleys owe you $1,410.47.", each with its message
@@ -17,11 +17,11 @@ import type { PlanView } from "@/features/plans/view-types";
 import { curly } from "@/features/plans/words";
 import { dayWords } from "@/features/schedule/words";
 import { minorUnitDigits, type BookingKind, type ExpenseCategory, type ExpenseSplit, type ExpenseStatus } from "@/lib/domain";
-import { categoryLabel, decimalAmount, everydayGroupOf, formatMoneyShort, isSpent, splitExpense, type SuggestedPayment } from "@/lib/money";
+import { bookingCostSplit, categoryLabel, decimalAmount, everydayGroupOf, formatMoneyShort, isSpent, splitExpense, type SuggestedPayment } from "@/lib/money";
 import { counts, isExpected, isSettled } from "@/lib/people/shared";
 import { firstNames, listOf } from "@/lib/people/text";
 import { TOOL_FOR_KIND, capitalize } from "@/lib/templates";
-import { localDateOf } from "@/lib/time";
+import { localDateOf, type LocalDate } from "@/lib/time";
 import { moneyRoutes, type MoneyRoutes } from "./routes";
 
 /** The plan view with its money: what every screen of this tool starts from. */
@@ -206,7 +206,10 @@ export function sharedWords(expense: Pick<Expense, "split" | "reimbursable" | "p
     case "by_party": {
       const partyIds = [...new Set(parts.map((part) => who.byId.get(part.personId)!.partyId))];
       if (all || partyIds.length === view.data.parties.length) return `split by ${view.words.party}`;
-      const names = partyIds.map((id) => groupObject(who.party.get(id)?.name ?? "one household"));
+      // Her own first, as "your household": the sentence is read by her.
+      const mine = who.you?.partyId;
+      const ordered = [...partyIds.filter((id) => id === mine), ...partyIds.filter((id) => id !== mine)];
+      const names = ordered.map((id) => (id === mine ? `your ${view.words.party}` : groupObject(who.party.get(id)?.name ?? `one ${view.words.party}`)));
       if (partyIds.length === 1) return `all for ${names[0]}`;
       return partyIds.length <= 3 ? `split between ${listOf(names)}` : `split between ${partyIds.length} ${view.words.parties}`;
     }
@@ -252,10 +255,18 @@ export type BookingOffer = {
   bookingId: string;
   /** "Alamo", "Lakeside house": whose price it is. */
   title: string;
-  /** "Car · $612.40". */
+  /** "Stay · booked". */
   sub: string;
+  /**
+   * How it will be shared if she adds it as it stands, said before anything is saved: "Split
+   * between your household and the Kowalski household: the people staying there." Money never
+   * decides quietly that someone owes for something they are not part of.
+   */
+  sharing: string;
   amount: string;
   kind: BookingKind;
+  /** The cost form with this booking's answers filled in, opened at "Who's sharing it?", to share it another way. */
+  changeHref: Route;
 };
 
 /** True for a booking whose price could be added to Money: it counts, it has a price, and no cost is tied to it. */
@@ -266,13 +277,44 @@ export function isOfferable(booking: Booking, expenses: readonly Pick<Expense, "
   return !expenses.some((expense) => expense.bookingId === booking.id);
 }
 
-function offersOf(view: MoneyView): BookingOffer[] {
+/** Who paid for something booked, as far as anyone can tell: whoever the booking says, else the person making the plan. */
+export function bookingPayer(booking: Pick<Booking, "paidByPersonId">, people: readonly Person[]): string | null {
+  if (booking.paidByPersonId && people.some((person) => person.id === booking.paidByPersonId)) return booking.paidByPersonId;
+  return people.find((person) => person.role === "organizer")?.id ?? null;
+}
+
+/** The people a kind of booking is for, to finish "…: the people …". */
+const FOR_WHOM: Record<BookingKind, string> = { lodging: "the people staying there", flight: "the people flying", car: "the people it’s for", ride: "the people riding", meal: "the people eating", shipment: "the people it’s for" };
+
+/** How a booked thing's cost would be shared as it stands, in one sentence for its card. */
+function offerSharing(booking: Booking, view: MoneyView, who: Who): string {
+  const split = bookingCostSplit(view.data, booking, view.now, bookingPayer(booking, view.data.people));
+  const work = view.template.money.mode === "expense_report";
+  if (work) return "The company covers it unless you say otherwise.";
+  if (split.method === "none") {
+    const alone = view.data.people.length < 2;
+    return alone ? "Nobody else is on the list, so it isn’t shared." : booking.kind === "lodging" ? `Not shared: only your ${sharesByParty(view) ? view.words.party : "own share"} is staying there.` : "Not shared.";
+  }
+  const words = capitalize(sharedWords({ split, reimbursable: false, paymentMethod: "personal_card" }, view, who));
+  const everyone = /^Split (by|evenly)/.test(words);
+  return everyone ? `${words}, between everyone coming.` : `${words}: ${FOR_WHOM[booking.kind]}.`;
+}
+
+function offersOf(view: MoneyView, who: Who, routes: MoneyRoutes): BookingOffer[] {
   return view.data.bookings
     .filter((booking) => isOfferable(booking, view.data.expenses))
     .map((booking) => {
       const amount = money(booking.priceAmount!, booking.priceCurrency!);
       const tool = view.words.tools[TOOL_FOR_KIND[booking.kind]];
-      return { bookingId: booking.id, title: curly(booking.vendorName ?? booking.title), sub: `${tool} · ${isSettled(booking) ? "booked" : "not paid yet"}`, amount, kind: booking.kind };
+      return {
+        bookingId: booking.id,
+        title: curly(booking.vendorName ?? booking.title),
+        sub: `${tool} · ${isSettled(booking) ? "booked" : "not paid yet"}`,
+        sharing: offerSharing(booking, view, who),
+        amount,
+        kind: booking.kind,
+        changeHref: routes.addBooking(booking.id),
+      };
     });
 }
 
@@ -284,6 +326,10 @@ export type OweLine = {
   sentence: string;
   /** Who is in a household that is named, when that helps: "Ruth and Walt". */
   who: string | null;
+  /** What the amount is made of, so it can be checked: "Their share of Vrbo, Dockside Pizza Co. and 1 more." Null when it cannot be said simply. */
+  what: string | null;
+  /** Said in its place once she marks it: "Paid: $1,410.47 from the Seattle Hartleys." */
+  paidWords: string;
   /** The words to send: "Hi Ruth and Walt. Settling up for …: you owe me $1,410.47. …" */
   message: string;
   /** Who the message is for, for a screen reader: "the Seattle Hartleys". */
@@ -339,6 +385,24 @@ function settleOf(view: MoneyView, who: Who): SettleModel | null {
     return { first, inside: groupObject(party?.name ?? "one household"), greet: listed || first, members: listed && !saysAll(first, names) ? listed : null };
   };
 
+  /** The shared costs a side has a part of, largest part first: what its debt is made of. */
+  const whatFor = (unitId: string, currency: string, whose: string): string | null => {
+    const parts: { name: string; amount: number }[] = [];
+    for (const expense of data.expenses) {
+      if (expense.currency !== currency || !isSpent(expense) || expense.split.method === "none" || !expense.paidByPersonId || !who.byId.has(expense.paidByPersonId)) continue;
+      const amount = splitExpense(expense, data.people)
+        .shares.filter((share) => (byParty ? who.byId.get(share.personId)?.partyId : share.personId) === unitId)
+        .reduce((sum, share) => sum + share.amount, 0);
+      if (amount > 0) parts.push({ name: curly(expense.merchant), amount });
+    }
+    if (parts.length === 0) return null;
+    parts.sort((a, b) => b.amount - a.amount);
+    const names = [...new Set(parts.map((part) => part.name))];
+    const shown = names.slice(0, 2);
+    const more = names.length - shown.length;
+    return `${whose} share of ${listOf(more > 0 ? [...shown, `${more} more`] : shown)}.`;
+  };
+
   const lineOf = (payment: SuggestedPayment): OweLine => {
     const from = side(payment.fromId);
     const to = side(payment.toId);
@@ -350,6 +414,8 @@ function settleOf(view: MoneyView, who: Who): SettleModel | null {
       key: `${payment.currency}:${payment.fromId}:${payment.toId}`,
       sentence: `${from.first} ${oweVerb(from.first)} ${to.inside} ${amount}.`,
       who: fromYou ? to.members : from.members,
+      what: whatFor(payment.fromId, payment.currency, fromYou ? "Your" : oweVerb(from.first) === "owe" ? "Their" : "Its"),
+      paidWords: fromYou ? `Paid: ${amount} to ${to.inside}.` : `Paid: ${amount} from ${from.inside}.`,
       message: fromYou
         ? `Hi ${to.greet}. Settling up for ${title}: I owe you ${amount}. I’m sending it now.`
         : toYou
@@ -422,6 +488,8 @@ export type WorkModel = {
   rows: ClaimRow[];
   /** "The company paid $16,000 directly." Null when it paid nothing. */
   company: string | null;
+  /** The plan's project code, as it goes on every expense and into the file. Null while there is none. */
+  projectCode: string | null;
 };
 
 type Sums = Map<string, number>;
@@ -492,6 +560,7 @@ function workOf(view: MoneyView, who: Who): WorkModel | null {
     submitted: listed(submitted, plan.currency),
     rows: claimRows,
     company: paidByCompany ? `The company paid ${paidByCompany} directly.` : null,
+    projectCode: data.plan.projectCode?.trim() || null,
   };
 }
 
@@ -519,6 +588,34 @@ export type MoneyModel = {
   wrapUp: boolean;
 };
 
+/**
+ * What each one sharing comes to, when that is one figure: "About $1,410 a household.", "About
+ * $719 each." It is read off the balances (each one's real part of the shared costs that are
+ * paid), never the total divided by a head count: when the parts differ, nothing is said, and
+ * when only some share, it says how many.
+ */
+function shareLine(view: MoneyView): string | null {
+  const balances = view.money.balances.find((one) => one.currency === view.money.summary.currency);
+  if (!balances) return null;
+  const { currency } = balances;
+  const byParty = sharesByParty(view);
+  const expected = view.data.people.filter(isExpected);
+  const units = byParty
+    ? balances.parties.map((party) => ({ share: party.share, counts: expected.some((person) => person.partyId === party.partyId) }))
+    : balances.people.map((row) => ({ share: row.share, counts: expected.some((person) => person.id === row.personId) }));
+  const sharing = units.filter((unit) => unit.share > 0);
+  if (sharing.length < 2) return null;
+  const amounts = sharing.map((unit) => unit.share);
+  // The same but for the odd cents left over each time a cost is divided.
+  const sharedCosts = view.data.expenses.filter((expense) => expense.currency === currency && isSpent(expense) && expense.split.method !== "none").length;
+  if (Math.max(...amounts) - Math.min(...amounts) > sharedCosts) return null;
+  const unit = 10 ** minorUnitDigits(currency);
+  const about = money(Math.round(Math.max(...amounts) / unit) * unit, currency);
+  const everyone = units.filter((one) => one.counts).length;
+  if (sharing.length >= everyone) return byParty ? `About ${about} a ${view.words.party}.` : `About ${about} each.`;
+  return byParty ? `About ${about} for each of the ${sharing.length} ${view.words.parties} sharing.` : `About ${about} for each of the ${sharing.length} people sharing.`;
+}
+
 function sentenceOf(view: MoneyView, work: WorkModel | null, offers: number): MoneyModel["sentence"] {
   const { summary } = view.money;
   const { currency } = summary;
@@ -541,8 +638,14 @@ function sentenceOf(view: MoneyView, work: WorkModel | null, offers: number): Mo
     if (stillToCome) lead.push(`${stillToCome} is still to come.`);
   } else if (work && summary.budget !== null) {
     title = `${money(summary.spent, currency)} of ${money(summary.budget, currency)}.`;
-  } else {
+  } else if (work) {
     title = `${spentWords} so far.`;
+  } else {
+    // Everything it has cost so far, paid or booked and still to pay: the amount the budget
+    // counts, so the two add up. The next sentence says the two halves.
+    const all = [{ currency, amount: summary.total }, ...summary.otherCurrencies.map((other) => ({ currency: other.currency, amount: other.spent + other.planned }))].filter((one) => one.amount > 0);
+    title = `${listOf(all.map((one) => money(one.amount, one.currency)))} so far.`;
+    if (stillToCome) lead.push(`${spentWords} paid, ${stillToCome} still to pay.`);
   }
 
   if (work) {
@@ -550,11 +653,9 @@ function sentenceOf(view: MoneyView, work: WorkModel | null, offers: number): Mo
     if (!nothingPaid) lead.push(work.claimLine);
     if (others.length > 0 && summary.budget !== null) lead.push(`Plus ${listOf(others.map((other) => money(other.spent, other.currency)))} in other currencies.`);
   } else {
-    // "About $476 each": only where everything is in one currency, so the sum means something.
-    if (!nothingPaid && others.length === 0 && view.plan.people >= 2) {
-      const unit = 10 ** minorUnitDigits(currency);
-      lead.push(`About ${money(Math.round(summary.spent / view.plan.people / unit) * unit, currency)} each.`);
-    }
+    // What each one sharing comes to: only where everything is in one currency, so one figure means something.
+    const each = !nothingPaid && others.length === 0 ? shareLine(view) : null;
+    if (each) lead.push(each);
     if (summary.budgetLine) lead.push(`${capitalize(summary.budgetLine)}.`);
   }
   return { title, lead: lead.length > 0 ? lead.join(" ") : null };
@@ -582,7 +683,7 @@ export function moneyModel(view: MoneyView): MoneyModel {
   const costs = [...view.data.expenses]
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
     .map((expense) => costOf(expense, view, who, routes, flags));
-  const offers = offersOf(view);
+  const offers = offersOf(view, who, routes);
   const work = workOf(view, who);
   const canHaveBudget = !(view.plan.template === "work" && view.plan.workMode !== "event");
 
@@ -613,12 +714,14 @@ export function moneyModel(view: MoneyView): MoneyModel {
 /**
  * How a cost is shared, as the form asks it.
  *   all    everyone, the way this kind of plan usually shares (by household, or by person)
+ *   each   on a plan that shares by household: everyone, by person instead, so a household of
+ *          three pays three shares and someone on their own pays one
  *   some   only the households or people ticked
  *   exact  each household's or person's own amount
  *   none   nobody shares it (at work: the company covers it)
- *   keep   leave a split this form cannot say as it is (by shares, or by person on a family plan)
+ *   keep   leave a split this form cannot say as it is (by shares, or by person among only some)
  */
-export const SPLIT_MODES = ["all", "some", "exact", "none", "keep"] as const;
+export const SPLIT_MODES = ["all", "each", "some", "exact", "none", "keep"] as const;
 export type SplitMode = (typeof SPLIT_MODES)[number];
 
 /** A household, or a person, that can share a cost. */
@@ -661,6 +764,10 @@ export type CostFormContext = {
   planId: string;
   /** Set when changing a cost; left out when adding one. */
   expenseId?: string;
+  /** Adding the price of something booked: the booking it belongs to. Left out for a cost typed by hand. */
+  bookingId?: string;
+  /** How many people share when it is split by person: everyone still coming. */
+  headCount: number;
   mode: "shared" | "expense_report";
   planCurrency: string;
   currencies: { value: string; label: string }[];
@@ -704,8 +811,11 @@ export function everyoneSharing(people: readonly Person[]): string[] {
   return (expected.length > 0 ? expected : people).map((person) => person.id);
 }
 
+/** The kind of cost a kind of booking is. */
+export const BOOKING_CATEGORY: Record<BookingKind, ExpenseCategory> = { flight: "airfare", lodging: "lodging", car: "car_rental", ride: "rideshare_taxi", meal: "meals", shipment: "shipping" };
+
 /** The way an existing split reads in the form: its mode, who is ticked, and each unit's own amount. */
-function splitValues(expense: Expense, view: MoneyView, units: (ShareUnit & { personIds: string[] })[]): Pick<CostValues, "split" | "sharers" | "exact"> {
+function splitValues(expense: Pick<Expense, "split" | "amount" | "currency">, view: MoneyView, units: (ShareUnit & { personIds: string[] })[]): Pick<CostValues, "split" | "sharers" | "exact"> {
   const usual = units.filter((unit) => unit.expected).map((unit) => unit.id);
   const split: ExpenseSplit = expense.split;
   const known = new Set(view.data.people.map((person) => person.id));
@@ -723,6 +833,13 @@ function splitValues(expense: Expense, view: MoneyView, units: (ShareUnit & { pe
     return { split: "exact", sharers: touched, exact };
   }
   const own = sharesByParty(view) ? "by_party" : "equal";
+  // By person, on a plan that shares by household: sayable when it is everyone who is coming.
+  if (split.method === "equal" && own === "by_party") {
+    const sharing = new Set(parts.map((part) => part.personId));
+    const coming = everyoneSharing(view.data.people);
+    const all = coming.length === sharing.size && coming.every((id) => sharing.has(id));
+    return { split: all ? "each" : "keep", sharers: all ? usual : touched, exact: {} };
+  }
   if (split.method !== own) return { split: "keep", sharers: touched, exact: {} };
   const everyone = touched.length === units.length || (usual.length === touched.length && usual.every((id) => touched.includes(id)));
   return { split: everyone ? "all" : "some", sharers: everyone ? usual : touched, exact: {} };
@@ -730,10 +847,15 @@ function splitValues(expense: Expense, view: MoneyView, units: (ShareUnit & { pe
 
 /**
  * What the cost form starts from: a new cost with the usual answers already chosen (she paid,
- * today, shared the way this kind of plan shares), or the answers of a cost that exists.
+ * today, shared the way this kind of plan shares), the answers of a cost that exists, or with
+ * `booking` the price of something booked, shared among the people that booking is for.
+ *
+ * `today` is today where she is (her home's date): a cost is dated the day she paid it, not by
+ * the calendar of the place she is going. Left out, it is the plan view's own today.
  */
-export function costFormContext(view: MoneyView, expense?: Expense): CostFormContext {
+export function costFormContext(view: MoneyView, expense?: Expense, extra: { today?: LocalDate; booking?: Booking } = {}): CostFormContext {
   const routes = moneyRoutes(view.plan.id);
+  const booking = !expense && extra.booking && isOfferable(extra.booking, view.data.expenses) ? extra.booking : undefined;
   const who = whoOf(view);
   const work = view.template.money.mode === "expense_report";
   const byParty = sharesByParty(view);
@@ -750,6 +872,8 @@ export function costFormContext(view: MoneyView, expense?: Expense): CostFormCon
   const allChoice = byParty
     ? { value: "all" as const, title: `Evenly, by ${view.words.party}`, sub: count === 1 ? `There’s one ${view.words.party} so far` : `Each of the ${count} ${view.words.parties} pays the same` }
     : { value: "all" as const, title: work ? "Split it evenly" : "Evenly, by person", sub: count === 1 ? "There’s one person so far" : `Each of the ${count} of you pays the same` };
+  const heads = everyoneSharing(view.data.people).length;
+  const eachChoice = { value: "each" as const, title: "Evenly, by person", sub: `Each of the ${heads} people pays the same, so a bigger ${view.words.party} pays more` };
   const someChoice = { value: "some" as const, title: byParty ? `Only some ${view.words.parties}` : "Only some of us", sub: "Tick who shares it" };
   const exactChoice = { value: "exact" as const, title: "Exact amounts", sub: byParty ? `Say what each ${view.words.party} owes` : "Say what each person owes" };
   const noneChoice = work
@@ -764,7 +888,9 @@ export function costFormContext(view: MoneyView, expense?: Expense): CostFormCon
       : [noneChoice, allChoice, someChoice, exactChoice]
     : alone
       ? [allChoice, noneChoice]
-      : [allChoice, someChoice, exactChoice, noneChoice];
+      : byParty && heads > units.length
+        ? [allChoice, eachChoice, someChoice, exactChoice, noneChoice]
+        : [allChoice, someChoice, exactChoice, noneChoice];
 
   const style = work ? "work" : "everyday";
   const categories = view.template.money.categories.map((category) => ({ value: category.key as string, label: category.label === "Lodging" ? "Stay" : category.label === "Car rental" ? "Car" : category.label }));
@@ -794,7 +920,33 @@ export function costFormContext(view: MoneyView, expense?: Expense): CostFormCon
       splitChoices.unshift({ value: "keep", title: "Leave it as it is", sub: capitalize(sharedWords(expense, view, who)) });
     } else if (!splitChoices.some((choice) => choice.value === values.split)) {
       // A way of sharing that is no longer offered (everyone else has left the list) is still the answer on record.
-      const missing = [allChoice, someChoice, exactChoice, noneChoice].find((choice) => choice.value === values.split);
+      const missing = [allChoice, eachChoice, someChoice, exactChoice, noneChoice].find((choice) => choice.value === values.split);
+      if (missing) splitChoices.unshift(missing);
+    }
+  } else if (booking) {
+    // The price of something booked: its own answers, shared among the people it is for.
+    const payer = bookingPayer(booking, view.data.people);
+    const split = bookingCostSplit(view.data, booking, view.now, payer);
+    const kind = BOOKING_CATEGORY[booking.kind];
+    const named = booking.vendorName ?? booking.title;
+    values = {
+      amount: decimalAmount(booking.priceAmount!, booking.priceCurrency!),
+      currency: booking.priceCurrency!,
+      what: named.slice(0, 120),
+      note: booking.vendorName && booking.vendorName !== booking.title ? booking.title.slice(0, 300) : "",
+      paidBy: payer ?? (work ? "company" : ""),
+      date: extra.today ?? view.today,
+      // Left to the booking's own kind when the short list has no word for it (a rental car is "Getting around").
+      category: categories.some((category) => category.value === kind) ? kind : "",
+      ...splitValues({ split, amount: booking.priceAmount!, currency: booking.priceCurrency! }, view, units),
+      notPaid: !isSettled(booking),
+      claim: view.template.money.reimbursable && payer !== null,
+      status: "paid",
+      attendees: [],
+    };
+    if (!currencies.some((currency) => currency.value === values.currency)) currencies.push({ value: values.currency, label: currencyName(values.currency) });
+    if (!splitChoices.some((choice) => choice.value === values.split)) {
+      const missing = [allChoice, eachChoice, someChoice, exactChoice, noneChoice].find((choice) => choice.value === values.split);
       if (missing) splitChoices.unshift(missing);
     }
   } else {
@@ -804,7 +956,7 @@ export function costFormContext(view: MoneyView, expense?: Expense): CostFormCon
       what: "",
       note: "",
       paidBy: who.you?.id ?? payers[0]?.id ?? "",
-      date: view.today,
+      date: extra.today ?? view.today,
       category: "",
       split: work ? "none" : "all",
       sharers: usual,
@@ -819,6 +971,8 @@ export function costFormContext(view: MoneyView, expense?: Expense): CostFormCon
   return {
     planId: view.plan.id,
     expenseId: expense?.id,
+    bookingId: booking?.id,
+    headCount: heads,
     mode: view.template.money.mode,
     planCurrency: view.plan.currency,
     currencies,
@@ -829,7 +983,7 @@ export function costFormContext(view: MoneyView, expense?: Expense): CostFormCon
     categories,
     people: view.data.people.map((person) => ({ id: person.id, name: person.id === who.you?.id ? `${curly(person.name)} (you)` : curly(person.name) })),
     values,
-    hrefs: { list: routes.list, step1: routes.add(1), step2: routes.add(2) },
+    hrefs: { list: routes.list, step1: routes.add(1, booking?.id), step2: routes.add(2, booking?.id) },
   };
 }
 

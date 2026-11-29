@@ -44,6 +44,20 @@ const itemSchema = z.object({
 
 export type ScheduleItemResult = ActionResult<{ itemId: string; day: string }>;
 
+/** The longest something may run past midnight and still be read as one evening, in minutes. */
+const LONGEST_OVERNIGHT = 12 * 60;
+
+/**
+ * True when an end that is earlier on the clock than the start can be read as "after midnight":
+ * it starts at noon or later, and runs no more than twelve hours (9:00 PM to 1:00 AM; a night
+ * shift from 10:00 PM to 6:00 AM). Anything else is taken for a mistake and asked about.
+ */
+function endsAfterMidnight(startTime: string, endTime: string): boolean {
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const length = minutes(endTime) + 24 * 60 - minutes(startTime);
+  return minutes(startTime) >= 12 * 60 && length <= LONGEST_OVERNIGHT;
+}
+
 /** A place a form sent: the JSON a place field hands over, or the words typed instead. */
 function readPlace(formData: FormData, name: string, fallbackTz: string): { ok: true; place: PlaceRef | null } | { ok: false } {
   const sent = formText(formData, name);
@@ -105,6 +119,12 @@ async function readItem(plan: Plan, formData: FormData, existing: ItineraryItem 
 
   if (input.when === "time" && !input.startTime) return refuse("startTime", "Enter the time it starts, or choose “All day”");
   if (input.when === "time" && input.endTime && input.endTime === input.startTime) return refuse("endTime", "It ends when it starts. Change one of the times, or leave the end empty");
+  // An end earlier on the clock is "after midnight" for an evening (9:00 PM to 1:00 AM). A
+  // breakfast from 8:00 AM to 7:00 AM is a slip: stored, it would run 23 hours and clash with
+  // everything on the next morning.
+  if (input.when === "time" && input.endTime && input.endTime < input.startTime && !endsAfterMidnight(input.startTime, input.endTime)) {
+    return refuse("endTime", "It ends before it starts. Change one of the times, or leave the end empty");
+  }
 
   let link: string | null = null;
   if (input.link) {

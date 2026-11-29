@@ -15,7 +15,7 @@
 import type { Person } from "@/db/schema";
 import type { DietaryTag, RsvpStatus } from "@/lib/domain";
 import type { PlanData } from "@/lib/plan-data";
-import { formatDate } from "@/lib/time/dates";
+import { addDays, compareDates, formatDate, formatDateRange } from "@/lib/time/dates";
 
 // --- small text helpers (the same answers as "@/lib/people" gives, which is server-side) ------------
 
@@ -26,19 +26,37 @@ export function listNames(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-/** The first word of a name. */
+/** Words that stand before a name without being it: "Grandma June" is called Grandma June, not Grandma. */
+const NAME_TITLES = new Set(["grandma", "grandpa", "granny", "gran", "grandad", "granddad", "nana", "nanna", "papa", "aunt", "auntie", "uncle", "cousin", "mr", "mrs", "ms", "miss", "dr"]);
+
+/** The words of a name that are words: an emoji, or a mark standing alone, is not one ("Grandma June 🎂"). */
+function nameWords(name: string): string[] {
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word));
+}
+
+/** A name without the pictures typed after it: "Grandma June 🎂" is "Grandma June". */
+export function plainName(name: string): string {
+  return nameWords(name).join(" ") || name.trim();
+}
+
+/** What someone is called for short: the first word of the name, or a title with the word after it ("Grandma June"). */
 export function firstName(name: string): string {
-  const first = name.trim().split(/\s+/)[0];
-  return first || name.trim();
+  const words = nameWords(name);
+  if (words.length === 0) return name.trim();
+  const title = NAME_TITLES.has(words[0].toLowerCase().replace(/\.$/, ""));
+  return title && words.length > 1 ? `${words[0]} ${words[1]}` : words[0];
 }
 
 /** First names, or full names when two people share a first name. */
 export function firstNamesOf(people: readonly { name: string }[]): string[] {
   const firsts = people.map((person) => firstName(person.name));
-  return new Set(firsts).size !== firsts.length ? people.map((person) => person.name.trim()) : firsts;
+  return new Set(firsts).size !== firsts.length ? people.map((person) => plainName(person.name)) : firsts;
 }
 
-const lastWord = (name: string) => name.trim().split(/\s+/).pop() ?? name;
+const lastWord = (name: string) => nameWords(name).pop() ?? name.trim();
 
 // --- replies --------------------------------------------------------------------------------------
 
@@ -55,8 +73,10 @@ export function replyWords(status: RsvpStatus): { label: string; shape: ReplySha
     case "maybe":
       return { label: "Maybe", shape: "going", waiting: false };
     case "invited":
-    case "not_invited":
       return { label: "No reply yet", shape: "wait", waiting: true };
+    case "not_invited":
+      // The same words the trip's own screen uses for someone who has not been sent the page (finding F31).
+      return { label: "Not asked yet", shape: "wait", waiting: true };
   }
 }
 
@@ -108,24 +128,44 @@ export function comingSentence(people: readonly SentencePerson[], words: { peopl
 
 const EMAIL = /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/;
 
+/** What may follow a name after a comma and still be part of it: "John Smith, Jr." */
+const NAME_SUFFIX = /^(jr|sr|ii|iii|iv|md|phd|esq|cpa|rn|dds)\.?$/i;
+
 /**
  * Makes a pasted list one name per line, which is what parseNameLines() of the plans feature
- * reads. A line of names with commas between them is split ("Ruth, Walt, Dana"), unless one
- * of the pieces is an email address ("Dana Hartley, dana@example.com" stays one person).
- * "Ruth and Walt Hartley" becomes Ruth Hartley and Walt Hartley. Numbering ("1." or "2)") is
- * dropped.
+ * reads. The field says "One name per line", and that is what it means: a line is one person,
+ * whatever punctuation is in it (finding T10). What is understood inside a line:
+ *
+ *   Dana Hartley, dana@example.com   one person and their email (left for parseNameLines)
+ *   John Smith, Jr.                  one person: "John Smith Jr."
+ *   Hartley, Megan                   one person, turned round: "Megan Hartley". On a family
+ *                                    get-together two single words are two people ("Ruth, Walt")
+ *   Ruth, Walt, Dana                 three or more parts are a list of people
+ *   Ruth and Walt Hartley            Ruth Hartley and Walt Hartley
+ *   1. Ruth                          numbering is dropped
+ *
+ * A semicolon is never a separator.
  */
-export function splitPastedNames(text: string): string {
+export function splitPastedNames(text: string, options: { family?: boolean } = {}): string {
   const lines: string[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/\s+/g, " ").trim().replace(/^\d{1,3}[.)]\s+/, "");
     if (!line) continue;
+    const hasEmail = /@/.test(line);
     const pieces = line
-      .split(/[,;]/)
+      .split(",")
       .map((piece) => piece.trim())
       .filter(Boolean);
-    const hasEmail = /@/.test(line);
-    const parts = pieces.length > 1 && !hasEmail ? pieces : [line];
+    let parts: string[];
+    if (hasEmail || pieces.length <= 1) parts = [line];
+    else if (pieces.length === 2 && NAME_SUFFIX.test(pieces[1])) parts = [`${pieces[0]} ${pieces[1]}`];
+    else if (pieces.length === 2) {
+      const single = pieces.every((piece) => !piece.includes(" "));
+      const full = pieces.every((piece) => piece.includes(" "));
+      // Two whole names are two people. Two single words are two first names at a family
+      // get-together, and a family name with a first name anywhere else.
+      parts = full || (single && options.family) ? pieces : [`${pieces[1]} ${pieces[0]}`];
+    } else parts = pieces;
     for (const part of parts) {
       const pair = hasEmail ? null : /^(\S+) (?:and|&) (\S+(?: \S+)+)$/i.exec(part) ?? /^(\S+(?: \S+)*) (?:and|&) (\S+(?: \S+)*)$/i.exec(part);
       if (!pair) {
@@ -147,7 +187,8 @@ export function splitPastedNames(text: string): string {
  * "Ruth’s group").
  */
 export function householdNameFor(names: readonly string[], options: { party: string; family: boolean }): string {
-  const clean = names.map((name) => name.trim()).filter(Boolean);
+  // An emoji after a name is not a family name: "Grandma June 🎂" does not make a "🎂 household" (finding F30).
+  const clean = names.map(plainName).filter(Boolean);
   if (clean.length === 0) return `New ${options.party}`;
   if (clean.length === 1) return clean[0];
   const surnames = new Set(clean.map((name) => lastWord(name).toLowerCase()));
@@ -276,6 +317,31 @@ export function readFlight(text: string): { carrier: string | null; number: stri
   const named = /^(.*\D)\s+(\d{1,4}[A-Za-z]?)$/.exec(value);
   if (named) return { carrier: named[1].trim(), number: named[2].toUpperCase() };
   return { carrier: null, number: value };
+}
+
+// --- the day a household travels -------------------------------------------------------------------
+
+/** How far from the plan's own days a household's travel day may be: people come early and leave late, but not by months. */
+const ARRIVAL_DAYS_AROUND = 14;
+
+type PlanDays = { startDate: string | null; endDate: string | null };
+
+/** The earliest and latest day a household's travel may be on, for a plan with dates: what the day field offers. */
+export function arrivalDayRange(plan: PlanDays): { min: string; max: string } | null {
+  if (!plan.startDate) return null;
+  return { min: addDays(plan.startDate, -ARRIVAL_DAYS_AROUND), max: addDays(plan.endDate ?? plan.startDate, ARRIVAL_DAYS_AROUND) };
+}
+
+/**
+ * A sentence when `date` is too far from the plan's days to be meant (the wrong month, the
+ * wrong year), or null. A household was once put on the list seven weeks before the trip, on a
+ * day already past (finding F17).
+ */
+export function arrivalDayProblem(date: string, plan: PlanDays): string | null {
+  const range = arrivalDayRange(plan);
+  if (!date || !range || !plan.startDate) return null;
+  if (compareDates(date, range.min) >= 0 && compareDates(date, range.max) <= 0) return null;
+  return `That’s a long way from the trip (${formatDateRange(plan.startDate, plan.endDate ?? plan.startDate)}). Check the day.`;
 }
 
 // --- the words to send -----------------------------------------------------------------------------

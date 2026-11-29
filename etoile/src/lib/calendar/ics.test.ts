@@ -58,7 +58,7 @@ describe("icsForItems: structure", () => {
 
   it("says in the notes what the clocks show where it happens", () => {
     const description = lines.find((line) => line.startsWith("DESCRIPTION:"));
-    expect(description).toBe("DESCRIPTION:Local time: Sat\\, Dec 19\\, 7:35 AM PST – 4:10 PM EST\\nAlaska Airlines flight 1054 from SEA to MCO.");
+    expect(description).toBe("DESCRIPTION:Local time: Sat Dec 19\\, 7:35 AM PST – 4:10 PM EST\\nAlaska Airlines flight 1054 from SEA to MCO.");
   });
 
   it("can leave the local-time line out", () => {

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { PlaceRef } from "@/lib/domain";
 import { at, makeBooking, makeParty, makePerson, makePlan, makePlanData, makeTask, seg, timedItem } from "@/lib/people/testing";
 import type { PlanData } from "@/lib/plan-data";
-import { bucketRank, bucketText, buildBriefing, nearnessFactor, scoreOf } from "./briefing";
+import { bucketRank, bucketText, buildBriefing, nearnessFactor, scoreOf, splitHeadline } from "./briefing";
 import { HOME_LIMIT, NEWS_LIMIT, PLAN_HUB_LIMIT, muteKey, parseMuteKey, type BriefingItem, type BriefingStateInput, type PlanSignals } from "./briefing-types";
 import { answered, forecastDay, forecastFor, testAirports, unanswered } from "./rules/testing";
-import type { NewsItem, WeatherAlert } from "./signals";
+import type { AirportStatusSignal, NewsItem, WeatherAlert } from "./signals";
 
 const ET = "America/New_York";
 const ORLANDO: PlaceRef = { kind: "city", name: "Orlando", countryCode: "US", lat: 28.538, lon: -81.379, tz: ET };
@@ -98,13 +98,15 @@ describe("the list", () => {
     // "Needs you" is the plan's one next thing, the one its hub and Home name. Nothing else.
     expect(shown(briefing.sections[0].items)).toEqual([["D1", "alert", "Find the car."]]);
     expect(briefing.sections[0].items.every((item) => item.section === "needs_you")).toBe(true);
-    // Everything else is good to know, the serious ones first.
+    // Everything else is good to know, the serious ones first. A late to-do is "worth a
+    // look", never "Important" (decision 4, finding D8).
     expect(shown(briefing.sections[1].items).slice(0, 4)).toEqual([
-      ["D14", "alert", "Renew the passport."],
-      ["D14", "alert", "Confirm the dog sitter."],
       ["D11", "caution", "Dana has not replied."],
+      ["D14", "caution", "Renew the passport."],
+      ["D14", "caution", "Confirm the dog sitter."],
       ["D5", "caution", "Order the groceries for Tue Mar 2."],
     ]);
+    expect(all(briefing).filter((item) => item.ruleId === "D14").every((item) => item.chore === true && item.today === false)).toBe(true);
     expect(briefing.sections[1].items.slice(4).every((item) => item.severity === "info")).toBe(true);
     expect(briefing.sections[0].showFirst).toBe(7);
     expect(briefing.counts).toEqual({ open: all(briefing).length, needsYou: 1 });
@@ -179,8 +181,8 @@ describe("caps by surface", () => {
     expect(briefing.home[0].severity).toBe("alert");
     expect(shown(briefing.home).slice(0, 3)).toEqual([
       ["D1", "alert", "Find the car."],
-      ["D14", "alert", "Renew the passport."],
       ["D11", "caution", "Dana has not replied."],
+      ["D14", "caution", "Renew the passport."],
     ]);
   });
 
@@ -289,7 +291,7 @@ describe("what the person did with an item", () => {
     }
     // Once the car is booked, the next thing is another one.
     const booked = { ...data, bookings: data.bookings.map((booking) => (booking.kind === "car" ? { ...booking, status: "booked" as const } : booking)) };
-    expect(build([{ data: booked }]).sections[0].items.map((item) => item.headline)).toEqual(["Renew the passport."]);
+    expect(build([{ data: booked }]).sections[0].items.map((item) => item.headline)).toEqual(["Dana has not replied."]);
   });
 
   it("'done' works the same way, and is kept apart from 'dismissed'", () => {
@@ -457,5 +459,78 @@ describe("today's weather during the plan", () => {
     expect(briefing.plans[0].todayLine?.text).toBe("Today in Orlando: 78° / 61°, cloudy.");
     expect(all(briefing).some((item) => item.headline.startsWith("Today in"))).toBe(false);
     expect(briefing.credits).toEqual([{ text: "Weather data by Open-Meteo.com", url: "https://open-meteo.com/" }]);
+  });
+});
+
+describe("on the day she flies (decision 4, finding D8)", () => {
+  // The busy plan on its first morning, with her flight leaving Seattle at 10 AM and the FAA holding flights there.
+  const travelDay = new Date("2027-03-02T14:00:00Z");
+  const flying = (): PlanData => {
+    const data = busyPlan();
+    const lydia = data.people.find((person) => person.role === "organizer")!;
+    const flight = makeBooking(
+      data.plan.id,
+      "flight",
+      { tripType: "round_trip", segments: [seg("AS 1054", "SEA", "2027-03-02T10:00", "MCO", "2027-03-02T18:30"), seg("AS 1055", "MCO", "2027-03-06T10:30", "SEA", "2027-03-06T13:45")] },
+      { id: `${data.plan.id}-flight`, personIds: [lydia.id], confirmationCode: "ABC123" },
+    );
+    return { ...data, bookings: [...data.bookings, flight] };
+  };
+  const held: AirportStatusSignal = {
+    feedUpdatedAt: travelDay.toISOString(),
+    airports: [{ state: "events", airport: "SEA", name: null, events: [{ kind: "ground_delay", description: "Flights heading here are being delayed.", reason: "low clouds", startsAt: null, endsAt: null, endsAtLocalText: null, delay: { minMinutes: 30, maxMinutes: 45, averageMinutes: 38, trend: null }, extensionLikelihood: null, updatedAt: null }] }],
+  };
+
+  it("what touches today's flight stands above every chore, in the list, on Home and on the trip", () => {
+    const briefing = build([{ data: flying(), signals: { airportStatus: answered(held, travelDay) } }], [], travelDay);
+    const goodToKnow = briefing.sections[1].items;
+    const airport = goodToKnow.find((item) => item.category === "airport");
+    expect(airport, "an airport note").toBeDefined();
+    expect(airport).toMatchObject({ today: true, chore: false });
+    // First in "Good to know", whatever level the chores below it carry.
+    expect(goodToKnow[0].key).toBe(airport!.key);
+    const chores = goodToKnow.filter((item) => item.chore);
+    expect(chores.length).toBeGreaterThan(0);
+    expect(chores.every((item) => item.today === false)).toBe(true);
+    expect(goodToKnow.findIndex((item) => item.chore)).toBeGreaterThan(goodToKnow.findIndex((item) => item.today));
+    // No to-do is "Important".
+    expect(all(briefing).filter((item) => item.ruleId === "D14").map((item) => item.severity)).toEqual(["caution", "caution"]);
+    // Home's rows and the trip's own rows lead with it too, and it is the one above "Now".
+    expect(briefing.home[0].key).toBe(airport!.key);
+    expect(briefing.plans[0].top[0].key).toBe(airport!.key);
+    expect(briefing.mostUrgent?.key).toBe(airport!.key);
+  });
+
+  it("the same notes four days out are not 'today'", () => {
+    const briefing = build([{ data: flying(), signals: { airportStatus: answered(held, NOW) } }]);
+    expect(all(briefing).some((item) => item.today)).toBe(false);
+  });
+});
+
+describe("a headline is never cut in the middle of a sentence (finding F52)", () => {
+  it("keeps a short one as it is", () => {
+    expect(splitHeadline("Find the minivan.", "Book by Dec 5.")).toEqual({ headline: "Find the minivan.", detail: "Book by Dec 5." });
+    expect(splitHeadline("  Find   the minivan. ", null)).toEqual({ headline: "Find the minivan.", detail: null });
+  });
+
+  it("moves whole sentences down into the detail when the words run long", () => {
+    const long = "Flights into Denver are being held about 16 minutes before take-off because of low clouds (FAA). That touches UA 1722, which lands at Denver at 4:00 PM for your connection.";
+    const split = splitHeadline(long, "Checked 5:30 AM.");
+    expect(split.headline).toBe("Flights into Denver are being held about 16 minutes before take-off because of low clouds (FAA).");
+    expect(split.detail).toBe("That touches UA 1722, which lands at Denver at 4:00 PM for your connection. Checked 5:30 AM.");
+    expect(`${split.headline} ${split.detail}`).not.toContain("…");
+  });
+
+  it("keeps one long sentence whole, because a card wraps", () => {
+    const one = "Free cancellation for the Lakeside house on the far side of the lake with the long name ends Tue Feb 16 at 4:00 PM for everyone staying there.";
+    expect(one.length).toBeGreaterThan(110);
+    expect(splitHeadline(one, null)).toEqual({ headline: one, detail: null });
+  });
+
+  it("no item in a busy list ends in an ellipsis", () => {
+    for (const item of all(build([{ data: busyPlan() }]))) {
+      expect(item.headline, item.headline).not.toMatch(/…$/);
+      expect(item.headline, item.headline).toMatch(/[.?]$/);
+    }
   });
 });

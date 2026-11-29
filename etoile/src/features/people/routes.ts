@@ -25,6 +25,8 @@ export function peopleRoutes(planId: string) {
     stay: `${base}/stay` as Route,
     money: `${base}/money` as Route,
     sharePage: `${base}/page` as Route,
+    /** The Share page tool's "Look it over": where the page is put up. */
+    publish: `${base}/page/look` as Route,
   };
 }
 

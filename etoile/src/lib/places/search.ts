@@ -13,6 +13,8 @@ import { airportByIata, airportPlace } from "./airports";
 
 const ENDPOINT = "https://geocoding-api.open-meteo.com/v1/search";
 const CACHE_MS = 24 * 60 * 60_000;
+/** v2: answers no longer hold dams, ponds and the like (see DESTINATION_FEATURES). */
+const CACHE_PREFIX = "places:v2:";
 const TIMEOUT_MS = 8_000;
 const RESULT_COUNT = 10;
 
@@ -58,6 +60,57 @@ const responseSchema = z.object({ results: z.array(z.unknown()).optional() });
 
 type StoredPlace = { place: PlaceRef; population: number; populated: boolean };
 
+/**
+ * Kinds of place that are not a city or town and can still be where a plan happens: parks,
+ * islands, lakes, mountains, beaches, resorts, regions and countries, a stadium or a museum.
+ * Everything else the service knows by a name (a dam, a pond, a school, a church, a mine) is
+ * left out: "Duluth" must not offer "Duluth Snowden Pond Dam" (finding F24).
+ */
+const DESTINATION_FEATURES: ReadonlySet<string> = new Set([
+  "PRK", "RESN", "RESW", "RESF", "FRST", "AMUS", "ZOO", "GDN",
+  "ISL", "ISLS", "ISLET", "ATOL", "PEN", "CAPE", "BAY", "BCH", "CST",
+  "LK", "LKS", "FLLS", "CNYN", "VAL", "DSRT", "GLCR",
+  "MT", "MTS", "PK", "PKS", "VLC",
+  "RSRT", "CSNO", "HTL", "STDM", "MUS", "MNMT", "CSTL", "HSTS", "UNIV", "CTRCM", "MALL", "PIER", "MAR",
+  "ADM1", "ADM2", "ADM3", "ADMD", "RGN", "PCL", "PCLI", "PCLD", "PCLS", "TERR", "CONT",
+]);
+/** With this many towns by the name, places that only start with it and are not towns are noise. */
+const ENOUGH_TOWNS = 5;
+
+/** What people write short. Each is also asked spelled out, because the service only matches what it is given. */
+const SHORT_WORDS: [RegExp, string][] = [
+  [/\bst\.?(?=\s|,|$)/g, "saint"],
+  [/\bft\.?(?=\s|,|$)/g, "fort"],
+  [/\bmt\.?(?=\s|,|$)/g, "mount"],
+];
+
+/**
+ * The ways to ask the service for what was typed: as typed, and with "st", "ft" and "mt"
+ * spelled out. "st. paul" alone finds St Paul's in England and nothing in Minnesota; "saint
+ * paul" finds the city of 300,000 (finding F24).
+ */
+export function placeQuerySpellings(normalized: string): string[] {
+  const out = new Set([normalized]);
+  let spelled = normalized;
+  for (const [short, long] of SHORT_WORDS) spelled = spelled.replace(short, long);
+  out.add(spelled);
+  return [...out];
+}
+
+/** A name for comparing: no accents, capitals, punctuation or hyphens, and the short words spelled out. */
+function canon(name: string): string {
+  let text = fold(name).replace(/[’']/g, "");
+  for (const [short, long] of SHORT_WORDS) text = text.replace(short, long);
+  return text.replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** Towns before everything else; a name that is exactly what was typed before a longer one; then the bigger place. Stable. */
+function rank(places: StoredPlace[], typed: string): StoredPlace[] {
+  const wanted = canon(typed.split(",")[0]);
+  const exact = (p: StoredPlace) => (canon(p.place.name) === wanted ? 1 : 0);
+  return [...places].sort((a, b) => Number(b.populated) - Number(a.populated) || exact(b) - exact(a) || b.population - a.population);
+}
+
 /** Lower-case, single spaces, no space before a comma: the form used as the cache key. */
 export function normalizePlaceQuery(query: string): string {
   return query.normalize("NFC").trim().replace(/\s+/g, " ").replace(/\s*,\s*/g, ", ").toLowerCase();
@@ -75,6 +128,8 @@ function toPlace(raw: unknown): StoredPlace | null {
   // Airports come from our own table, which has their codes.
   if (code === "AIRP") return null;
   const populated = code.startsWith("PPL");
+  // Not a town, and not a kind of place anyone plans a trip to. (No code at all is let through.)
+  if (!populated && code !== "" && !DESTINATION_FEATURES.has(code)) return null;
   const place = placeRefSchema.safeParse({
     kind: populated ? "city" : "venue",
     name: r.name,
@@ -107,16 +162,16 @@ async function fetchPlaces(query: string): Promise<StoredPlace[]> {
   const body = responseSchema.safeParse(await response.json());
   if (!body.success) throw new Error("Place search answered in an unexpected shape");
 
-  const wanted = fold(query.split(",")[0].trim());
-  const places = (body.data.results ?? []).map(toPlace).filter((p): p is StoredPlace => p !== null);
+  const found = (body.data.results ?? []).map(toPlace).filter((p): p is StoredPlace => p !== null);
+  // With plenty of towns by the name, a park or a lake that merely starts with it is noise
+  // ("Duluth Playground" under five Duluths); one that is called exactly that stays.
+  const wanted = canon(query.split(",")[0]);
+  const towns = found.filter((p) => p.populated).length;
+  const places = towns >= ENOUGH_TOWNS ? found.filter((p) => p.populated || canon(p.place.name) === wanted) : found;
   // The service does not order by size. Cities and towns before parks and lakes; a name that is
   // exactly what was typed before a longer one; then the bigger place. The sort is stable, so
   // ties keep the service's order.
-  const exact = (p: StoredPlace) => (fold(p.place.name) === wanted ? 1 : 0);
-  places.sort(
-    (a, b) => Number(b.populated) - Number(a.populated) || exact(b) - exact(a) || b.population - a.population,
-  );
-  return places;
+  return rank(places, query);
 }
 
 /**
@@ -137,11 +192,26 @@ export async function searchPlaces(query: string): Promise<PlaceSearchResult> {
   const airport = /^[a-z]{3}$/.test(normalized) ? airportByIata(normalized) : undefined;
   const leading = airport ? [airportPlace(airport)] : [];
 
-  const result = await cached<StoredPlace[]>(`places:v1:${normalized}`, CACHE_MS, () => fetchPlaces(normalized));
-  if (!result.ok) {
+  // As typed, and with "st", "ft" and "mt" spelled out: each asked (and remembered) by itself.
+  const asked = await Promise.all(placeQuerySpellings(normalized).map((spelling) => cached<StoredPlace[]>(`${CACHE_PREFIX}${spelling}`, CACHE_MS, () => fetchPlaces(spelling))));
+  const answered = asked.filter((result) => result.ok);
+  if (answered.length === 0) {
     // Our own table still knows the airport, whatever happened to the service.
     if (leading.length > 0) return { ok: true, places: leading, stale: true };
-    return { ok: false, places: [], reason: result.reason };
+    const failed = asked[0];
+    return { ok: false, places: [], reason: failed.ok ? "unavailable" : failed.reason };
   }
-  return { ok: true, places: [...leading, ...result.data.map((entry) => entry.place)], stale: result.stale };
+  // One list: the same place found under both spellings appears once.
+  const seen = new Set<string>();
+  const merged: StoredPlace[] = [];
+  for (const result of answered) {
+    for (const entry of result.data) {
+      const key = `${canon(entry.place.name)}|${entry.place.lat?.toFixed(3)}|${entry.place.lon?.toFixed(3)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(entry);
+    }
+  }
+  const places = answered.length > 1 ? rank(merged, normalized) : merged;
+  return { ok: true, places: [...leading, ...places.slice(0, RESULT_COUNT).map((entry) => entry.place)], stale: answered.some((result) => result.stale) || answered.length < asked.length };
 }

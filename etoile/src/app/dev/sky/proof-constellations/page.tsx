@@ -2,6 +2,7 @@ import { Constellation, ConstellationFigure } from "@/components/sky";
 import { PRESETS, figureFrame, type ConstellationOptions, type ConstellationStar, type StarState } from "@/lib/constellation";
 import { Chapter, Fig, GalleryNav, NightBox, Row } from "../parts";
 import { NAMES, christmasThings, proofPeople, proofThings } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/proof-constellations: the design's proof sheet "Constellations, at their extremes"
 // (design-final/proof-constellations.png), drawn again from the app's own components, row for
@@ -29,6 +30,9 @@ function Picture({ w, h, seed, stars, options, caption, frame, text }: { w: numb
 }
 
 export default function ProofConstellationsPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <main className="min-w-full bg-[#E4E7F0] px-4 pt-6 pb-14 dark:bg-bg rail:w-max rail:px-14 rail:pt-12">
       <GalleryNav current="/dev/sky/proof-constellations" />

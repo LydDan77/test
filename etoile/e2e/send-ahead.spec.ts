@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { signUpFreshAccount } from "./support/account";
 
 // Send ahead, on a phone. On a new plan with a stay recorded: send a box of gifts, see the day
@@ -10,6 +10,25 @@ import { signUpFreshAccount } from "./support/account";
 // No carrier's site is ever loaded: every request to one is answered here with an empty page.
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+// One development server is shared, and its live-reload channel reloads every open page whenever
+// anyone's compile lands (it can loop for minutes). Nothing here tests live reload, so these pages
+// take from that channel only what a page needs to start (React's own data, which is binary, and
+// the two greetings) and never ask it for updates. A production build has no such channel.
+async function keepOffLiveReload(context: BrowserContext): Promise<void> {
+  await context.routeWebSocket(/\/_next\/(webpack-)?hmr/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (typeof message === "string" && /"turbopack-subscribe"|"browser-logs"/.test(message)) return;
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (typeof message === "string" && !/"type":"(sync|turbopack-connected)"/.test(message)) return;
+      socket.send(message);
+    });
+  });
+}
+test.beforeEach(({ context }) => keepOffLiveReload(context));
 
 const OUTSIDE = /^https:\/\/([a-z0-9-]+\.)*(ups|fedex|usps|lugless|shipgo|luggageforward|luggagefree|amazon|booking|airbnb|vrbo|hotels|expedia|google)\.com\//;
 const ORLANDO = { kind: "city", name: "Orlando", region: "Florida", countryCode: "US", lat: 28.53834, lon: -81.37924, tz: "America/New_York" };
@@ -138,6 +157,14 @@ async function comeBack(page: Page): Promise<void> {
 
 /** Text read off the page, with its non-breaking spaces ("Dec 21" never breaks across a line) as plain ones. */
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** Presses something until what it leads to is there (the first press can land before the page's scripts have). */
+async function pressUntil(press: Locator, there: Locator): Promise<void> {
+  await expect(async () => {
+    if (!(await there.isVisible())) await press.click();
+    await expect(there).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 40_000 });
+}
 const heading = (page: Page, name: string | RegExp) => page.getByRole("heading", { level: 1, name });
 /** The Send ahead tile on the trip's own screen (the cover's star carries the same name). */
 const tileOf = (page: Page) => page.getByRole("region", { name: "Everything for this trip" }).getByRole("link", { name: /^Send ahead/ });
@@ -190,7 +217,8 @@ test("a new plan with a stay: send a box, see when and why, copy the label, add 
   await expect(when.getByText("Send it by this day")).toBeVisible();
   await expect(when.getByText(/^UPS Ground, \d business days?( plus \d for peak season)?\.$/)).toBeVisible();
   await expect(when.getByText("Cutting it close", { exact: true })).toBeVisible();
-  await expect(when.getByText("It arrives", { exact: true })).toBeVisible();
+  // (A rental with a weekend check-in cannot have it waiting: then it says so in the row itself.)
+  await expect(when.getByText(/^It arrives( \d+ days? after you)?$/)).toBeVisible();
   const sendBy = plain(await when.locator("b").first().innerText());
   expect(sendBy).toMatch(/^[A-Z][a-z]{2} \d{1,2}$/);
   // How it was worked out is there for whoever wants it.
@@ -250,7 +278,7 @@ test("a new plan with a stay: send a box, see when and why, copy the label, add 
   await page.getByRole("button", { name: "Save the tracking number" }).click();
 
   // On its way: the carrier is named, there is a link to follow it, and where it stands has changed.
-  await expect(heading(page, "1 box is on its way.")).toBeVisible();
+  await expect(heading(page, "The box is on its way.")).toBeVisible();
   await expect(region(page, "Follow it").getByRole("link", { name: "Track on UPS" })).toHaveAttribute("href", "https://www.ups.com/track?loc=en_US&tracknum=1Z999AA10123456784");
   await expect(standing(page, "On its way")).toHaveAttribute("aria-pressed", "true");
   await expect(standing(page, "Planned")).toHaveAttribute("aria-pressed", "false");
@@ -261,7 +289,7 @@ test("a new plan with a stay: send a box, see when and why, copy the label, add 
   await expect(heading(page, "Check on the box.")).toBeVisible();
   await expect(standing(page, "A problem")).toHaveAttribute("aria-pressed", "true");
   await standing(page, "On its way").click();
-  await expect(heading(page, "1 box is on its way.")).toBeVisible();
+  await expect(heading(page, "The box is on its way.")).toBeVisible();
 
   // --- "It arrived" settles it.
   await page.getByRole("button", { name: "It arrived", exact: true }).click();
@@ -291,8 +319,11 @@ test("the example plan: the box that is on its way reads correctly", async ({ pa
   const lands = (plain(await tile.innerText()).match(/arrives ([A-Z][a-z]{2} \d{1,2})/) ?? [])[1];
 
   await open(page, `${plan}/send-ahead`);
-  await expect(heading(page, "1 box is on its way.")).toBeVisible();
-  await expect(page.getByText(`It should arrive ${lands}.`)).toBeVisible();
+  await expect(heading(page, "The box is on its way.")).toBeVisible();
+  // A box on its way is settled, so it is no longer one of the trip's things left: the screen
+  // says it in its own words, and the day it lands is in "When it lands".
+  await expect(page.getByText("It should arrive", { exact: true })).toBeVisible();
+  expect(lands).toMatch(/^[A-Z][a-z]{2} \d{1,2}$/);
   // A thing that is settled in the flow has no step line.
   await expect(page.getByRole("list", { name: /^Step/ })).toHaveCount(0);
 
@@ -318,12 +349,20 @@ test("the example plan: the box that is on its way reads correctly", async ({ pa
   await expect(page.getByRole("button", { name: "It arrived", exact: true })).toBeVisible();
 
   // The way home is planned at one tap, with its own days.
-  await page.getByRole("button", { name: "Plan the way home" }).click();
-  await expect(heading(page, /^Send the box by [A-Z][a-z]{2}\s\d{1,2}\.$/)).toBeVisible();
+  await pressUntil(page.getByRole("button", { name: "Plan the way home" }), heading(page, /^Send the box by [A-Z][a-z]{2}\s\d{1,2}\.$/));
   const days = region(page, "When to hand it over");
-  await expect(days.getByText("Hand it over this day")).toBeVisible();
+  await expect(days.getByText(/^Hand it over (by )?this day$/)).toBeVisible();
   await expect(days.getByText("Back home by")).toBeVisible();
-  await expect(days.getByText(/^You check out on /)).toBeVisible();
+  await expect(days.getByText(/^You leave on /)).toBeVisible();
+  // The day to hand it over is counted back from the day she leaves: it is never a day after
+  // she has gone home (F14). The example's stay ends 31 days from the day the account was made.
+  const handOver = plain(await days.locator("b").first().innerText());
+  const whileThere = Array.from({ length: 8 }, (_, back) => written(daysFromNow(31 - back)).replace(/^[A-Z][a-z]{2} /, ""));
+  const afterLeaving = Array.from({ length: 8 }, (_, on) => written(daysFromNow(32 + on)).replace(/^[A-Z][a-z]{2} /, ""));
+  expect(whileThere).toContain(handOver);
+  expect(afterLeaving).not.toContain(handOver);
+  // What comes home in it is hers to say: the way out's "Wrapped gifts" is not copied onto it.
+  await expect(region(page, "Box of gifts home").getByText("You didn’t say what’s inside")).toBeVisible();
 
   // With two things, the tool opens on the list: each one, where it is, when it lands, with Change.
   await open(page, `${plan}/send-ahead`);
@@ -347,8 +386,7 @@ test("somewhere that will hold it, and her own mail while she is away", async ({
 
   // --- A suitcase, sent to a carrier's counter instead of the house.
   await open(page, `${plan}/send-ahead?step=what`);
-  await page.getByRole("link", { name: /^Clothes or a suitcase/ }).click();
-  await expect(heading(page, "What’s going in the bag?")).toBeVisible();
+  await pressUntil(page.getByRole("link", { name: /^Clothes or a suitcase/ }), heading(page, "What’s going in the bag?"));
   await page.getByRole("button", { name: "One more bag" }).click();
   await page.getByRole("button", { name: "Next: where and when" }).click();
   await expect(heading(page, "Where should the 2 bags be waiting?")).toBeVisible();
@@ -385,6 +423,19 @@ test("somewhere that will hold it, and her own mail while she is away", async ({
   await expect(carriers.getByRole("link", { name: /^UPS:/ })).toBeVisible();
   await expect(carriers.getByRole("link", { name: /^FedEx:/ })).toHaveCount(0);
 
+  // --- Another address: an empty form says what it lacks, field by field, and never that the thing is gone (F39).
+  await open(page, `${plan}/send-ahead`);
+  await page.getByRole("link", { name: /^Change 2 suitcases/i }).click();
+  await page.getByRole("link", { name: "Change going to" }).click();
+  await page.getByRole("link", { name: "Change waiting at" }).click();
+  await page.getByRole("link", { name: /^Somewhere else/ }).click();
+  await expect(heading(page, "Where is it going?")).toBeVisible();
+  await page.getByRole("button", { name: "Save this place" }).click();
+  await expect(page.getByText("Choose what kind of place it is.").first()).toBeVisible();
+  await expect(page.getByText("Add the name of the place, like Hotel Aurora or Grandma’s house.").first()).toBeVisible();
+  await expect(page.getByText("Add the address, with the city, state and ZIP code.").first()).toBeVisible();
+  await expect(page.getByText(/no longer on this trip/)).toHaveCount(0);
+
   // --- Her own mail: the trip's days are filled in, with the official page to open.
   await open(page, `${plan}/send-ahead?step=mail`);
   await expect(heading(page, "Your mail while you’re away.")).toBeVisible();
@@ -392,8 +443,10 @@ test("somewhere that will hold it, and her own mail while she is away", async ({
   const fits = region(page, "What fits this trip");
   await expect(fits.getByRole("heading", { name: "Hold your mail" })).toBeVisible();
   await expect(fits.getByRole("link", { name: "Ask USPS to hold your mail" })).toHaveAttribute("href", "https://www.usps.com/manage/hold-mail.htm");
-  await fits.getByRole("button", { name: /^Remind me / }).click();
+  // The plan already carries "Hold the mail" on its to-do list: that IS the reminder, and no
+  // second to-do about the same thing is offered (F37).
   await expect(fits.getByText(/^On your to-do list for /)).toBeVisible();
+  await expect(fits.getByRole("button", { name: /^Remind me / })).toHaveCount(0);
   await fits.getByText("Other things the post office can do", { exact: true }).click();
   await expect(fits.getByRole("link", { name: "See Premium Forwarding on USPS" })).toHaveAttribute("href", "https://www.usps.com/manage/forward-premium.htm");
   await expect(fits.getByRole("link", { name: "Sign up for Informed Delivery on USPS" })).toBeVisible();

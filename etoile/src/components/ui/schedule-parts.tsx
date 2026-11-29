@@ -1,4 +1,4 @@
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Standalone } from "@/components/shell/chrome";
 import { cx } from "./cx";
@@ -11,13 +11,105 @@ import { tidy } from "./text";
 // tall, a bold line and a quiet one, a chevron when it goes somewhere), the tick of a finished
 // thing, the underlined link beside a heading. See them at /dev/kit/schedule.
 //
+//   <DayHead>      the heading of a day of the schedule, with its "Add" link (44 by 44 at least)
+//   <QuietDays>    a day, or a run of days, with nothing on it: one quiet line and its "Add" link
+//   <StopGroup>    a stop that opens: a day's travel said once, with each flight inside it
 //   <DayChoice>    a day to pick: its date block, what is on it so far, a chevron
 //   <StopFoot>     the line under a stop's words: where it stands, and <ChangeWord>
 //   <ChangeWord>   the word "Change" on a row that is itself the way to change the thing
 //   <TodoRow>      a thing to do: its tick, what it is, who has it and by when, and Change
 //   <TickButton>   the tick itself: one press marks it done, another brings it back
+//   <TickMark>     the same tick where it cannot be pressed: its own tool did the job
 //   <PrintSheet>   a page for a printer: ink on white, no app around it (<PrintPaper> is the sheet alone)
 //   <PrintDay>, <PrintStop>   a day and its stops on that page
+
+// --- a day of the schedule ------------------------------------------------------------------------
+
+/** The underlined link at the end of a day's line. Never under 44px either way, however short its word. */
+const DAY_LINK = "inline-flex min-h-11 min-w-11 flex-none items-center justify-end pl-3 text-15 font-bold whitespace-nowrap text-ink underline decoration-star-ink decoration-2 underline-offset-4";
+
+type DayLink = { label: string } & PressableProps;
+
+/**
+ * The heading of a day of the schedule: "Mon Dec 21" at 20px bold, a small tag beside it when
+ * it is today, and at the end of the line the link that adds something to that day. The link
+ * is a section heading's underlined link, with a target that is 44px wide even for a word as
+ * short as "Add".
+ *
+ *   <DayHead id="h-d-2026-12-21" title="Mon Dec 21" tag={<Tag>Today</Tag>}
+ *     add={{ href: …, label: "Add", "aria-label": "Add something to Mon Dec 21" }} />
+ */
+export function DayHead({ id, title, tag, add, className }: { id: string; /** "Mon Dec 21" */ title: ReactNode; /** A small <Tag> beside the day: "Today". */ tag?: ReactNode; add?: DayLink; className?: string }) {
+  const { label, ...target } = add ?? { label: "" };
+  return (
+    <div className={cx("mb-1.5 flex min-h-11 items-center justify-between gap-3", className)}>
+      <h2 id={id} className="flex flex-wrap items-center gap-x-2 text-20 leading-[1.25] font-bold tracking-[-0.01em]">
+        {tidy(title)}
+        {tag}
+      </h2>
+      {add ? (
+        <Pressable {...(target as PressableProps)} className={DAY_LINK}>
+          {label}
+        </Pressable>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A day, or several days in a row, with nothing on them: one quiet line instead of a heading
+ * and an empty card each. The days are said at 17px in supporting ink (a heading is for a day
+ * that has something), then "Nothing yet", then the link that adds something.
+ *
+ *   <QuietDays id="g-2026-12-22" title="Tue Dec 22 to Wed Dec 23" add={{ href: …, label: "Add", "aria-label": "…" }} />
+ */
+export function QuietDays({ id, title, note = "Nothing yet", add, className }: { id: string; /** "Fri Dec 25", or "Tue Dec 22 to Wed Dec 23". */ title: ReactNode; note?: ReactNode; add?: DayLink; className?: string }) {
+  const { label, ...target } = add ?? { label: "" };
+  return (
+    <div className={cx("flex min-h-11 items-center justify-between gap-3", className)}>
+      <h2 id={id} className="text-17 leading-[1.3] font-bold text-ink-2">
+        {tidy(title)}
+        <span className="font-normal"> · {tidy(note)}</span>
+      </h2>
+      {add ? (
+        <Pressable {...(target as PressableProps)} className={DAY_LINK}>
+          {label}
+        </Pressable>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A stop that opens: the travel of a day said once ("Everyone flies in · 3 flights"), with
+ * each flight as a row of its own inside. It has the shape of a <StopRow> (the time, a bold
+ * line, a quiet one) and ends with a chevron that turns when it is open. Put it in a <RowList>
+ * among the day's other stops, and <StopRow>s inside it.
+ *
+ * It is a native <details>: it opens before the page's scripts arrive, by keyboard (Enter or
+ * Space) and for a screen reader, which says whether it is open.
+ *
+ *   <StopGroup time={<Time … variant="lockup" size="s" />} title="Everyone flies in" sub="3 flights · the last lands 6:50 PM">
+ *     <StopRow href={…} time={…} title="Ruth and Walt land" sub="AS 1054 from Seattle" />
+ *   </StopGroup>
+ */
+export function StopGroup({ time, title, sub, tag, open = false, className, children }: { /** The time, both ways: <Time variant="lockup" size="s" … />. */ time: ReactNode; title: ReactNode; sub?: ReactNode; /** A status under the words. */ tag?: ReactNode; /** Start opened. */ open?: boolean; className?: string; /** The stops inside, as <StopRow>s. */ children: ReactNode }) {
+  return (
+    // A named group: a fold around the day (the days before today) is a <details> too, and its "open" is not this one's.
+    <details open={open || undefined} className={cx("group/stops", className)}>
+      <summary className="flex min-h-[72px] w-full cursor-pointer list-none items-start gap-3 py-[13px] text-left select-none [&::-webkit-details-marker]:hidden">
+        <span className="w-[5.125rem] flex-none">{time}</span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <b className="text-17 leading-[1.3]">{tidy(title)}</b>
+          {sub ? <span className="text-15 text-ink-2">{tidy(sub)}</span> : null}
+          {tag ? <span className="mt-[5px]">{tag}</span> : null}
+        </span>
+        <ChevronDown className="size-5 flex-none self-center text-ink-3 motion:transition-transform motion:duration-[160ms] group-open/stops:rotate-180" strokeWidth={2} aria-hidden="true" />
+      </summary>
+      <div className="mb-3 divide-y divide-line rounded-tile bg-surface-2 px-3">{children}</div>
+    </details>
+  );
+}
 
 // --- a day to pick --------------------------------------------------------------------------------
 
@@ -98,6 +190,22 @@ export function TickButton({ done, label, busy = false, className, ...rest }: { 
         <Check className={cx("size-4", !done && "opacity-0")} strokeWidth={3} />
       </span>
     </button>
+  );
+}
+
+/**
+ * The same tick where it cannot be pressed: a thing to do that its own tool has already done
+ * ("Arrange airport pickups", once Rides has everyone covered). It takes the tick's place in a
+ * <TodoRow>, so the rows line up; `label` says it for a screen reader ("Done in Rides").
+ */
+export function TickMark({ label, className }: { /** What it means, for a screen reader. */ label: string; className?: string }) {
+  return (
+    <span className={cx("grid size-11 flex-none place-items-center", className)}>
+      <span aria-hidden="true" data-mark="" className="grid size-7 place-items-center rounded-full bg-primary text-on-primary">
+        <Check className="size-4" strokeWidth={3} />
+      </span>
+      <span className="sr-only">{label}</span>
+    </span>
   );
 }
 

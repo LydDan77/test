@@ -58,7 +58,7 @@ test("a fresh account's Home: the greeting, the example on its plate, and the on
   await expect(hero).toBeVisible();
   await expect(hero.getByRole("heading", { name: "Hartley Family Christmas" })).toBeVisible();
   await expect(hero.getByText(/Example · 9 people · 23 days to go/)).toBeVisible();
-  await expect(hero.getByText("9 things left")).toBeVisible();
+  await expect(hero.getByText("8 things left")).toBeVisible();
   // The constellation says what it shows, in words, and its gold tag is a link to the thing.
   await expect(hero.getByRole("link", { name: /Car.*needs you/i }).first()).toHaveAttribute("href", /\/plans\/[^/]+\/car$/);
 
@@ -247,13 +247,13 @@ test("with no plans at all, Home is the first run; the example can be looked aro
   await expect(clocks.getByRole("link", { name: /Add a place/ })).toHaveAttribute("href", "/clocks");
   // No plate of a trip, no tiles, no Heads up: there is nothing for them to be about.
   await expect(page.getByRole("region", { name: /^Bookings for/ })).toHaveCount(0);
-  await expect(page.getByText("9 things left")).toHaveCount(0);
+  await expect(page.getByText("8 things left")).toHaveCount(0);
 
   // The other way on: look around the example. One press brings it back and opens it.
   await page.getByRole("button", { name: "Look around the example" }).click();
   await expect(page).toHaveURL(/\/plans\/[^/]+$/);
   await page.goto("/");
-  await expect(plate(page).getByText("9 things left")).toBeVisible();
+  await expect(plate(page).getByText("8 things left")).toBeVisible();
 
   expect(complaints.filter((line) => /hydrat/i.test(line)), complaints.join("\n")).toEqual([]);
 });
@@ -268,10 +268,10 @@ test.describe("at 1440 wide", () => {
 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Good (morning|afternoon|evening)|Hello), Lydia\.$/);
     const hero = plate(page);
-    await expect(hero.getByText("9 things left")).toBeVisible();
+    await expect(hero.getByText("8 things left")).toBeVisible();
     await expect(hero.getByRole("link", { name: "Find a minivan" })).toHaveAttribute("href", /\/plans\/[^/]+\/car$/);
     // The figure says, in words, what is lit and what is not; its gold tag is the link to the thing.
-    await expect(hero.getByRole("group", { name: /as a constellation\. Three stars are lit: .+ Nine are still dark: Car, / })).toBeVisible();
+    await expect(hero.getByRole("group", { name: /as a constellation\. Four stars are lit: .+ Eight are still dark: Car, / })).toBeVisible();
     await expect(hero.getByRole("link", { name: "Car, needs you" }).first()).toHaveAttribute("href", /\/plans\/[^/]+\/car$/);
 
     const clocks = section(page, "World clock");

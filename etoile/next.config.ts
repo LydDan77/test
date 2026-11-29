@@ -33,6 +33,12 @@ const contentSecurityPolicy = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+// The keepsake picture is markup: an SVG built from the names people typed, served from the
+// app's own address. Opened by itself it is a document, so it gets a policy of its own under
+// which nothing can run and nothing can load: a second line behind the escaping in
+// keepsakeSvg() (finding S15). Its typefaces are inside it as data, and its styles are inline.
+const keepsakePolicy = ["default-src 'none'", "style-src 'unsafe-inline'", "font-src data:", "img-src data:", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"].join("; ");
+
 const securityHeaders = [
   { key: "Content-Security-Policy", value: contentSecurityPolicy },
   // Never let another site put these pages in a frame. (frame-ancestors says the same to
@@ -61,6 +67,13 @@ const nextConfig: NextConfig = {
   // <Link href> and router.push() are type-checked against the routes that exist.
   typedRoutes: true,
 
+  experimental: {
+    // Development only. The development server keeps its work in memory and on disk
+    // (.next/dev/cache); with eighty routes and several people working at once it grew past
+    // 10 GB within minutes and was killed. "full" drops what it can after every snapshot.
+    turbopackMemoryEviction: "full",
+  },
+
   // Hide the floating development badge so scripts/shot.mjs screenshots show only the app.
   // Compile and runtime errors are still shown.
   devIndicators: false,
@@ -83,9 +96,19 @@ const nextConfig: NextConfig = {
   // Do not announce the framework.
   poweredByHeader: false,
 
-  // Headers every response carries.
+  // Nothing in the app uses next/image, so its optimizer (/_next/image) is switched off. Left
+  // on, it fetches any local path for anyone who asks and keeps the result for hours: a page's
+  // preview picture went on being served from there after the page was taken down or put
+  // behind a passcode (finding S4). With `unoptimized` the address answers 404; the empty
+  // pattern lists refuse every source should the optimizer ever be switched back on by mistake.
+  images: { unoptimized: true, localPatterns: [], remotePatterns: [] },
+
+  // Headers every response carries. For the same header a later rule wins over an earlier one.
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/plans/:planId/keepsake", headers: [{ key: "Content-Security-Policy", value: keepsakePolicy }] },
+    ];
   },
 
   turbopack: {

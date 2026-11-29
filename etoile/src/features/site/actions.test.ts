@@ -260,9 +260,40 @@ describe("the page’s address", () => {
     expect(await findGuestByToken("hartley-xmas-at-the-lake", mine.parties[1].guestToken)).not.toBeNull();
     await savePageAddress(null, form({ planId, address: mine.site!.slug }));
   });
+
+  it("writes the address from where the app is really served, never from a fixed name (P22)", async () => {
+    const planId = mine.plan.id;
+    requestHeaders.set("host", "localhost:3000");
+    expect(await checkPageAddress(null, form({ planId, address: "Hartley Xmas" }))).toMatchObject({ ok: true, address: "localhost:3000/hartley-xmas" });
+    expect(await checkPageAddress(null, form({ planId, address: theirs.site!.slug }))).toMatchObject({ ok: false, error: `Someone already has localhost:3000/${theirs.site!.slug}. Try adding a year or a place.` });
+    requestHeaders.set("x-forwarded-host", "plans.example.org");
+    expect(await checkPageAddress(null, form({ planId, address: "Hartley Xmas" }))).toMatchObject({ ok: true, address: "plans.example.org/hartley-xmas" });
+  });
+
+  it("keeps an address she has given up out of every other account’s reach, and free for her (S17)", async () => {
+    const before = mine.site!.slug;
+    expect(await savePageAddress(null, form({ planId: mine.plan.id, address: "hartley-new-year" }))).toMatchObject({ ok: true, slug: "hartley-new-year" });
+    // Straight away, another account asks for the address the family's links were sent with.
+    currentUser.id = theirs.plan.ownerId;
+    expect(await checkPageAddress(null, form({ planId: theirs.plan.id, address: before }))).toMatchObject({ ok: false, error: expect.stringContaining("already has") });
+    expect(await savePageAddress(null, form({ planId: theirs.plan.id, address: before }))).toMatchObject({ ok: false, fieldErrors: { address: [expect.any(String)] } });
+    expect((await siteOf(theirs)).slug).toBe(theirs.site!.slug);
+    // She can go back to it herself, whenever she likes.
+    currentUser.id = lydiaId;
+    expect(await checkPageAddress(null, form({ planId: mine.plan.id, address: before }))).toMatchObject({ ok: true, same: false });
+    expect(await savePageAddress(null, form({ planId: mine.plan.id, address: before }))).toMatchObject({ ok: true, slug: before });
+    expect((await siteOf(mine)).slug).toBe(before);
+  });
 });
 
 describe("savePagePasscode", () => {
+  it("refuses a passcode that would fall to plain counting, and says what to do instead (S3)", async () => {
+    const planId = mine.plan.id;
+    expect(await savePagePasscode(null, form({ planId, on: "1", passcode: "1234" }))).toMatchObject({ ok: false, fieldErrors: { passcode: ["Use at least 6 letters or numbers. A short one is easy to guess."] } });
+    expect(await savePagePasscode(null, form({ planId, on: "1", passcode: "122519" }))).toMatchObject({ ok: false, fieldErrors: { passcode: [expect.stringContaining("at least 8 numbers")] } });
+    expect(await siteOf(mine)).toMatchObject({ access: "link", passcodeHash: null });
+  });
+
   it("sets a passcode that a visitor must then enter, and takes it off again", async () => {
     const planId = mine.plan.id;
     expect(await savePagePasscode(null, form({ planId, on: "1", passcode: "abc" }))).toMatchObject({ ok: false, fieldErrors: { passcode: [expect.stringContaining("at least")] } });

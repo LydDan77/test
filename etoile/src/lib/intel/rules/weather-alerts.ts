@@ -112,6 +112,7 @@ export function weatherAlertsRule(facts: WeatherAlertsInput, alerts: PlanSignals
         category: "weather",
         severity,
         bucket: { rank: SEVERITY_RANK[severity], label: `${alert.severity} ${alert.urgency}` },
+        // The event's name is the weather service's own text and can run on: this one may be cut.
         headline: clip(`${alert.event} in ${signal.label}${until} (${DATA_SOURCES.weatherAlerts.name})${ROLE_SUFFIX[signal.role]}.`, 110),
         detail: [overBeforehand ? "It is due to end before you are there." : null, firstSentence(alert.instruction) ?? firstSentence(alert.description)].filter(Boolean).join(" ") || null,
         why: isAirport ? `For your flight through ${signal.label} on ${dayText(signal.dates.from)}` : `For your time in ${signal.label}`,

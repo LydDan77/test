@@ -28,6 +28,8 @@ type Kind = "place" | "airport";
 
 const DEBOUNCE_MS = 180;
 const MIN_LENGTH = 2;
+/** A search that has not answered by now is not going to: say so, and let her go on with what she typed. */
+const GIVE_UP_MS = 8000;
 const TROUBLE = "We couldn’t search just now. Try again in a moment.";
 
 function airportTitle(place: PlaceRef): string {
@@ -116,15 +118,30 @@ function Lookup({
   useEffect(() => {
     if (!searching) return;
     const controller = new AbortController();
+    let left = false; // she typed on, or closed the list: this answer is no longer wanted
+    let waited: ReturnType<typeof setTimeout> | undefined;
+    const trouble = () => setResult({ query, state: "error", items: [], message: TROUBLE });
     const timer = setTimeout(() => {
+      // "Searching…" never stands for ever: a search that does not answer is given up on.
+      waited = setTimeout(() => {
+        if (left) return;
+        left = true;
+        controller.abort();
+        trouble();
+      }, GIVE_UP_MS);
       search(kind, query, controller.signal)
-        .then(setResult)
+        .then((found) => {
+          if (!left) setResult(found);
+        })
         .catch(() => {
-          if (!controller.signal.aborted) setResult({ query, state: "error", items: [], message: TROUBLE });
-        });
+          if (!left) trouble();
+        })
+        .finally(() => clearTimeout(waited));
     }, DEBOUNCE_MS);
     return () => {
+      left = true;
       clearTimeout(timer);
+      clearTimeout(waited);
       controller.abort();
     };
   }, [kind, query, searching]);
@@ -210,10 +227,20 @@ function Lookup({
 
   const showList = searching && (options.length > 0 || message !== null);
 
+  // In a sheet the field can be near the foot of the paper, and the list opens under it: when
+  // it opens, the sheet is scrolled so the list is in view. (Only in a sheet. A page is never
+  // scrolled for the list: see above.)
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (showList && panel?.closest("dialog")) panel.scrollIntoView({ block: "nearest" });
+  }, [showList, options.length]);
+
   return (
     <FieldFrame label={label} optional={optional} hint={hint} error={error} className={className}>
       {(wire) => (
-        <span className="relative block">
+        // data-lookup: a sheet that holds one of these stands tall, so the list has room (ui/sheet-paper)
+        <span data-lookup="" className="relative block">
           <Icon className={cx("pointer-events-none absolute top-[18px] left-4 size-5", disabled ? "text-ink-3" : "text-ink-2")} strokeWidth={2} aria-hidden="true" />
           <input
             ref={inputRef}
@@ -263,6 +290,7 @@ function Lookup({
           {/* The panel under the field: a sentence when there is one to say (it is not a row, so
               it stands outside the listbox), then the rows. */}
           <div
+            ref={panelRef}
             hidden={!showList}
             // A press on the panel must not take focus from the field.
             onMouseDown={(event) => event.preventDefault()}

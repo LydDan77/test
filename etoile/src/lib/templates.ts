@@ -410,7 +410,9 @@ const REPLY_DEADLINE_DAYS: Record<TemplateKey, number | null> = {
 // Sections on by default, in order (product spec 9.2). "rsvp" on a trip and "map" anywhere are
 // decided per plan in buildSections().
 const SECTIONS_ON: Record<TemplateKey, SiteSectionType[]> = {
-  family_event: ["cover", "details", "schedule", "rsvp", "stay", "getting_there", "who", "bring", "weather", "faq", "contact"],
+  // "local_time" is on for a get-together too: the family's page is drawn with its clock ("Right
+  // now in Orlando", 5-page.png), and the clock follows this switch and no other (finding F40).
+  family_event: ["cover", "details", "schedule", "rsvp", "stay", "getting_there", "who", "bring", "weather", "local_time", "faq", "contact"],
   trip: ["cover", "details", "schedule", "rsvp", "stay", "getting_there", "who", "bring", "weather", "local_time", "map", "contact"],
   work_travel: ["cover", "details", "schedule", "stay", "getting_there", "local_time", "weather", "links", "contact"],
   work_event: [

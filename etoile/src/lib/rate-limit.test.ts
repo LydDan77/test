@@ -8,6 +8,8 @@ import {
   rateLimit,
   rateLimitDisabled,
   rateLimitKey,
+  rateLimitUsed,
+  refundRateLimit,
   resetRateLimit,
 } from "./rate-limit";
 
@@ -95,6 +97,47 @@ describe("rateLimit", () => {
     expect(refused.ok).toBe(false);
     expect(refused.retryAfterMs).toBeGreaterThan(MINUTE - 5000);
     expect(refused.retryAfterMs).toBeLessThanOrEqual(MINUTE);
+  });
+});
+
+describe("looking without counting, and giving one back", () => {
+  it("reads how much of a window is used without using any of it", async () => {
+    const key = rateLimitKey("test-used", "a");
+    const options = { limit: 3, windowMs: 10 * MINUTE };
+    expect(await rateLimitUsed(key, { windowMs: options.windowMs, now: at(0) })).toEqual({ count: 0, retryAfterMs: 0 });
+    await rateLimit(key, { ...options, now: at(0) });
+    await rateLimit(key, { ...options, now: at(1000) });
+    // Looking, however often, counts nothing.
+    for (let i = 0; i < 5; i++) expect(await rateLimitUsed(key, { windowMs: options.windowMs, now: at(2000) })).toEqual({ count: 2, retryAfterMs: 10 * MINUTE - 2000 });
+    expect(await rateLimit(key, { ...options, now: at(3000) })).toMatchObject({ ok: true, remaining: 0 });
+    // A window that has ended counts as nothing.
+    expect(await rateLimitUsed(key, { windowMs: options.windowMs, now: at(10 * MINUTE) })).toEqual({ count: 0, retryAfterMs: 0 });
+  });
+
+  it("gives one attempt back, never below zero, without moving the window", async () => {
+    const key = rateLimitKey("test-refund", "a");
+    const options = { limit: 2, windowMs: 10 * MINUTE };
+    await rateLimit(key, { ...options, now: at(0) });
+    await rateLimit(key, { ...options, now: at(1000) });
+    expect(await rateLimit(key, { ...options, now: at(2000) })).toMatchObject({ ok: false });
+    await refundRateLimit(key); // 3 -> 2
+    await refundRateLimit(key); // 2 -> 1
+    expect(await rateLimit(key, { ...options, now: at(3000) })).toEqual({ ok: true, remaining: 0, retryAfterMs: 10 * MINUTE - 3000 });
+    for (let i = 0; i < 5; i++) await refundRateLimit(key);
+    expect(await rateLimitUsed(key, { windowMs: options.windowMs, now: at(4000) })).toEqual({ count: 0, retryAfterMs: 10 * MINUTE - 4000 });
+    // A key nobody has counted against is left alone.
+    await expect(refundRateLimit(rateLimitKey("test-refund", "nobody"))).resolves.toBeUndefined();
+  });
+
+  it("with limits switched off, nothing is used and nothing is refunded", async () => {
+    const key = rateLimitKey("test-used-off", "a");
+    await rateLimit(key, { limit: 3, windowMs: 10 * MINUTE });
+    process.env.RATE_LIMIT_DISABLED = "1";
+    expect(await rateLimitUsed(key, { windowMs: 10 * MINUTE })).toEqual({ count: 0, retryAfterMs: 0 });
+    await refundRateLimit(key);
+    process.env.RATE_LIMIT_DISABLED = "0";
+    expect((await rateLimitUsed(key, { windowMs: 10 * MINUTE })).count).toBe(1);
+    await expect(rateLimitUsed(key, { windowMs: Number.NaN })).rejects.toThrow(RangeError);
   });
 });
 

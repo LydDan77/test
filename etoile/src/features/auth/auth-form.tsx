@@ -10,6 +10,12 @@ import type { AuthFormState } from "./actions";
 // button that says what it does, and a mistake explained in a sentence beside its field
 // (never red, never colour alone).
 //
+// Each mistake is said once, in the app's own words. The browser's own bubbles ("Please
+// lengthen this text to 10 characters or more") are switched off (noValidate): the server
+// checks the same things and answers with a sentence under the field, which is spoken as it
+// appears. The line above the button is only for a failure that belongs to no field (a wrong
+// email or password, too many tries): when a field carries the sentence, it is not repeated.
+//
 // What must stay as it is, whatever else changes: scripts/shot.mjs and the shared steps in
 // e2e/support/account.ts find this form by its password field and its inputs by their type
 // (password, email, text), not by labels or button names. Keep it ONE <form> that contains the
@@ -42,6 +48,13 @@ function useBrowserLocale(): string {
   );
 }
 
+/** A field's message as a finished sentence: "Enter your name" is given its full stop. */
+function sentence(message: string | undefined): string | undefined {
+  const words = message?.trim();
+  if (!words) return undefined;
+  return /[.!?…]$/.test(words) ? words : `${words}.`;
+}
+
 export function AuthForm({
   action,
   mode,
@@ -55,10 +68,13 @@ export function AuthForm({
   const [state, formAction, pending] = useActionState(action, null);
   const timeZone = useBrowserTimeZone();
   const locale = useBrowserLocale();
-  const fieldError = (field: string) => state?.fieldErrors?.[field]?.[0];
+  const fieldError = (field: string) => sentence(state?.fieldErrors?.[field]?.[0]);
+  // The fields this form shows. A failure about one of them is said there, and only there.
+  const fields = mode === "sign-up" ? ["name", "email", "password"] : ["email", "password"];
+  const saidByAField = fields.some((field) => fieldError(field));
 
   return (
-    <form action={formAction} className="flex w-full flex-col">
+    <form action={formAction} noValidate className="flex w-full flex-col">
       <FieldStack>
         {mode === "sign-up" && (
           <>
@@ -95,7 +111,7 @@ export function AuthForm({
       {/* Where to go after signing in. The action validates it again (safeNextPath). */}
       {mode === "sign-in" && <input type="hidden" name="next" value={next ?? "/"} readOnly />}
       {/* role="alert" announces the message when it appears. An icon and a sentence in ink. */}
-      {state && !state.ok && (
+      {state && !state.ok && !saidByAField && (
         <p role="alert" className="mt-5 flex items-start gap-2 text-15 font-semibold text-ink">
           <CircleAlert className="mt-px size-5 flex-none" strokeWidth={2} aria-hidden="true" />
           <span>{state.error}</span>

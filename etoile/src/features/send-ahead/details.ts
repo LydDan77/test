@@ -15,6 +15,7 @@ import {
   isServiceKey,
   isStaffedProperty,
   parseUsZip,
+  sendAheadDefaultsFromStay,
   pickupPointOption,
   recommendProviders,
   servicesOf,
@@ -24,10 +25,11 @@ import {
   withParcelStatus,
   type PickupPointKey,
   type ServiceKey,
+  type SendAheadDefaults,
   type ServiceProvider,
 } from "@/lib/shipping";
 import type { LocalDate } from "@/lib/time";
-import { destinationOf, labelOf, wayHomeOf, type SendView, type Sender, type Stage } from "./model";
+import { destinationOf, labelOf, savedStay, wayHomeOf, type SendView, type Sender, type Stage, type Stay } from "./model";
 
 /** The kinds of place she can say an address of her own is. */
 export const OTHER_PLACES = ["hotel", "vacation_rental", "relative_home", "resort", "conference_venue", "cruise_precruise_hotel"] as const satisfies readonly ShipmentDestinationType[];
@@ -132,15 +134,22 @@ function crossesBorder(home: Pick<PlaceRef, "countryCode">, place: Pick<PlaceRef
 
 const flat = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+/** A stay of the plan and what it already answers: the one the plan is built around, or another she saved (by its id). */
+function stayAnswers(view: SendView, sender: Sender, stayId?: string | null): { known: SendAheadDefaults; stay: Stay } | null {
+  const usual = view.sendAhead.stayBookingId;
+  const stay = savedStay(view.data, stayId ?? usual);
+  if (!stay) return null;
+  const known = stay.id === usual ? view.sendAhead.defaults : sendAheadDefaultsFromStay(stay.details, sender.home);
+  return known ? { known, stay } : null;
+}
+
 /**
  * What the stay already says about packages, as a send-ahead's answers. The address is kept
  * only when the property gave one of its own (a package room, a receiving dock): the stay's
  * plain address is read from the stay itself, so it follows the stay when that changes.
  */
-function answersFromStay(view: SendView): NonNullable<ShipmentDetails["propertyAnswers"]> {
-  const known = view.sendAhead.defaults;
-  const stay = view.sendAhead.stayBookingId ? view.data.bookings.find((booking) => booking.id === view.sendAhead.stayBookingId && booking.kind === "lodging") : undefined;
-  const policy = stay?.details.kind === "lodging" ? stay.details.packagePolicy : undefined;
+function answersFromStay(known: SendAheadDefaults | null, stay: Stay | undefined): NonNullable<ShipmentDetails["propertyAnswers"]> {
+  const policy = stay?.details.packagePolicy;
   // The same street and ZIP code as the stay's own address is the stay's own address, however the state is spelled.
   const street = flat((known?.place?.addressLines ?? [])[0] ?? "");
   const zip = known?.place?.postalCode ?? "";
@@ -192,7 +201,7 @@ export function newDetails(view: SendView, sender: Sender, input: { kind: Shipme
       ...(known.destination ? { destinationType: known.destination } : {}),
       ...(known.propertyName ? { propertyName: known.propertyName.slice(0, 200) } : {}),
       ...(known.destination && isStaffedProperty(known.destination) && stay.confirmationCode ? { reservationNumber: stay.confirmationCode.slice(0, 80) } : {}),
-      propertyAnswers: answersFromStay(view),
+      propertyAnswers: answersFromStay(known, stay as Stay),
     };
     return { ...details, serviceKey: startingService(input.kind, details) };
   }
@@ -207,21 +216,27 @@ const zipIn = (address: string): string | null => {
   return found ? parseUsZip(found[1]) : null;
 };
 
-/** Sent to the plan's stay. `as` says what kind of place it is when the stay itself does not. */
-export function toStay(view: SendView, details: ShipmentDetails, as: OtherPlace | null): ShipmentDetails | null {
-  const known = view.sendAhead.defaults;
-  const stay = view.sendAhead.stayBookingId ? view.data.bookings.find((booking) => booking.id === view.sendAhead.stayBookingId && booking.kind === "lodging") : undefined;
-  const type = known?.destination ?? as;
-  if (!known || !stay || !type) return null;
+/**
+ * Sent to a stay of the plan: the one the plan is built around, or with `stayId` another she
+ * saved (Grandma's house, when the rental cannot take a box before check-in). `as` says what
+ * kind of place it is when the stay itself does not.
+ */
+export function toStay(view: SendView, details: ShipmentDetails, as: OtherPlace | null, sender: Sender, stayId?: string | null): ShipmentDetails | null {
+  const found = stayAnswers(view, sender, stayId);
+  const type = found?.known.destination ?? as;
+  if (!found || !type) return null;
+  const { known, stay } = found;
+  const usual = stay.id === view.sendAhead.stayBookingId;
   const next: ShipmentDetails = { ...details, destinationType: type, lodgingBookingId: stay.id };
   if (known.propertyName) next.propertyName = known.propertyName.slice(0, 200);
   else delete next.propertyName;
   if (isStaffedProperty(type) && stay.confirmationCode) next.reservationNumber = stay.confirmationCode.slice(0, 80);
   else delete next.reservationNumber;
-  if (known.arrivalDate) next.arrivalDate = known.arrivalDate;
+  // The day she arrives is the trip's: another stay of the same trip does not move it.
+  if (known.arrivalDate && (usual || !next.arrivalDate)) next.arrivalDate = known.arrivalDate;
   if (known.destinationPostalCode) next.destinationPostal = known.destinationPostalCode;
   else delete next.destinationPostal;
-  next.propertyAnswers = answersFromStay(view);
+  next.propertyAnswers = answersFromStay(known, stay);
   next.international = known.international ?? details.international;
   return { ...next, serviceKey: serviceFor(details.shipmentKind ?? "box", next) };
 }
@@ -267,9 +282,12 @@ export function atStage(details: ShipmentDetails, stage: Stage, now: Date): Ship
 
 // --- the way home ----------------------------------------------------------------------------------
 
+/** What goes back the way it came: a suitcase and gear do. Gifts were given and groceries eaten, so that box starts empty. */
+const COMES_BACK: readonly ShipmentKind[] = ["luggage", "gear"];
+
 /**
- * The same thing, going home: handed over the day she checks out, from where she stayed to her
- * own door. The check-out day is kept as its `arrivalDate`, and it names no kind of place: it
+ * The same thing, going home: handed over by the day she leaves, from where she stayed to her
+ * own door. The day she leaves is kept as its `arrivalDate`, and it names no kind of place: it
  * is addressed to herself. Null when the plan does not say when she leaves.
  */
 export function homewardDetails(view: SendView, sender: Sender, out: ShipmentDetails): ShipmentDetails | null {
@@ -287,7 +305,8 @@ export function homewardDetails(view: SendView, sender: Sender, out: ShipmentDet
     warnings: [],
     international: out.international,
     arrivalDate: leaves,
-    contents: out.contents,
+    // What was in the box on the way out is not what comes home in it: she says so herself.
+    contents: COMES_BACK.includes(kind) ? out.contents : [],
     parcels: parcelsFor([], Math.max(1, out.parcels.length)),
     ...(out.lodgingBookingId ? { lodgingBookingId: out.lodgingBookingId } : {}),
     ...(out.destinationPostal ? { originPostal: out.destinationPostal } : {}),

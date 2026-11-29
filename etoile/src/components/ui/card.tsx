@@ -108,6 +108,8 @@ export function ItemCard({
         {why || from ? (
           <p className={cx("mt-2 text-15", next ? "text-next-ink" : "text-ink-3")}>
             {why ? <span className="block">{tidy(why)}</span> : null}
+            {/* two lines to the eye; to a screen reader two sentences, not one run-on ("For Christmas From your plan") */}
+            {why && from ? <span className="sr-only">. </span> : null}
             {from ? <span className="block">{tidy(from)}</span> : null}
           </p>
         ) : null}

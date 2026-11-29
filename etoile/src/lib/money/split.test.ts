@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Expense, Party, Person } from "@/db/schema";
 import type { ExpenseSplit } from "@/lib/domain";
-import { makeExpense, makeParty, makePerson, makePlan, makePlanData, makeSettlement } from "@/lib/people/testing";
+import { makeArrival, makeBooking, makeExpense, makeParty, makePerson, makePlan, makePlanData, makeSettlement } from "@/lib/people/testing";
 import {
   allocate,
   balanceCurrencies,
+  bookingCostSplit,
+  bookingSharers,
   computeBalances,
   EXACT_SETTLE_LIMIT,
   settleUp,
@@ -403,5 +405,64 @@ describe("settling a plan", () => {
     const lydia = makePerson(me, "Lydia Hartley");
     const mine = makeExpense(solo.id, "Hotel", 50_000, { paidByPersonId: lydia.id, split: { method: "equal", parts: [{ personId: lydia.id }] } });
     expect(settleUpPlan(makePlanData({ plan: solo, parties: [me], people: [lydia], expenses: [mine] })).settled).toBe(true);
+  });
+});
+
+describe("who shares the cost of something booked (F11)", () => {
+  // Grandma June's 80th: Lydia's household of three, the Kowalskis, the Álvarez household, and
+  // Grandma June, who lives there. The Vrbo is for the people sleeping in it.
+  const plan = makePlan({ template: "family_event", startDate: "2026-12-19", endDate: "2026-12-24" });
+  const hartleys = makeParty(plan.id, "The Hartleys", { sortOrder: 0 });
+  const kowalskis = makeParty(plan.id, "The Kowalski household", { sortOrder: 1 });
+  const alvarez = makeParty(plan.id, "The Álvarez household", { sortOrder: 2 });
+  const junes = makeParty(plan.id, "Grandma June", { sortOrder: 3 });
+  const lydia = makePerson(hartleys, "Lydia Hartley", { role: "organizer" });
+  const rob = makePerson(hartleys, "Rob Hartley");
+  const mia = makePerson(hartleys, "Mia Hartley");
+  const dan = makePerson(kowalskis, "Dan Kowalski");
+  const eva = makePerson(kowalskis, "Eva Kowalski");
+  const luz = makePerson(alvarez, "Luz Álvarez");
+  const june = makePerson(junes, "June Hartley");
+  const parties = [hartleys, kowalskis, alvarez, junes];
+  const people = [lydia, rob, mia, dan, eva, luz, june];
+  const now = new Date("2026-11-20T15:00:00Z");
+  // June is "already there"; Dan and Eva booked a hotel of their own.
+  const local = makeArrival(junes, "arrival", { mode: "local", personIds: [june.id] });
+  const vrbo = makeBooking(plan.id, "lodging", { lodgingType: "rental", propertyName: "Lakeview Retreat", checkInDate: "2026-12-19", checkOutDate: "2026-12-24" }, { status: "booked", personIds: [lydia.id, rob.id, mia.id, luz.id] });
+  const hotel = makeBooking(plan.id, "lodging", { lodgingType: "hotel", propertyName: "Canal Park Inn", checkInDate: "2026-12-19", checkOutDate: "2026-12-24" }, { status: "booked", personIds: [dan.id, eva.id] });
+  const dinner = makeBooking(plan.id, "meal", {}, { status: "booked", title: "Table at Va Bene Caffè" });
+  const data = makePlanData({ plan, parties, people, arrivals: [local], bookings: [vrbo, hotel, dinner] });
+
+  it("is the people sleeping there for a stay, whoever lives nearby or sleeps elsewhere", () => {
+    expect(bookingSharers(data, vrbo, now)).toEqual([lydia.id, rob.id, mia.id, luz.id]);
+    expect(bookingSharers(data, hotel, now)).toEqual([dan.id, eva.id]);
+    // A stay that names nobody covers everyone who needs a bed: still never the person who lives there.
+    const open = { ...vrbo, personIds: [] };
+    const sharers = bookingSharers({ ...data, bookings: [open] }, open, now);
+    expect(sharers).toEqual([lydia.id, rob.id, mia.id, dan.id, eva.id, luz.id]);
+    expect(sharers).not.toContain(june.id);
+  });
+
+  it("is everyone still coming for something that names nobody, and the people named otherwise", () => {
+    expect(bookingSharers(data, dinner, now)).toEqual(people.map((person) => person.id));
+    expect(bookingSharers(data, { ...dinner, personIds: [dan.id, "someone-gone"] }, now)).toEqual([dan.id]);
+    const noThanks = people.map((person) => (person.id === luz.id ? { ...person, rsvpStatus: "no" as const } : person));
+    expect(bookingSharers({ ...data, people: noThanks }, dinner, now)).not.toContain(luz.id);
+  });
+
+  it("splits it the way the plan shares, and never makes anyone owe for a stay they are not in", () => {
+    const split = bookingCostSplit(data, vrbo, now, lydia.id);
+    expect(split).toEqual({ method: "by_party", parts: [lydia.id, rob.id, mia.id, luz.id].map((personId) => ({ personId })) });
+    const stay = makeExpense(plan.id, "Vrbo", 270_993, { paidByPersonId: lydia.id, split });
+    const balances = computeBalances({ ...data, expenses: [stay], settlements: [] });
+    const owes = (party: Party) => 0 - balances.parties.find((row) => row.partyId === party.id)!.net;
+    // Two households sleep there: the Álvarez household owes half, and Grandma June and the Kowalskis nothing.
+    expect(owes(alvarez)).toBe(135_496);
+    expect(owes(junes)).toBe(0);
+    expect(owes(kowalskis)).toBe(0);
+    // A hotel only the payer's own household is in is not shared at all.
+    expect(bookingCostSplit(data, hotel, now, dan.id)).toEqual({ method: "none", parts: [] });
+    // At work nothing is split.
+    expect(bookingCostSplit({ ...data, plan: { ...plan, template: "work", workMode: "travel" } }, vrbo, now, lydia.id)).toEqual({ method: "none", parts: [] });
   });
 });

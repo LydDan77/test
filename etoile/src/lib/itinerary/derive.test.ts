@@ -96,8 +96,9 @@ describe("items that come from bookings", () => {
     expect(byKey(":meal").end).toEqual(at("2026-12-19T19:00", NY));
     expect(byKey(":ship_by")).toMatchObject({
       type: "shipment_due",
-      title: "Send 2 boxes by today",
-      detail: "So it arrives by Mon Dec 21.",
+      // Read on any day, it says what to do on ITS day: never "by today" (T30).
+      title: "Send 2 boxes",
+      detail: "The last safe day, so it arrives by Mon Dec 21.",
       localDate: "2026-12-10",
       allDay: true,
       start: null,
@@ -107,7 +108,7 @@ describe("items that come from bookings", () => {
 
   it("sorts by day, then all-day, then by the instant things happen", () => {
     expect(timeline.map((item) => `${item.localDate} ${item.title}`)).toEqual([
-      "2026-12-10 Send 2 boxes by today",
+      "2026-12-10 Send 2 boxes",
       "2026-12-19 Flight AS 1054, SEA to MCO",
       "2026-12-19 Check in at Lakeside house",
       "2026-12-19 Ride from MCO to Lakeside house",
@@ -183,7 +184,7 @@ describe("which bookings appear", () => {
       "Arrive at Grandma's",
       "Rob drives from MCO",
       "Groceries delivered",
-      "Send the luggage home by today",
+      "Send the luggage home",
       "Shuttle to MCO",
       "Leave Grandma's",
     ]);
@@ -193,7 +194,7 @@ describe("which bookings appear", () => {
     const shipped = makeBooking(plan.id, "shipment", { shipByDate: "2026-12-10", parcels: [{ status: "shipped" }, { status: "delivered" }] });
     const partly = makeBooking(plan.id, "shipment", { shipmentKind: "gift", shipByDate: "2026-12-10", parcels: [{ status: "shipped" }, { status: "packed" }] });
     const titles = deriveItinerary(makePlanData({ plan, bookings: [shipped, partly] })).map((item) => item.title);
-    expect(titles).toEqual(["Send 2 boxes of gifts by today"]);
+    expect(titles).toEqual(["Send 2 boxes of gifts"]);
   });
 });
 

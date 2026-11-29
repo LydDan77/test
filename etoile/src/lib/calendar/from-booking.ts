@@ -6,7 +6,8 @@
 // synced to a work account and shown on lock screens.
 
 import type { Booking } from "@/db/schema";
-import { flightDesignator, flightSegmentTimes, type ZonedInstant } from "@/lib/domain";
+import { flightDesignator, flightSegmentTimes, parcelsHaveGone, type ZonedInstant } from "@/lib/domain";
+import { mealTitle } from "@/lib/itinerary/derive";
 import { addDays, compareDates } from "@/lib/time";
 import { clockText } from "./text";
 import type { CalendarItem } from "./types";
@@ -26,8 +27,9 @@ function timed(
  *   stay      one all-day entry from check-in to the last night, with the times in the notes
  *   car       one entry for the pick-up and one for the return
  *   ride      one entry at the pick-up time
- *   food      one entry for the delivery window
- *   send ahead one all-day entry on the last safe day to ship
+ *   food      one entry for the night, in the Schedule's own words ("Table at Va Bene Caffè")
+ *   send ahead one all-day entry on the last safe day to ship; once it has been sent, on the
+ *             day it should arrive instead; nothing once it is there
  * A booking with no dates yet gives an empty list. A cancelled booking's entries are marked
  * cancelled, so downloading again strikes them out instead of leaving stale ones behind.
  *
@@ -104,10 +106,10 @@ export function calendarItemsForBooking(booking: Booking): CalendarItem[] {
     }
     case "meal": {
       if (!details.windowStart) break;
-      const what =
-        details.mealType === "groceries" ? "Groceries delivered" : details.mealType === "catering" ? "Catering delivered" : "Food delivered";
       items.push(
-        timed(`${booking.id}-food`, details.vendorName ? `${what}: ${details.vendorName}` : what, details.windowStart, {
+        // The Schedule's own words for the night: "Table at Va Bene Caffè", "Dan brings dinner",
+        // "Groceries from Publix". A table or a cooked dinner is never "Food delivered".
+        timed(`${booking.id}-food`, mealTitle(booking), details.windowStart, {
           end: details.windowEnd ?? null,
           place: details.deliverToPlace ?? null,
         }),
@@ -115,6 +117,15 @@ export function calendarItemsForBooking(booking: Booking): CalendarItem[] {
       break;
     }
     case "shipment": {
+      // Once it has left her hands there is no "last day to send it" ahead of her: what is
+      // ahead is the day it should arrive, until she says it has.
+      if (parcelsHaveGone(details.parcels) || booking.status === "done") {
+        const waiting = details.parcels.length > 0 && details.parcels.every((parcel) => parcel.status === "delivered" || parcel.status === "picked_up");
+        if (details.targetDeliveryDate && !waiting && booking.status !== "done") {
+          items.push({ id: `${booking.id}-arrives`, title: `Should arrive: ${booking.title}`, allDay: true, localDate: details.targetDeliveryDate });
+        }
+        break;
+      }
       if (!details.shipByDate) break;
       items.push({
         id: `${booking.id}-ship-by`,

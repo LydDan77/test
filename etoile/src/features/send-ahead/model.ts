@@ -28,6 +28,7 @@ import {
   carrierName,
   contentsWarnings,
   copyTripDetails,
+  destinationForStay,
   isOffshoreZip,
   isPickupPoint,
   isServiceKey,
@@ -51,6 +52,7 @@ import {
   type ServiceKey,
   type ShipByOption,
 } from "@/lib/shipping";
+import { counts } from "@/lib/people/shared";
 import { localDateOf, type LocalDate } from "@/lib/time";
 
 /** The view every Send ahead screen and action works from: any plan view that was asked for its "sendAhead" part. */
@@ -60,7 +62,7 @@ export type SendView = PlanHub & { sendAhead: PlanSendAhead };
 export type Sender = Pick<SessionUser, "name" | "home">;
 
 export type Shipment = Booking & BookingOf<"shipment">;
-type Stay = Booking & BookingOf<"lodging">;
+export type Stay = Booking & BookingOf<"lodging">;
 
 // --- what is being sent ----------------------------------------------------------------------------
 
@@ -164,6 +166,40 @@ export function addressLines(place: Pick<PlaceRef, "addressLines" | "locality" |
 function stayOf(data: PlanData, details: Pick<ShipmentDetails, "lodgingBookingId">): Stay | null {
   if (!details.lodgingBookingId) return null;
   return data.bookings.find((booking): booking is Stay => booking.kind === "lodging" && booking.id === details.lodgingBookingId) ?? null;
+}
+
+/** A stay of this plan by its id: one that still counts (not canceled, not "not needed"). Undefined for anything else. */
+export function savedStay(data: Pick<PlanData, "bookings">, stayId: string | null | undefined): Stay | undefined {
+  if (!stayId) return undefined;
+  return data.bookings.find((booking): booking is Stay => booking.kind === "lodging" && booking.id === stayId && counts(booking));
+}
+
+/** Another place she saved under Stay that a box could go to instead. */
+export type OtherStay = {
+  bookingId: string;
+  /** "Grandma June's house". */
+  name: string;
+  /** What kind of place the stay says it is, or null when she has to say. */
+  type: ShipmentDestinationType | null;
+  /** Its address in one line. Empty when it has none. */
+  line: string;
+};
+
+/**
+ * The other stays of the plan that have an address (Grandma's house, a second hotel), for
+ * "send it there instead". The stay the plan is built around is not among them: the screens
+ * offer that one already. A home comes first: someone is there to take a box in.
+ */
+export function otherStaysOf(view: Pick<SendView, "data" | "sendAhead">): OtherStay[] {
+  const found: OtherStay[] = [];
+  for (const booking of view.data.bookings) {
+    if (booking.details.kind !== "lodging" || !counts(booking) || booking.status === "needed" || booking.id === view.sendAhead.stayBookingId) continue;
+    const place = booking.details.place ?? null;
+    const name = booking.details.propertyName ?? place?.name ?? null;
+    if (!place || !name || addressLines(place).length === 0) continue;
+    found.push({ bookingId: booking.id, name, type: destinationForStay(booking.details.lodgingType), line: addressLines(place).join(", ") });
+  }
+  return found.sort((a, b) => Number(b.type === "relative_home") - Number(a.type === "relative_home"));
 }
 
 export function destinationOf(data: PlanData, details: ShipmentDetails): Destination {
@@ -487,8 +523,41 @@ export function returnFor(things: readonly Thing[], thing: Thing): Thing | null 
 
 export const MAIL_RULE = "send-ahead:mail:";
 
+/** What each reminder says on her to-do list. */
+export const MAIL_TODO: Partial<Record<string, string>> = {
+  hold_mail: "Ask USPS to hold your mail",
+  premium_forwarding: "Set up mail forwarding with USPS",
+  informed_delivery: "Sign up for USPS Informed Delivery",
+};
+
+/**
+ * The to-do a trip or a get-together starts with for the same job: "Hold the mail". A reminder
+ * to hold the mail, or to forward it on a trip too long for a hold, IS that to-do: it is given
+ * the day and the words, and never joined by a second one.
+ */
+export const TEMPLATE_MAIL_RULE = "template:hold-mail";
+const TEMPLATE_MAIL_TITLE = "Hold the mail";
+const SAME_JOB: readonly string[] = ["hold_mail", "premium_forwarding"];
+
+/** The plan's own "Hold the mail" to-do, when a reminder for this option would only repeat it. */
+export function templateMailTodo(tasks: readonly Task[], optionKey: string): Task | null {
+  if (!SAME_JOB.includes(optionKey)) return null;
+  return tasks.find((task) => task.ruleKey === TEMPLATE_MAIL_RULE) ?? null;
+}
+
+/** The to-do already on her list for this option: her own reminder, or the plan's to-do once it says the same thing. */
+function mailReminder(tasks: readonly Task[], optionKey: string): Task | null {
+  const own = tasks.find((task) => task.ruleKey === `${MAIL_RULE}${optionKey}`);
+  if (own) return own;
+  const template = templateMailTodo(tasks, optionKey);
+  if (!template) return null;
+  // Still in the template's own words, it is about holding the mail; reworded by a reminder, it is about that option.
+  const about = template.title === TEMPLATE_MAIL_TITLE ? "hold_mail" : Object.keys(MAIL_TODO).find((key) => MAIL_TODO[key] === template.title);
+  return about === optionKey ? template : null;
+}
+
 export type MailChoice = MailOption & {
-  /** The reminder already on her to-do list for this one, when she asked for it. */
+  /** The to-do already on her list for this one: a reminder she asked for, or the plan's own "Hold the mail". */
   reminder: Task | null;
 };
 
@@ -499,7 +568,7 @@ export function mailFor(view: SendView, sender: Sender): { choices: MailChoice[]
   const options = mailOptions(trip);
   const ordered = [...options.filter((option) => option.recommended), ...options.filter((option) => !option.recommended)];
   return {
-    choices: ordered.map((option) => ({ ...option, reminder: view.data.tasks.find((task) => task.ruleKey === `${MAIL_RULE}${option.key}`) ?? null })),
+    choices: ordered.map((option) => ({ ...option, reminder: mailReminder(view.data.tasks, option.key) })),
     leaveOn: startDate,
     returnOn: endDate,
   };

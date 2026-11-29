@@ -1,4 +1,4 @@
-import { Check, Download, HandCoins, Plus, Wallet } from "lucide-react";
+import { Download, Hash, Plus, Wallet } from "lucide-react";
 import { FinePrint, MoreFold } from "@/components/ui/asides";
 import { Avatar, tintAt } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -6,9 +6,8 @@ import { ItemCard } from "@/components/ui/card";
 import { CostRow } from "@/components/ui/money-parts";
 import { BringRow, LookList, LookRow, RowList } from "@/components/ui/rows";
 import { Section, SectionHead, SectionSub } from "@/components/ui/section";
-import { ShareOrCopyButton } from "@/components/ui/share-or-copy";
 import { Status } from "@/components/ui/status";
-import { AddBookingCost, MarkClaims, MarkPaid, UndoPaid } from "./controls";
+import { AddBookingCost, MarkClaims, SettleCards, UndoPaid } from "./controls";
 import { bookingIcon, categoryIcon } from "./icons";
 import type { MoneyScreen as Screen } from "./load";
 import type { CostModel, SettleModel } from "./model";
@@ -60,45 +59,23 @@ function Cost({ cost }: { cost: CostModel }) {
   );
 }
 
-function Settle({ settle, planId, title }: { settle: SettleModel; planId: string; title: string }) {
+function Settle({ settle, planId, title, unit }: { settle: SettleModel; planId: string; title: string; /** "household", or null on a plan that shares by person. */ unit: string | null }) {
   return (
     <Section aria-labelledby="h-settle">
       <SectionHead id="h-settle" title="Settling up" note={settle.left > 0 ? `${settle.left} to go` : undefined} />
-      {/* Said aloud when a payment is marked: the line leaves the list, and this says what is left. */}
+      {/* Said aloud when a payment is marked: what is left. */}
       <p role="status" className="sr-only">
         {settle.settled ? "All settled." : settle.left === 1 ? "1 payment left to settle up." : `${settle.left} payments left to settle up.`}
       </p>
-      {settle.settled ? (
-        <ItemCard icon={Check} align="center" title="All settled." sub="Nobody owes anybody anything." />
-      ) : (
-        <>
-          <SectionSub>{settle.left === 1 ? "1 payment makes everyone even." : `${settle.left} payments make everyone even. That’s the fewest it takes.`}</SectionSub>
-          {settle.groups.map((group) => (
-            <div key={group.currency} className="mt-2.5 first-of-type:mt-0">
-              {group.label ? <h3 className="mb-2 text-15 font-bold text-ink-2">{group.label}</h3> : null}
-              <ul className="flex flex-col gap-2.5">
-                {group.lines.map((line) => (
-                  <ItemCard
-                    key={line.key}
-                    as="li"
-                    icon={HandCoins}
-                    title={line.sentence}
-                    sub={line.who ?? undefined}
-                    action={
-                      <div className="flex w-full flex-col gap-2">
-                        <MarkPaid planId={planId} fromId={line.fromId} toId={line.toId} currency={line.currency} what={line.sentence} />
-                        <ShareOrCopyButton block icon="send" title={title} text={line.message} copied="Copied to paste">
-                          Send a message<span className="sr-only"> to {line.messageFor}</span>
-                        </ShareOrCopyButton>
-                      </div>
-                    }
-                  />
-                ))}
-              </ul>
-            </div>
-          ))}
-        </>
+      {settle.settled ? null : (
+        <SectionSub>
+          {settle.left === 1 ? "1 payment makes everyone even." : `${settle.left} payments make everyone even.`}
+          {/* Money never decides quietly who owes what: it says how it worked it out, and where to change it. */}
+          {unit ? ` Costs are shared by ${unit} unless you say otherwise: open one to change it.` : " Open a cost to change who shares it."}
+        </SectionSub>
       )}
+      {/* A payment she marks stays in place for this visit, ticked, with Undo; with none left it ends "All settled." */}
+      <SettleCards planId={planId} title={title} groups={settle.groups} />
       {settle.paid.length > 0 ? (
         <MoreFold className="mt-2.5" more={settle.paid.length === 1 ? "See the payment marked as paid" : `See the ${settle.paid.length} payments marked as paid`} fewer="Hide what’s been paid">
           <RowList as="ul" className="mt-2.5" aria-label="Marked as paid">
@@ -128,7 +105,11 @@ export function MoneyScreen({ screen }: { screen: Screen }) {
   const first = model.costs.slice(0, model.costs.length <= FIRST + 1 ? model.costs.length : FIRST);
   const rest = model.costs.slice(first.length);
   const currencies = new Set(model.costs.map((cost) => cost.currency));
-  const settle = model.settle ? <Settle settle={model.settle} planId={planId} title={view.plan.title} /> : null;
+  // The code finance files it under: typed once, it goes on every expense and into the file.
+  const projectCode = work ? (
+    <LookRow icon={Hash} label="Project code" value={work.projectCode ?? "Not added yet"} sub={work.projectCode ? "On every expense, and in the file" : "It goes on every expense, and in the file"} change={{ href: routes.projectCode }} />
+  ) : null;
+  const settle = model.settle ? <Settle settle={model.settle} planId={planId} title={view.plan.title} unit={view.template.money.split === "by_party" ? view.words.party : null} /> : null;
 
   return (
     <MoneyFlow
@@ -152,8 +133,16 @@ export function MoneyScreen({ screen }: { screen: Screen }) {
                 as="li"
                 icon={bookingIcon(offer.kind)}
                 title={`${offer.title} · ${offer.amount}`}
-                sub={offer.sub}
-                action={<AddBookingCost planId={planId} bookingId={offer.bookingId} what={`${offer.title}, ${offer.amount}`} />}
+                // How it will be shared is said before anything is saved, with the way to share it differently.
+                sub={`${offer.sub}. ${offer.sharing}`}
+                action={
+                  <div className="flex max-w-full flex-wrap gap-2">
+                    <AddBookingCost planId={planId} bookingId={offer.bookingId} what={`${offer.title}, ${offer.amount}`} />
+                    <Button href={offer.changeHref} aria-label={`Share it another way: ${offer.title}, ${offer.amount}`}>
+                      Share it another way
+                    </Button>
+                  </div>
+                }
               />
             ))}
           </ul>
@@ -186,6 +175,13 @@ export function MoneyScreen({ screen }: { screen: Screen }) {
 
       {model.wrapUp ? null : settle}
 
+      {/* Before anything is spent the code still has its place here: it is one of the first things a work plan asks for. */}
+      {work && model.costs.length === 0 ? (
+        <Section aria-label="Project code">
+          <LookList>{projectCode}</LookList>
+        </Section>
+      ) : null}
+
       {work && model.costs.length > 0 ? (
         <Section aria-labelledby="h-claims">
           <SectionHead id="h-claims" title="Claiming it back" />
@@ -211,6 +207,9 @@ export function MoneyScreen({ screen }: { screen: Screen }) {
               ))}
             </RowList>
           ) : null}
+          <LookList className={work.rows.length > 0 ? "mt-2.5" : undefined}>
+            {projectCode}
+          </LookList>
           {work.toClaim.length > 0 ? (
             <MarkClaims planId={planId} to="submitted">
               I’ve submitted these
@@ -242,8 +241,8 @@ export function MoneyScreen({ screen }: { screen: Screen }) {
           </Button>
           <FinePrint>
             {work
-              ? "One row per expense: the date, what it was, its category, the amount, how it was paid, whether it can be claimed back, the project code and who paid. It opens in Excel, Numbers or Google Sheets."
-              : "One row per cost, with who paid. It opens in Excel, Numbers or Google Sheets."}
+              ? `One row per expense: the date, what it was, its category, the amount, how it was paid, whether it can be claimed back, the project code${work.projectCode ? "" : " (once you add one)"} and who paid. It opens in Excel, Numbers or Google Sheets.`
+              : "One row per cost: the day, what it was, the amount, who paid and who shares it. It opens in Excel, Numbers or Google Sheets."}
           </FinePrint>
         </Section>
       ) : null}

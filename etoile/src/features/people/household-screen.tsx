@@ -35,8 +35,9 @@ export function HouseholdScreen({ screen, partyId }: { screen: PeopleScreen; par
   const goes = whatGoesWith(view.data, household.people.map((person) => person.personId), { household: true });
   const hidden = { planId, partyId };
 
+  // Her own household is told at home: no link to send, no invitation written for her children (finding F30).
   const link =
-    guests.length > 0 && household.linkPath ? (
+    guests.length > 0 && household.linkPath && !yours ? (
       <Section aria-labelledby="h-link">
         <SectionHead id="h-link" title="Their link" />
         <SectionSub>
@@ -115,14 +116,14 @@ export function HouseholdScreen({ screen, partyId }: { screen: PeopleScreen; par
           <LookRow
             icon={PlaneLanding}
             label="Getting there"
-            value={arrival ? travelLine(arrival) : "Not on record yet"}
+            value={arrival ? travelLine(arrival) : "Not known yet"}
             sub={arrival ? [arrival.localDate ? view.people.board.arrivals.days.find((day) => day.date === arrival.localDate)?.label : null, arrival.timeText].filter(Boolean).join(", ") || undefined : undefined}
             change={{ href: routes.arrive(partyId) }}
           />
           <LookRow
             icon={PlaneTakeoff}
             label="Getting home"
-            value={departure ? travelLine(departure) : "Not on record yet"}
+            value={departure ? travelLine(departure) : "Not known yet"}
             sub={departure ? [departure.localDate ? view.people.board.departures.days.find((day) => day.date === departure.localDate)?.label : null, departure.timeText].filter(Boolean).join(", ") || undefined : undefined}
             change={{ href: routes.arrive(partyId, "home") }}
           />

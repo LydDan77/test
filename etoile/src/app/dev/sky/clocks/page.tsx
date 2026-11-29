@@ -3,6 +3,7 @@ import type { SkyPlace } from "@/lib/sky";
 import { zonedToUtc } from "@/lib/time";
 import { Chapter, Fig, GalleryPage, Row } from "../parts";
 import { HOME_TZ, NOW, PLACES, reading } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/clocks: the world clock in every state, skies across the day and every kind of
 // weather. Every clock is held at the moment the drawn screens are pinned to (Thu Nov 26, 2026,
@@ -12,6 +13,9 @@ const at = (local: string, tz: string) => zonedToUtc(local, tz).toISOString();
 const HOURS = ["00:20", "03:20", "06:48", "08:50", "12:10", "15:55", "17:12", "21:20"];
 
 export default function SkyClocksPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <GalleryPage current="/dev/sky/clocks" title="The world clock" lead="Clock panes in every state, skies across the day in three places, and the five kinds of weather.">
       {/* ------------------------------------------------------------------ the world clock */}

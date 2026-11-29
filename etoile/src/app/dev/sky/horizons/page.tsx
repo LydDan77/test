@@ -2,11 +2,15 @@ import { SkyStill } from "@/components/sky";
 import { HORIZON_KINDS, SKY_PRESETS, SKY_WEATHERS } from "@/lib/sky";
 import { Chapter, Fig, GalleryPage, Row } from "../parts";
 import { NOW } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/horizons: every horizon the sky can draw, on the first night, by day and at night,
 // the three skylines, a get-together's house and lights, and every weather.
 
 export default function SkyHorizonsPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <GalleryPage current="/dev/sky/horizons" title="Horizons" lead="Every kind of place, at the moment a plate is drawn for, by day and at deep night; and every weather.">
       <Chapter title="Every horizon">The horizon is chosen from what is known about the place. Each at the moment a plate is drawn for (the first night, just after sunset) and by day.</Chapter>

@@ -529,6 +529,14 @@
   input::-webkit-date-and-time-value {
     text-align: left;
   }
+  /* The calendar or clock button inside such a field is a stop for the keyboard of its own.
+     The field keeps its ring while the keyboard is there (ui/field: focus-within); this marks
+     which part has it, in starlight instead of the browser's thin black box. */
+  input::-webkit-calendar-picker-indicator:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
   input[type="number"] {
     -moz-appearance: textfield;
     appearance: textfield;

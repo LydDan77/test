@@ -8,8 +8,8 @@ import { SharePageLoading, SharePageScreen, sharePageMetadata } from "@/features
 // nothing about who the link is for.
 
 export async function generateMetadata({ params }: PageProps<"/[slug]/g/[guestToken]">): Promise<Metadata> {
-  const { slug } = await params;
-  return sharePageMetadata(slug);
+  const { slug, guestToken } = await params;
+  return sharePageMetadata(slug, guestToken);
 }
 
 export default function GuestPage({ params }: PageProps<"/[slug]/g/[guestToken]">) {

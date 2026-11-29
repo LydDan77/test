@@ -1,7 +1,7 @@
 // The sky, the constellations and the world clock: the React half (DESIGN.md sections 7 to 9).
 // Import from "@/components/sky". See them all at /dev/sky.
 //
-//   plates          <HomePlate> <TripCover> <InvitationPlate> <AfterCard> <LeavePlate> <FirstRunPlate>
+//   plates          <HomePlate> <TripCover> <InvitationPlate> <AfterCard> <LeavePlate> <FirstRunPlate> <FigurePlate>
 //                   <PlanThumbnail> <KeepsakeCard> <PlacePicture> <SmallSky>
 //   the world clock <WorldClock> <ClockPane> <AddPlacePane> <NowClock>
 //   Your sky        <YourSky> <YourSkyEmpty> <YourSkyStrip>
@@ -18,6 +18,7 @@ export { ChangingTag } from "./changing-tag";
 export {
   AfterCard,
   CornerLink,
+  FigurePlate,
   FirstRunPlate,
   HomePlate,
   InvitationPlate,
@@ -28,7 +29,9 @@ export {
   PlanThumbnail,
   SmallSky,
   TripCover,
+  afterCardLine,
   type AfterCardProps,
+  type FigurePlateProps,
   type FirstRunPlateProps,
   type HomePlateProps,
   type InvitationPlateProps,

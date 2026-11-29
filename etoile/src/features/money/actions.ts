@@ -11,25 +11,30 @@
 //   markPaid         one of the payments that settle up has been made
 //   undoPaid         it had not been, after all
 //   markClaims       at work: everything to claim back was submitted, or was paid back
+//   setProjectCode   at work: the plan's project code, which goes on every expense and in the file
 
-import { and, count, eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
-import type { Expense, Person, Plan } from "@/db/schema";
+import type { Booking, Expense, Person, Plan } from "@/db/schema";
 import { fail, formText, invalid, ok, type ActionFailure, type ActionResult } from "@/lib/action";
 import { findBookingInPlan, requirePlan, requireUser } from "@/lib/auth";
-import { EXPENSE_CATEGORIES, MAX_MONEY_MINOR_UNITS, currencySchema, expenseSplitSchema, formatMoney, parseMoneyInput, type BookingKind, type ExpenseCategory, type ExpenseSplit } from "@/lib/domain";
+import { EXPENSE_CATEGORIES, MAX_MONEY_MINOR_UNITS, currencySchema, expenseSplitSchema, formatMoney, parseMoneyInput, type ExpenseCategory, type ExpenseSplit } from "@/lib/domain";
 import { isId } from "@/lib/ids";
-import { allocate, settleUpPlan } from "@/lib/money";
+import { allocate, bookingCostSplit, settleUpPlan } from "@/lib/money";
 import { isExpected, isSettled } from "@/lib/people/shared";
 import { templateConfig } from "@/lib/templates";
 import { isLocalDate, localDateOf } from "@/lib/time";
-import { COMMON_CURRENCIES, MOST_COSTS, SPLIT_MODES, everyoneSharing, guessCategory, isOfferable } from "./model";
+import { BOOKING_CATEGORY, COMMON_CURRENCIES, MOST_COSTS, SPLIT_MODES, bookingPayer, everyoneSharing, guessCategory, isOfferable } from "./model";
 import { moneyRoutes } from "./routes";
 
 const GONE = "That cost is no longer in Money.";
+/** The to-do a work plan starts with: "Note the project code". */
+const PROJECT_CODE_TODO = "template:project-code";
+/** And the one it ends with: "Submit expenses". */
+const SUBMIT_EXPENSES_TODO = "template:submit-expenses";
 
 const costSchema = z.object({
   what: z.string().min(1, "Say what it was for").max(120, "Use a shorter name"),
@@ -64,9 +69,10 @@ async function peopleOf(planId: string): Promise<Person[]> {
  *   paidBy       a person's id; at work also "company"
  *   date         the local day (YYYY-MM-DD)
  *   category     a category key, or empty to have it guessed from `what`
- *   split        "all" (everyone, the way this kind of plan shares), "some" (with one `sharers`
- *                field per household or person ticked), "exact" (with one `exact:<id>` amount
- *                per household or person), "none", or "keep" (leave an existing split alone)
+ *   split        "all" (everyone, the way this kind of plan shares), "each" (everyone, by
+ *                person, on a plan that shares by household), "some" (with one `sharers` field
+ *                per household or person ticked), "exact" (with one `exact:<id>` amount per
+ *                household or person), "none", or "keep" (leave an existing split alone)
  *   notPaid      present when it is booked or expected and not paid yet
  *   claim        at work, present when it can be claimed back
  *   status       at work: "paid", "submitted" or "reimbursed"
@@ -141,10 +147,12 @@ async function readCost(plan: Plan, formData: FormData, existing: Expense | null
       if (!existing) return refuse("split", "Say how it’s shared");
       split = existing.split;
       break;
-    case "all": {
+    case "all":
+    case "each": {
       const everyone = everyoneSharing(people);
       if (everyone.length === 0) return refuse("split", "Add someone to the plan first, or choose not to split it");
-      split = { method, parts: everyone.map((personId) => ({ personId })) };
+      // "each" is by person whatever the plan's usual way: a household of three pays three shares.
+      split = { method: input.split === "each" ? "equal" : method, parts: everyone.map((personId) => ({ personId })) };
       break;
     }
     case "some": {
@@ -204,7 +212,13 @@ async function readCost(plan: Plan, formData: FormData, existing: Expense | null
   };
 }
 
-/** Adds a cost to a plan. See readCost() for the fields; `planId` says which plan. */
+/**
+ * Adds a cost to a plan. See readCost() for the fields; `planId` says which plan.
+ *
+ * With `bookingId` it is the price of something booked, added through the form so she could
+ * say how it is shared: the cost is tied to that booking (which must be part of this plan and
+ * not in Money already), exactly as addBookingCost() ties it.
+ */
 export async function addCost(_prev: CostResult | null, formData: FormData): Promise<CostResult> {
   const user = await requireUser();
   const plan = await requirePlan(user, formText(formData, "planId"));
@@ -213,16 +227,36 @@ export async function addCost(_prev: CostResult | null, formData: FormData): Pro
   if (!read.ok) return read.result;
 
   const db = await getDb();
-  const [{ total }] = await db.select({ total: count() }).from(schema.expenses).where(eq(schema.expenses.planId, plan.id));
-  if (total >= MOST_COSTS) return fail(`Money holds up to ${MOST_COSTS} costs for one plan. Remove one you no longer need first.`);
+  const costs = await db.select({ id: schema.expenses.id, bookingId: schema.expenses.bookingId }).from(schema.expenses).where(eq(schema.expenses.planId, plan.id));
+  if (costs.length >= MOST_COSTS) return fail(`Money holds up to ${MOST_COSTS} costs for one plan. Remove one you no longer need first.`);
 
-  const [row] = await db
-    .insert(schema.expenses)
-    .values({ planId: plan.id, ...read.cost, projectCode: plan.projectCode })
-    .returning({ id: schema.expenses.id });
+  // The id came from the browser: it only counts as a booking of this plan.
+  const sentBooking = formText(formData, "bookingId");
+  let booking: Booking | null = null;
+  if (sentBooking) {
+    booking = await findBookingInPlan(plan.id, sentBooking);
+    if (!booking) return fail("That booking is no longer part of this plan.");
+    if (!isOfferable(booking, costs)) return fail("That one is already in Money.");
+  }
 
+  const values = { planId: plan.id, ...read.cost, projectCode: plan.projectCode };
+  if (!booking) {
+    const [row] = await db.insert(schema.expenses).values(values).returning({ id: schema.expenses.id });
+    refresh();
+    return ok({ expenseId: row.id });
+  }
+  const tied = booking;
+  const expenseId = await db.transaction(async (tx) => {
+    // The kind of cost is the booking's own unless she chose one.
+    const [row] = await tx
+      .insert(schema.expenses)
+      .values({ ...values, category: formText(formData, "category") ? values.category : BOOKING_CATEGORY[tied.kind], bookingId: tied.id })
+      .returning({ id: schema.expenses.id });
+    await tx.update(schema.bookings).set({ expenseId: row.id }).where(and(eq(schema.bookings.id, tied.id), eq(schema.bookings.planId, plan.id)));
+    return row.id;
+  });
   refresh();
-  return ok({ expenseId: row.id });
+  return ok({ expenseId });
 }
 
 async function findCost(planId: string, expenseId: string): Promise<Expense | null> {
@@ -277,11 +311,10 @@ export async function removeCost(_prev: MoneyResult | null, formData: FormData):
   redirect(moneyRoutes(plan.id).list);
 }
 
-const BOOKING_CATEGORY: Record<BookingKind, ExpenseCategory> = { flight: "airfare", lodging: "lodging", car: "car_rental", ride: "rideshare_taxi", meal: "meals", shipment: "shipping" };
-
 /**
  * One tap: the price of something that is booked becomes a cost, shared the way this kind of
- * plan shares, among the people the booking covers. Fields: `planId`, `bookingId`.
+ * plan shares, among the people the booking is for and nobody else (a stay: the people
+ * sleeping there). The card she tapped said so first. Fields: `planId`, `bookingId`.
  */
 export async function addBookingCost(_prev: CostResult | null, formData: FormData): Promise<CostResult> {
   const user = await requireUser();
@@ -291,26 +324,29 @@ export async function addBookingCost(_prev: CostResult | null, formData: FormDat
 
   const db = await getDb();
   const costs = await db.select({ id: schema.expenses.id, bookingId: schema.expenses.bookingId }).from(schema.expenses).where(eq(schema.expenses.planId, plan.id));
-  if (booking.priceAmount === null || booking.priceAmount <= 0 || !booking.priceCurrency) return fail("That booking has no price on record yet. Add the price to the booking, or add the cost here by hand.");
+  if (booking.priceAmount === null || booking.priceAmount <= 0 || !booking.priceCurrency) return fail("We don’t have a price for that booking yet. Add the price to the booking, or add the cost here by hand.");
   if (!isOfferable(booking, costs)) return fail("That one is already in Money.");
   if (costs.length >= MOST_COSTS) return fail(`Money holds up to ${MOST_COSTS} costs for one plan. Remove one you no longer need first.`);
 
   const template = templateConfig(plan);
-  const people = await peopleOf(plan.id);
-  const known = new Set(people.map((person) => person.id));
-  const organizer = people.find((person) => person.role === "organizer");
-  const covered = booking.personIds.filter((id) => known.has(id));
-  const sharing = covered.length > 0 ? covered : everyoneSharing(people);
-  const method = template.money.split;
-  const split: ExpenseSplit = (method === "by_party" || method === "equal") && sharing.length > 0 ? { method, parts: sharing.map((personId) => ({ personId })) } : { method: "none", parts: [] };
-  const paidByPersonId = booking.paidByPersonId && known.has(booking.paidByPersonId) ? booking.paidByPersonId : (organizer?.id ?? null);
+  const [parties, people, arrivals, bookings] = await Promise.all([
+    db.select().from(schema.parties).where(eq(schema.parties.planId, plan.id)),
+    peopleOf(plan.id),
+    db.select().from(schema.arrivals).where(eq(schema.arrivals.planId, plan.id)),
+    db.select().from(schema.bookings).where(eq(schema.bookings.planId, plan.id)),
+  ]);
+  const now = new Date();
+  const paidByPersonId = bookingPayer(booking, people);
+  // The same split the card showed: the people the booking is for (a stay: the people sleeping there).
+  const split = bookingCostSplit({ plan, parties, people, arrivals, bookings }, booking, now, paidByPersonId);
 
   const expenseId = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(schema.expenses)
       .values({
         planId: plan.id,
-        date: localDateOf(new Date(), plan.tz),
+        // The day she paid is today where she is, not by the calendar of the place she is going.
+        date: localDateOf(now, user.home.tz),
         merchant: (booking.vendorName ?? booking.title).slice(0, 120),
         description: booking.vendorName && booking.vendorName !== booking.title ? booking.title.slice(0, 300) : null,
         category: BOOKING_CATEGORY[booking.kind],
@@ -416,7 +452,55 @@ export async function markClaims(_prev: ClaimsResult | null, formData: FormData)
     .where(and(eq(schema.expenses.planId, plan.id), eq(schema.expenses.reimbursable, true), eq(schema.expenses.status, to.data === "submitted" ? "paid" : "submitted")))
     .returning({ id: schema.expenses.id });
   if (changed.length === 0) return fail(to.data === "submitted" ? "There’s nothing left to submit." : "Nothing is waiting to be paid back.");
+  // The to-do a work plan starts with is this very thing: handing the claims in ticks it.
+  if (to.data === "submitted") {
+    await db
+      .update(schema.tasks)
+      .set({ done: true, doneAt: new Date() })
+      .where(and(eq(schema.tasks.planId, plan.id), eq(schema.tasks.ruleKey, SUBMIT_EXPENSES_TODO), eq(schema.tasks.done, false)));
+  }
 
   refresh();
   return ok({ changed: changed.length });
+}
+
+const projectCodeSchema = z.object({ projectCode: z.string().max(60, "Use a shorter project code") });
+
+export type ProjectCodeResult = ActionResult<{ projectCode: string | null }>;
+
+/**
+ * At work: the plan's project code, typed once. It goes on the plan, on every expense of the
+ * plan that does not carry a code of its own (so the file has it on every row), and it ticks
+ * the plan's own to-do "Note the project code". Empty takes the code off again.
+ *
+ * Fields: `planId`, `projectCode`. On success the browser goes back to Money, so only a
+ * refusal comes back.
+ */
+export async function setProjectCode(_prev: ProjectCodeResult | null, formData: FormData): Promise<ProjectCodeResult> {
+  const user = await requireUser();
+  const plan = await requirePlan(user, formText(formData, "planId"));
+  const values = { projectCode: formText(formData, "projectCode").replace(/\s+/g, " ") };
+  const parsed = projectCodeSchema.safeParse(values);
+  if (!parsed.success) return invalid(parsed.error, values);
+  if (templateConfig(plan).money.mode !== "expense_report") return fail("Only a work plan has a project code.", { values });
+
+  const code = parsed.data.projectCode || null;
+  const before = plan.projectCode;
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    await tx.update(schema.plans).set({ projectCode: code }).where(eq(schema.plans.id, plan.id));
+    // Every expense that carried the plan's code (or none) follows it; one given a code of its own keeps it.
+    await tx
+      .update(schema.expenses)
+      .set({ projectCode: code })
+      .where(and(eq(schema.expenses.planId, plan.id), before ? or(isNull(schema.expenses.projectCode), eq(schema.expenses.projectCode, before)) : isNull(schema.expenses.projectCode)));
+    // The to-do the plan started with is this very thing: done once there is a code, open again without one.
+    await tx
+      .update(schema.tasks)
+      .set(code ? { done: true, doneAt: new Date() } : { done: false, doneAt: null })
+      .where(and(eq(schema.tasks.planId, plan.id), eq(schema.tasks.ruleKey, PROJECT_CODE_TODO), eq(schema.tasks.done, !code)));
+  });
+
+  refresh();
+  redirect(moneyRoutes(plan.id).list);
 }

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ArrowLeft, Car, Moon, Plane, Send, Share, Sun } from "lucide-react";
 import { AfterCard, FirstRunPlate, KeepsakeCard, LeavePlate, MoonDot, PlacePicture, PlanThumbnail, SmallSky, TripCover, YourSkyStrip } from "@/components/sky";
 import { Button, RoundButton } from "@/components/ui/button";
@@ -6,6 +7,7 @@ import type { SkyPlace } from "@/lib/sky";
 import { HomePlateDemo, InvitationDemo } from "./demos";
 import { Chapter, Fig, GalleryPage, Phone, Row } from "./parts";
 import { HOME_TZ, KEPT, NOW, PLACES, SEEDS, WHEN, christmasPeople, christmasThings, kickoffThings } from "./samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky: the sky, the constellations and the world clock, in every use and every state.
 // It is how to learn these components and how to check them: open each page at 390 and at
@@ -26,6 +28,9 @@ import { HOME_TZ, KEPT, NOW, PLACES, SEEDS, WHEN, christmasPeople, christmasThin
 const ORLANDO_GATHERING: SkyPlace = { ...PLACES.orlando, extras: { house: 1.25, houseX: 0.5, lights: true } };
 
 export default function SkyGalleryPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <GalleryPage current="/dev/sky" title="The sky" lead="Every trip is a constellation; every yes lights a star; when the trip is over you keep it in your sky. Plates, in every use; the pages beside this one hold the clocks, the horizons, the constellations and the proof sheets.">
       {/* ------------------------------------------------------------------ plates */}
@@ -78,10 +83,8 @@ export default function SkyGalleryPage() {
           </Phone>
         </Fig>
         <div className="flex w-[358px] max-w-full flex-none flex-col gap-4">
-          <Fig caption={<><b>The after-card</b> in a flow: what this step will change. One link to the trip.</>}>
-            <AfterCard place={PLACES.orlando} night={WHEN.christmasFirstNight} seed={SEEDS.christmas} stars={christmasThings()} href="/dev/sky/trip" label="Your Christmas trip. Booking the car lights its star." title="When it’s booked, the car’s star comes on.">
-              That leaves two things for Christmas.
-            </AfterCard>
+          <Fig caption={<><b>The after-card</b> in a flow: what this step will change, in one fixed line. One link to the trip. After the act it says “The car’s star is lit.” and the star blooms: see <Link className="underline" href="/dev/sky/lit">a star coming on</Link>.</>}>
+            <AfterCard place={PLACES.orlando} night={WHEN.christmasFirstNight} seed={SEEDS.christmas} stars={christmasThings()} href="/dev/sky/trip" tool="Car" />
           </Fig>
           <Fig caption={<><b>“Leave home by”</b>, on the trip’s plate, with the figure all lit: the only time that ever stands on a plate. It does not tick.</>}>
             <LeavePlate

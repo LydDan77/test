@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { PRESETS, allLit, type ConstellationStar } from "@/lib/constellation";
 import { Chapter, Fig, GalleryPage, NightBox, Row } from "../parts";
 import { KEPT, SEEDS, christmasPeople, christmasThings, proofPeople, proofThings } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/constellations: a plan's figure in every state and at every size it is drawn at.
 // The proof sheet (/dev/sky/proof-constellations) takes the generator to its extremes.
@@ -18,6 +19,9 @@ const everyState: ConstellationStar[] = [
 ];
 
 export default function SkyConstellationsPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <GalleryPage current="/dev/sky/constellations" title="Constellations" lead="One plan has one figure. Here it is in every state and at every size it is drawn at.">
       {/* ------------------------------------------------------------------ constellations */}

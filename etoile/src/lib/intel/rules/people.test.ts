@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlaceRef } from "@/lib/domain";
-import { at, makeArrival, makeBooking, makeParty, makePerson, makePlan, makePlanData, makeSite, seg } from "@/lib/people/testing";
+import { at, makeArrival, makeBooking, makeParty, makePerson, makePlan, makePlanData, makeSite, makeTask, seg } from "@/lib/people/testing";
 import type { PlanData } from "@/lib/plan-data";
 import { planFacts } from "./context";
 import { peopleRule } from "./people";
@@ -35,7 +35,7 @@ describe("replies", () => {
       action: { label: "Send a nudge", href: `/plans/${plan.id}/people` },
     });
     const [late] = run(data, "2027-03-01T17:00:00Z");
-    expect(late).toMatchObject({ severity: "caution", detail: "Replies were due Feb 27.", bucket: { rank: 2 } });
+    expect(late).toMatchObject({ severity: "caution", detail: "You asked for replies by Feb 27.", bucket: { rank: 2 } });
     expect(late.bucket.rank).toBeGreaterThan(soon.bucket.rank);
   });
 
@@ -63,7 +63,7 @@ describe("people with no way to get there", () => {
     const data = makePlanData({ plan, parties: [hosts, guests], people: coming, bookings: [flight] });
     expect(run(data, "2027-02-10T17:00:00Z")).toEqual([]);
     const [note] = run(data, "2027-02-20T17:00:00Z");
-    expect(note).toMatchObject({ ruleId: "P1", category: "people", severity: "info", headline: "Dana and Chris have no travel on record yet.", action: { label: "Add their travel", href: `/plans/${plan.id}/people` } });
+    expect(note).toMatchObject({ ruleId: "P1", category: "people", severity: "info", headline: "We don't know how Dana and Chris are getting there yet.", action: { label: "Add their travel", href: `/plans/${plan.id}/people` } });
     const [look] = run(data, "2027-03-08T17:00:00Z");
     expect(look).toMatchObject({ ruleId: "P1", severity: "caution" });
     // Never "important", however late it gets.
@@ -152,5 +152,81 @@ describe("when the rule is silent", () => {
     expect(run(data, "2027-03-26T17:00:00Z")).toEqual([]);
     expect(run({ ...data, plan: { ...plan, archivedAt: new Date("2027-01-01T00:00:00Z") } }, "2027-03-01T17:00:00Z")).toEqual([]);
     expect(run({ ...data, plan: { ...plan, startDate: null, endDate: null } }, "2027-03-01T17:00:00Z")).toEqual([]);
+  });
+});
+
+describe("someone says they can't make it (decision 9, finding F4)", () => {
+  // Chris was driving everyone to the reunion dinner and bringing Sunday's dinner; Dana had a to-do.
+  const reunion = (chrisSays: "yes" | "no", repliedAt: string | null = "2027-03-01T15:00:00Z") => {
+    const { plan, hosts, guests, lydia, dana, chris } = gathering({ kindsInUse: ["ride", "meal"] });
+    const out = { ...chris, rsvpStatus: chrisSays, rsvpAt: repliedAt ? new Date(repliedAt) : null };
+    const ride = makeBooking(plan.id, "ride", { rideType: "personal_pickup", driverPersonId: chris.id, pickupAt: at("2027-03-21T17:15", ET) }, { title: "Ride to the reunion dinner", startsAt: new Date(at("2027-03-21T17:15", ET).at), startTz: ET });
+    const dinner = makeBooking(plan.id, "meal", { vendorName: "Chris Okafor", windowStart: at("2027-03-22T18:00", ET) }, { title: "Chris is bringing dinner", guestProvided: true, startsAt: new Date(at("2027-03-22T18:00", ET).at), startTz: ET });
+    const data = makePlanData({ plan, parties: [hosts, guests], people: [lydia, { ...dana, rsvpStatus: "yes" as const }, out], bookings: [ride, dinner], site: makeSite(plan.id, { status: "published" }) });
+    return { data, plan, ride, dinner, chris: out, dana };
+  };
+  const notes = (data: PlanData, now: string) => run(data, now).filter((item) => item.ruleId === "P4");
+
+  it("says nothing while he is coming", () => {
+    expect(notes(reunion("yes").data, "2027-03-05T17:00:00Z")).toEqual([]);
+  });
+
+  it("says so in one note, naming what was counting on him, with the button for the first gap", () => {
+    const { data, plan, ride, dinner, chris } = reunion("no");
+    const [note, ...more] = notes(data, "2027-03-05T17:00:00Z");
+    expect(more).toEqual([]);
+    expect(note).toMatchObject({
+      ruleId: "P4",
+      subject: `declined:${chris.partyId}`,
+      category: "people",
+      severity: "caution",
+      headline: "Chris can't make it.",
+      detail: "The ride on Sun Mar 21 at 5:15 PM needs a new driver. Nobody is bringing the food on Mon Mar 22 now.",
+      action: { label: "Pick a driver", href: `/plans/${plan.id}/rides`, external: false },
+      affects: { personIds: [chris.id], bookingId: ride.id },
+      confidence: "plan",
+      source: { name: "Your plan" },
+    });
+    // The reopened ride and meal are not said a second time as notes of their own.
+    expect(note.replaces).toEqual([`left:rides:${ride.id}`, `left:food:${dinner.id}`]);
+    expect(note.headline).not.toMatch(/!/);
+  });
+
+  it("stays while something still counts on him, and drops each gap as its moment passes", () => {
+    const { data } = reunion("no");
+    // Two weeks after he replied it is still there: the ride and the dinner are ahead.
+    expect(notes(data, "2027-03-15T17:00:00Z")).toHaveLength(1);
+    // After the ride, only the dinner.
+    expect(notes(data, "2027-03-22T14:00:00Z")[0]).toMatchObject({ detail: "Nobody is bringing the food on Mon Mar 22 now.", action: { label: "Plan the food" } });
+    // After both, nothing is counting on him and the reply is old news.
+    expect(notes(data, "2027-03-23T14:00:00Z")).toEqual([]);
+  });
+
+  it("with nothing counting on them it is a note for three days, then gone", () => {
+    const { data } = reunion("no");
+    const bare = { ...data, bookings: [] };
+    expect(notes(bare, "2027-03-02T17:00:00Z")[0]).toMatchObject({ severity: "info", headline: "Chris can't make it.", detail: "Nothing in the plan was counting on them.", action: { label: "See who's coming" } });
+    expect(notes(bare, "2027-03-06T17:00:00Z")).toEqual([]);
+    // No time of reply on record: nothing to call news.
+    expect(notes({ ...reunion("no", null).data, bookings: [] }, "2027-03-02T17:00:00Z")).toEqual([]);
+  });
+
+  it("gets worse, never better, as more counts on them: a dismissed note comes back", () => {
+    const { data } = reunion("no");
+    const rank = (plan: PlanData) => notes(plan, "2027-03-02T17:00:00Z")[0].bucket.rank;
+    expect(rank({ ...data, bookings: [] })).toBeLessThan(rank(data));
+  });
+
+  it("one note for a couple, and to-dos that were theirs are hers again", () => {
+    const { data, plan, dana, chris } = reunion("no");
+    const both = {
+      ...data,
+      bookings: [],
+      people: data.people.map((person) => (person.id === dana.id ? { ...person, rsvpStatus: "no" as const, rsvpAt: new Date("2027-03-01T16:00:00Z") } : person)),
+      tasks: [makeTask(plan.id, "Bring the folding chairs", { assigneePersonId: dana.id }), makeTask(plan.id, "Book the photographer", { assigneePersonId: chris.id }), makeTask(plan.id, "Pecan pie", { kind: "bring", claimedByPersonId: chris.id })],
+    };
+    const [note, ...more] = notes(both, "2027-03-10T17:00:00Z");
+    expect(more).toEqual([]);
+    expect(note).toMatchObject({ severity: "info", headline: "Dana and Chris can't make it.", detail: "2 to-dos are yours again. Nobody is bringing the pecan pie now.", action: { label: "Open the trip", href: `/plans/${plan.id}` } });
   });
 });

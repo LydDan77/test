@@ -31,13 +31,28 @@ export async function requestNow(): Promise<Date> {
  * production, a cookie named `etoile_now` holding an ISO time makes requestNow() answer that
  * time for pages. `node scripts/shot.mjs <path> --now 2026-12-19T15:00:00Z` (or `--days 23`)
  * sets it, and an end-to-end spec can set it with `context.addCookies`. Server actions and
- * route handlers that call `new Date()` are not affected, and a deployed app ignores the cookie
- * (set E2E_TIME_TRAVEL=1 to allow it for a production build under test, never on a real site).
+ * route handlers that call `new Date()` are not affected, and a deployed app ignores the cookie.
+ * E2E_TIME_TRAVEL=1 allows it for a production build under test on localhost. Like the other
+ * two test switches (RATE_LIMIT_DISABLED, SESSION_COOKIE_INSECURE) it is ignored on Vercel, so
+ * a switch left on by mistake cannot let a visitor choose the day: a page that took itself
+ * down on its take-down day must not open again for whoever sets an earlier date.
  */
 export const PRETEND_NOW_COOKIE = "etoile_now";
 
-function pretendTimeAllowed(env: Record<string, string | undefined> = process.env): boolean {
-  return env.NODE_ENV !== "production" || env.E2E_TIME_TRAVEL === "1";
+let warnedPretendTime = false;
+
+/** Whether the pretend-time cookie is honoured. Exported for its test; pages call requestNow(). */
+export function pretendTimeAllowed(env: Record<string, string | undefined> = process.env): boolean {
+  if (env.NODE_ENV !== "production") return true;
+  if (env.E2E_TIME_TRAVEL !== "1" || env.VERCEL) return false;
+  if (!warnedPretendTime) {
+    warnedPretendTime = true;
+    console.warn(
+      "[request] WARNING: E2E_TIME_TRAVEL=1 in a production build. Any visitor can set the etoile_now cookie and make pages " +
+        "believe it is another day. This is only for the end-to-end test server on localhost.",
+    );
+  }
+  return true;
 }
 
 /** The instant a pretend-time cookie names, or null when it is not a full ISO date and time. */
@@ -118,7 +133,8 @@ export function clientIpFrom(h: HeaderReader, env: Record<string, string | undef
     warnedUntrusted = true;
     console.warn(
       "[request] WARNING: TRUSTED_PROXY_COUNT is not set, so the visitor's address is not known. All visitors share one " +
-        "allowance for every per-address limit. Set TRUSTED_PROXY_COUNT to the number of reverse proxies in front of this server.",
+        "sign-in allowance, and only the site-wide and per-page limits protect sign-up and guest pages. Set TRUSTED_PROXY_COUNT " +
+        "to the number of reverse proxies in front of this server.",
     );
   }
   return UNKNOWN_ADDRESS;
@@ -132,10 +148,16 @@ export function clientIpFrom(h: HeaderReader, env: Record<string, string | undef
  *  - on Vercel: the platform's own header;
  *  - behind your own reverse proxies: set TRUSTED_PROXY_COUNT to how many there are, and the
  *    entry that many places from the right of x-forwarded-for is used;
- *  - otherwise nothing is trusted and the answer is "unknown" for everyone. Per-address limits
- *    then count all visitors together: stricter than intended, never looser. (A header a
- *    visitor can set must not choose the allowance: one client could be a new address on every
- *    request.)
+ *  - otherwise nothing is trusted and the answer is "unknown" for everyone: all visitors are
+ *    one address. (A header a visitor can set must not choose the allowance: one client could
+ *    be a new address on every request.) What a caller does with that one shared address is
+ *    its own decision, and it must be a decision, never a skipped check:
+ *      - sign-in counts its across-accounts limit against the shared address, so it is
+ *        stricter than intended, never looser (src/features/auth/actions.ts);
+ *      - where sharing one small allowance would let a single visitor shut everybody out (a
+ *        new account, a reply on a family's page), the caller leaves the per-address limit
+ *        out and relies on the limit that needs no address (site-wide, per page), which it
+ *        must always have.
  *
  * IPv6 addresses are counted by /64. Use the result only in a rate-limit key, and pair every
  * per-address limit with one that does not depend on the address (per account, or site-wide):

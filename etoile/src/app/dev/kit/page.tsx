@@ -87,7 +87,7 @@ import { allLit, pendingStars } from "@/lib/constellation";
 import { SKY_PRESETS, placeOptions } from "@/lib/sky";
 import type { PlanTool } from "@/lib/templates";
 import { PLACES, SEEDS, WHEN, christmasPeople, christmasThings, kickoffThings } from "../sky/samples";
-import { BusyDemo, ControlledChoices, SheetDemo, ToastDemo } from "./demos";
+import { BusyDemo, ControlledChoices, DeleteSheetDemo, PlaceSheetDemo, SheetDemo, ToastDemo } from "./demos";
 import { Group, Row, Specimen, Stack } from "./parts";
 
 export const metadata: Metadata = { title: "The kit" };
@@ -210,6 +210,7 @@ export default function KitPage() {
         <KitLink href="/dev/kit/flow?sheet=1">With its sheet open</KitLink>
         <KitLink href="/dev/kit/flow?state=form">A form with a mistake</KitLink>
         <KitLink href="/dev/kit/flow?state=error">Something went wrong</KitLink>
+        <KitLink href="/dev/kit/focus">Where the keyboard goes</KitLink>
       </nav>
       <p className="mt-6 text-13 font-bold text-ink-3">On this page</p>
       <nav aria-label="Groups" className="mt-2 flex flex-wrap gap-2">
@@ -755,20 +756,30 @@ export default function KitPage() {
 
       {/* ------------------------------------------------------------------ flow */}
       <Group id="flow" title="A guided flow" note="One question per screen: the bar, the steps, the question, what this will change, what we already know, the choices or the field, a line of reassurance, a way out. The tab bar steps aside. The whole screen is <FlowScaffold>; these are its parts.">
-        <Specimen label="The flow bar" note="The square of night holds the ringed star when this tool holds the plan’s next thing, the lit star when everything in it is settled, otherwise the tool’s own icon.">
+        <Specimen label="The flow bar" note="The square of night holds the ringed star when this tool holds the plan’s next thing, the lit star when everything in it is settled, otherwise the tool’s own icon. The names start straight after the back button on every screen. The bar also names the browser’s tab: “Rental car · Hartley Family Christmas · Étoile”.">
           <Stack className="gap-1">
-            <FlowBar tool="Rental car" trip="Hartley Family Christmas" mark="next" backHref={HERE} closeHref={HERE} />
-            <FlowBar tool="Flights" trip="Hartley Family Christmas" mark="lit" backHref={HERE} closeHref={HERE} />
-            <FlowBar tool="Schedule" trip="Hartley Family Christmas" mark={toolMeta("schedule").icon} backHref={HERE} closeHref={HERE} />
-            <FlowBar tool="World clock" backHref={HERE} backLabel="Back to Home" closeHref={HERE} />
+            {/* tab={false}: these are specimens, not this page's own bar, so they leave the browser tab's name alone */}
+            <FlowBar tab={false} tool="Rental car" trip="Hartley Family Christmas" mark="next" backHref={HERE} closeHref={HERE} />
+            <FlowBar tab={false} tool="Flights" trip="Hartley Family Christmas" mark="lit" backHref={HERE} closeHref={HERE} />
+            <FlowBar tab={false} tool="Schedule" trip="Hartley Family Christmas" mark={toolMeta("schedule").icon} backHref={HERE} closeHref={HERE} />
+            <FlowBar tab={false} tool="World clock" backHref={HERE} backLabel="Back to Home" closeHref={HERE} />
+            <FlowBar tab={false} tool="Your name" backHref={HERE} backLabel="Back to You" />
           </Stack>
         </Specimen>
-        <Specimen label="The steps" note="Done: an ink circle with a tick. Now: an ink circle with its number, in bold. To come: an outlined circle. They wrap when the text is large.">
+        <Specimen label="The steps" note="Done: an ink circle with a tick. Now: an ink circle with its number, in bold. To come: an outlined circle. The row stays one row: when the names would not all fit, only the current step keeps its name (a screen reader still hears them all).">
           <Stack className="gap-4">
             <Steps names={["Your trip", "Search", "Save it"]} step={1} />
             <Steps names={["Your trip", "Search", "Save it"]} step={2} />
             <Steps names={["Your trip", "Search", "Save it"]} step={3} />
             <Steps names={["Who", "When", "Where", "Tell them"]} step={3} />
+          </Stack>
+        </Specimen>
+        <Specimen label="The steps, with names too long for one row" note="Shorter names are better (“Who lands · Rides · Tell them”). When they are long all the same, the row keeps its one line.">
+          <Stack className="gap-4">
+            <Steps names={["Who lands when", "Choose rides", "Tell everyone"]} step={1} />
+            <Steps names={["Who lands when", "Choose rides", "Tell everyone"]} step={2} />
+            <Steps names={["What you’re sending", "Where and when", "Get the label"]} step={3} />
+            <Steps names={["Choose what shows", "Look it over", "Share"]} step={2} />
           </Stack>
         </Specimen>
         <Specimen label="The question">
@@ -796,16 +807,22 @@ export default function KitPage() {
       </Group>
 
       {/* ------------------------------------------------------------------ sheet */}
-      <Group id="sheet" title="Sheet" note="One question, asked over the screen: a kicker, the question, one sentence, at most three answers. The likely answer is first and filled with ink. No picture, no star. On a phone it rises from the bottom; from 960 wide it is a dialog in the middle.">
+      <Group id="sheet" title="Sheet" note="One question, asked over the screen: a kicker, the question, one sentence, at most three answers. The likely answer is first and filled with ink. No picture, no star. On a phone it rises from the bottom; from 960 wide it is a dialog in the middle. Three ways out without answering: the Close button in its corner, Escape, and the veil.">
         <Specimen label="Standing still">
-          <SheetPaper kicker="Welcome back from Kayak" title="Did you book it?" sub="Tell us how it went and we’ll take it from here." className="motion:animate-none rail:motion:animate-none">
+          <SheetPaper closable kicker="Welcome back from Kayak" title="Did you book it?" sub="Tell us how it went and we’ll take it from here." className="motion:animate-none rail:motion:animate-none">
             <Answer likely icon={Check} title="Yes, I booked it" sub="Next: paste the confirmation" />
             <Answer icon={Search} title="Still looking" sub="We’ll keep your search ready" />
             <Answer icon={Undo2} title="Not this one" sub="Try Expedia or Turo instead" />
           </SheetPaper>
         </Specimen>
-        <Specimen label="The real one" note="A modal dialog: focus moves in to the first answer, is held there, and returns to the button that opened it. The page behind does not scroll.">
+        <Specimen label="The real one" note="A modal dialog: the keyboard moves in, is held there, and returns to the button that opened it. The page behind does not scroll. This one starts on its first answer (focus=“first”): the likely answer does no harm.">
           <SheetDemo />
+        </Specimen>
+        <Specimen label="A question that removes something" note="The keyboard starts on the question itself (the default), never on “Yes”: a second press of Enter, or a key held a little long, deletes nothing.">
+          <DeleteSheetDemo />
+        </Specimen>
+        <Specimen label="A sheet with a place field" note="It stands tall from the moment it opens, so the field is near the top and the list of places has the screen under it, above a phone’s keyboard. (Sign in to search.)">
+          <PlaceSheetDemo />
         </Specimen>
       </Group>
 
@@ -923,6 +940,17 @@ export default function KitPage() {
                 { value: "multi", label: "Several stops" },
               ]}
             />
+            {/* three answers on a phone: each stays on one line, chosen or not (no tick is added) */}
+            <Segmented
+              label="Are you coming?"
+              name="kit-reply"
+              defaultValue="no"
+              options={[
+                { value: "yes", label: "I’m coming" },
+                { value: "no", label: "Can’t make it" },
+                { value: "maybe", label: "Not sure yet" },
+              ]}
+            />
             <NumberStepper label="How many people" name="kit-people" min={1} max={40} defaultValue={9} unit={["person", "people"]} />
             <NumberStepper label="Checked bags" name="kit-bags" min={0} max={9} defaultValue={0} disabled />
             <Card className="py-1">
@@ -1000,9 +1028,12 @@ export default function KitPage() {
       </Group>
 
       {/* ------------------------------------------------------------------ toast */}
-      <Group id="toast" title="Toast" note="One quiet word from the app, for good news that a star has come on. It stays 2.6 seconds and is announced politely. A mistake or a failure is never a toast.">
+      <Group id="toast" title="Toast" note="One quiet word from the app: how a saved action is heard as well as seen. It stays 2.6 seconds and is announced politely. The lit star when a star has come on; a tick when something was saved and nothing was lit. A mistake or a failure is never a toast, and a toast never repeats the screen’s own title.">
         <Specimen label="Standing still">
-          <ToastPill className="w-fit motion:animate-none">Your minivan is booked.</ToastPill>
+          <Stack>
+            <ToastPill className="w-fit motion:animate-none">Your minivan is booked.</ToastPill>
+            <ToastPill mark="tick" className="w-fit motion:animate-none">Added to Sat Dec 19.</ToastPill>
+          </Stack>
         </Specimen>
         <Specimen label="The real one">
           <ToastDemo />

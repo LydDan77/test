@@ -3,6 +3,7 @@ import { SKY_PRESETS, drawSky, horizonUnderWords, worstContrast, type HorizonKin
 import { zonedToUtc } from "@/lib/time";
 import { Chapter, Fig, GalleryNav, Row } from "../parts";
 import { HOME_TZ, PLACES, reading } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/proof-skies: the design's proof sheet "Skies, at their extremes"
 // (design-final/proof-skies.png), drawn again from the app's own components, row for row, to
@@ -77,6 +78,9 @@ function ProofClock({ place, time, weather, words, who, degrees, narrow = false,
 }
 
 export default function ProofSkiesPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <main className="min-w-full bg-[#E4E7F0] px-4 pt-6 pb-14 dark:bg-bg rail:w-max rail:px-14 rail:pt-12">
       <GalleryNav current="/dev/sky/proof-skies" />

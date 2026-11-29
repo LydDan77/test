@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A signed-in user, and Next's request-only functions stubbed. vi.mock calls go before imports.
-const currentUser = { id: "", name: "Lydia" };
+// She lives in Chicago: a cost is dated by her own calendar, not by the plan's place.
+const currentUser = { id: "", name: "Lydia", home: { kind: "home" as const, name: "Chicago", tz: "America/Chicago" } };
 vi.mock("@/lib/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth")>()),
   requireUser: async () => currentUser,
@@ -20,7 +21,9 @@ vi.mock("next/navigation", () => ({
 import { schema } from "@/db";
 import { createTestDb, type TestDb } from "@/db/testing";
 import { emptyBookingDetails } from "@/lib/domain";
-import { addBookingCost, addCost, markClaims, markPaid, removeCost, undoPaid, updateCost } from "./actions";
+import { parseBookingDetails } from "@/lib/domain";
+import { localDateOf } from "@/lib/time";
+import { addBookingCost, addCost, markClaims, markPaid, removeCost, setProjectCode, undoPaid, updateCost } from "./actions";
 
 let t: TestDb;
 /** Lydia's family get-together (three households), her trip (three people), her work event, and a stranger's plan. */
@@ -147,8 +150,11 @@ beforeEach(async () => {
     await t.db.delete(schema.settlements).where(eq(schema.settlements.planId, planId));
     await t.db.delete(schema.bookings).where(eq(schema.bookings.planId, planId));
     await t.db.delete(schema.expenses).where(eq(schema.expenses.planId, planId));
+    await t.db.delete(schema.arrivals).where(eq(schema.arrivals.planId, planId));
+    await t.db.delete(schema.tasks).where(eq(schema.tasks.planId, planId));
   }
   await t.db.update(schema.people).set({ rsvpStatus: "invited" }).where(eq(schema.people.id, megan));
+  await t.db.update(schema.plans).set({ projectCode: "Q1-KICK" }).where(eq(schema.plans.id, workId));
 });
 
 describe("addCost", () => {
@@ -398,14 +404,119 @@ describe("addBookingCost", () => {
     expect(row.split.parts).toHaveLength(5);
   });
 
+  it("shares a stay between the people sleeping there, and never with someone who lives nearby (F11)", async () => {
+    // Megan (the Reyes household) lives nearby: she is "already there", and sleeps at home.
+    await t.db.insert(schema.arrivals).values({ planId: familyId, partyId: reyes, direction: "arrival", mode: "local", personIds: [megan], tz: orlando.tz });
+    const house = parseBookingDetails("lodging", { lodgingType: "rental", propertyName: "Lakeview Retreat", checkInDate: "2026-12-19", checkOutDate: "2026-12-27" });
+    if (!house.ok) throw new Error(house.error);
+    // The booking itself names nobody: "everyone" as far as the stay is concerned.
+    const [stay] = await t.db.insert(schema.bookings).values({ planId: familyId, kind: "lodging", status: "booked", title: "Lakeview Retreat", vendorName: "Vrbo", priceAmount: 270_993, priceCurrency: "USD", details: house.details }).returning();
+    expect(await addBookingCost(null, form({ planId: familyId, bookingId: stay.id }))).toMatchObject({ ok: true });
+    const [row] = await costsOf(familyId);
+    // The Hartleys and the Okafors sleep there; Megan owes nothing for a house she is not sleeping in.
+    expect(row.split.method).toBe("by_party");
+    expect(row.split.parts.map((part) => part.personId).sort()).toEqual([lydia, rob, tom, ann].sort());
+    expect(row.split.parts.map((part) => part.personId)).not.toContain(megan);
+  });
+
+  it("does not share a stay at all when only her own household sleeps there (F11)", async () => {
+    const house = parseBookingDetails("lodging", { lodgingType: "rental", propertyName: "Lakeview Retreat", checkInDate: "2026-12-19", checkOutDate: "2026-12-27" });
+    if (!house.ok) throw new Error(house.error);
+    const [stay] = await t.db
+      .insert(schema.bookings)
+      .values({ planId: familyId, kind: "lodging", status: "booked", title: "Lakeview Retreat", priceAmount: 270_993, priceCurrency: "USD", personIds: [lydia, rob], details: house.details })
+      .returning();
+    expect(await addBookingCost(null, form({ planId: familyId, bookingId: stay.id }))).toMatchObject({ ok: true });
+    const [row] = await costsOf(familyId);
+    expect(row.split).toEqual({ method: "none", parts: [] });
+  });
+
+  it("dates the cost by her own calendar, not by the plan's place (T28)", async () => {
+    const [booking] = await t.db.insert(schema.bookings).values({ planId: tripId, kind: "flight", status: "booked", title: "TAP to Lisbon", priceAmount: 84_000, priceCurrency: "USD", details: emptyBookingDetails("flight") }).returning();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // 8:00 PM on Sat Nov 28 in Chicago is already Sun Nov 29 in Lisbon.
+      vi.setSystemTime(new Date("2026-11-29T02:00:00Z"));
+      expect(localDateOf(new Date(), "Europe/Lisbon")).toBe("2026-11-29");
+      expect(await addBookingCost(null, form({ planId: tripId, bookingId: booking.id }))).toMatchObject({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await costsOf(tripId))[0].date).toBe("2026-11-28");
+  });
+
   it("refuses a booking with no price, a booking of another plan, and another account's plan", async () => {
     const [bare] = await t.db.insert(schema.bookings).values({ planId: familyId, kind: "car", status: "booked", title: "Minivan", details: emptyBookingDetails("car") }).returning();
     const noPrice = await addBookingCost(null, form({ planId: familyId, bookingId: bare.id }));
-    expect(!noPrice.ok && noPrice.error).toContain("no price on record");
+    expect(!noPrice.ok && noPrice.error).toMatch(/^We don’t have a price for that booking yet\./);
     expect(await addBookingCost(null, form({ planId: familyId, bookingId: otherBooking }))).toMatchObject({ ok: false, error: "That booking is no longer part of this plan." });
     await expect(addBookingCost(null, form({ planId: otherPlanId, bookingId: otherBooking }))).rejects.toThrow("NOT_FOUND");
     expect(await costsOf(familyId)).toHaveLength(0);
     expect((await bookingById(otherBooking)).expenseId).toBeNull();
+  });
+});
+
+describe("a booking's price added through the form", () => {
+  it("ties the cost to its booking, shared the way she chose, and adds it once", async () => {
+    const [booking] = await t.db.insert(schema.bookings).values({ planId: familyId, kind: "meal", status: "booked", title: "Table at Va Bene Caffè", vendorName: "Va Bene Caffè", priceAmount: 18_600, priceCurrency: "USD", details: emptyBookingDetails("meal") }).returning();
+    // "Share it another way": only the Hartleys and the Okafors, as the form sends it.
+    const sent = () => groceries({ bookingId: booking.id, amount: "186.00", what: "Va Bene Caffè", note: "Table at Va Bene Caffè", split: "some", sharers: [hartleys, okafors] });
+    const result = await addCost(null, sent());
+    if (!result.ok) throw new Error(result.error);
+    const row = await costById(result.expenseId);
+    expect(row).toMatchObject({ bookingId: booking.id, merchant: "Va Bene Caffè", amount: 18_600, category: "meals" });
+    expect(row.split.parts.map((part) => part.personId).sort()).toEqual([lydia, rob, tom, ann].sort());
+    expect((await bookingById(booking.id)).expenseId).toBe(result.expenseId);
+    // Sent twice, or added with one tap afterwards: it is in Money once.
+    expect(await addCost(null, sent())).toMatchObject({ ok: false, error: "That one is already in Money." });
+    expect(await addBookingCost(null, form({ planId: familyId, bookingId: booking.id }))).toMatchObject({ ok: false, error: "That one is already in Money." });
+    expect(await costsOf(familyId)).toHaveLength(1);
+  });
+
+  it("only counts a booking of this plan", async () => {
+    expect(await addCost(null, groceries({ bookingId: otherBooking }))).toMatchObject({ ok: false, error: "That booking is no longer part of this plan." });
+    expect(await costsOf(familyId)).toHaveLength(0);
+    expect((await bookingById(otherBooking)).expenseId).toBeNull();
+  });
+});
+
+describe("sharing by person on a plan that shares by household", () => {
+  it("gives every person one share, so a household of two pays twice what one person does", async () => {
+    const result = await addCost(null, groceries({ amount: "500", split: "each" }));
+    if (!result.ok) throw new Error(result.error);
+    const row = await costById(result.expenseId);
+    expect(row.split.method).toBe("equal");
+    expect(row.split.parts.map((part) => part.personId).sort()).toEqual([lydia, rob, tom, ann, megan].sort());
+  });
+});
+
+describe("setProjectCode", () => {
+  it("puts the code on the plan and on every expense, and ticks the plan's own to-do (T16)", async () => {
+    await t.db.update(schema.plans).set({ projectCode: null }).where(eq(schema.plans.id, workId));
+    await t.db.insert(schema.tasks).values({ planId: workId, kind: "todo", title: "Note the project code", essential: true, source: "template", ruleKey: "template:project-code" });
+    const lunch = await addCost(null, form({ planId: workId, amount: "42", currency: "USD", what: "Lunch", note: "", paidBy: workLydia, date: "2027-01-12", category: "meals", split: "none", claim: "on", status: "paid" }));
+    if (!lunch.ok) throw new Error(lunch.error);
+    expect((await costById(lunch.expenseId)).projectCode).toBeNull();
+
+    await expect(setProjectCode(null, form({ planId: workId, projectCode: "  ACME  2027 " }))).rejects.toThrow(`REDIRECT /plans/${workId}/money`);
+    expect((await t.db.select().from(schema.plans).where(eq(schema.plans.id, workId)))[0].projectCode).toBe("ACME 2027");
+    expect((await costById(lunch.expenseId)).projectCode).toBe("ACME 2027");
+    expect((await t.db.select().from(schema.tasks).where(eq(schema.tasks.planId, workId)))[0]).toMatchObject({ done: true });
+
+    // Corrected: the expenses that carried the old code follow it.
+    await expect(setProjectCode(null, form({ planId: workId, projectCode: "ACME-2027" }))).rejects.toThrow("REDIRECT");
+    expect((await costById(lunch.expenseId)).projectCode).toBe("ACME-2027");
+    // Taken off again: the to-do is open again.
+    await expect(setProjectCode(null, form({ planId: workId, projectCode: "" }))).rejects.toThrow("REDIRECT");
+    expect((await t.db.select().from(schema.plans).where(eq(schema.plans.id, workId)))[0].projectCode).toBeNull();
+    expect((await t.db.select().from(schema.tasks).where(eq(schema.tasks.planId, workId)))[0]).toMatchObject({ done: false, doneAt: null });
+  });
+
+  it("refuses a code that is too long, a plan that is not for work, and somebody else's plan", async () => {
+    expect(await setProjectCode(null, form({ planId: workId, projectCode: "X".repeat(61) }))).toMatchObject({ ok: false, fieldErrors: { projectCode: ["Use a shorter project code"] } });
+    expect(await setProjectCode(null, form({ planId: familyId, projectCode: "ACME" }))).toMatchObject({ ok: false, error: "Only a work plan has a project code." });
+    await expect(setProjectCode(null, form({ planId: otherPlanId, projectCode: "ACME" }))).rejects.toThrow("NOT_FOUND");
+    expect((await t.db.select().from(schema.plans).where(eq(schema.plans.id, workId)))[0].projectCode).toBe("Q1-KICK");
   });
 });
 

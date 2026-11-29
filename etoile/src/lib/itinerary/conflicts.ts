@@ -74,6 +74,8 @@ export type Conflict = {
   bookingIds: string[];
   /** Who it affects. Empty means everyone, or nobody in particular. */
   personIds: string[];
+  /** True when there is nothing to change, only something to know: a screen shows it as one quiet line, with no button. */
+  settled?: boolean;
 };
 
 export type ConflictInput = Pick<PlanData, "plan" | "parties" | "people" | "arrivals" | "bookings">;
@@ -513,6 +515,21 @@ function seats(ctx: Ctx): Conflict[] {
 
 // --- C7: landing on another day -------------------------------------------------------------------
 
+/**
+ * True for a flight on the way home: the arrivals board has it among the departures (it, or an
+ * earlier flight of the same booking, leaves the plan's place). When the board does not know the
+ * booking, a flight that leaves on the plan's last day or later is on the way home.
+ */
+function isFlightHome(ctx: Ctx, item: TimelineItem): boolean {
+  const index = item.segmentIndex ?? 0;
+  const sameBooking = (row: ArrivalRow) => row.flight !== null && row.flight.bookingId !== null && row.flight.bookingId === item.bookingId;
+  const leaving = ctx.board.departures.rows.filter(sameBooking);
+  if (leaving.some((row) => (row.flight?.segmentIndex ?? 0) <= index)) return true;
+  if (ctx.board.arrivals.rows.some(sameBooking) || leaving.length > 0) return false;
+  const { startDate, endDate } = ctx.input.plan;
+  return Boolean(endDate && startDate !== endDate && compareDates(item.localDate, endDate) >= 0);
+}
+
 function landsAnotherDay(ctx: Ctx): Conflict[] {
   const found: Conflict[] = [];
   for (const item of ctx.live) {
@@ -533,13 +550,17 @@ function landsAnotherDay(ctx: Ctx): Conflict[] {
             : shift === -1
               ? "the calendar day before you leave"
               : `${-shift} calendar days before you leave`;
+    // A ride and a stay to line up are at the plan's place. A flight home lands at home: the
+    // day matters to whoever is meeting it there, and nothing about a stay starting.
+    const home = isFlightHome(ctx, item);
     found.push({
       key: `lands_another_day:${item.key}`,
       kind: "lands_another_day",
       rule: "C7",
       level: "info",
       sentence: `${item.flight.designator} lands on ${formatDate(landsOn, { weekday: true })}, ${relation}.`,
-      action: `Check that your ride and your stay start on ${formatDate(landsOn)}.`,
+      action: home ? `If someone is meeting you at home, give them ${formatDate(landsOn, { weekday: true })}.` : `Check that your ride and your stay start on ${formatDate(landsOn)}.`,
+      settled: home,
       date: item.localDate,
       itemKeys: [item.key],
       bookingIds: bookingIds(item),

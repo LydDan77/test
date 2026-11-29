@@ -14,6 +14,7 @@ import { toolMeta } from "@/components/ui/tools";
 import { starCaption } from "@/lib/constellation";
 import type { PlanTool } from "@/lib/templates";
 import { HOME_TZ, KEPT, NOW, PLACES, SEEDS, WHEN, christmasPeople, christmasThings, kickoffThings, reading } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/home: the whole of Home, as drawn (1-home.png, home-1024.png, home-1280.png,
 // home-desktop.png, home-dark.png), built from the system and nothing else, inside the real
@@ -39,6 +40,9 @@ const TILES: [PlanTool, StatusKind, string][] = [
 ];
 
 export default function SkyHomePage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   const stars = christmasThings();
   return (
     <AppShell>

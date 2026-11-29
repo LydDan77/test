@@ -7,6 +7,7 @@ import { PlanRow } from "@/components/ui/rows";
 import { Section, SectionHead, SectionSub } from "@/components/ui/section";
 import { Status } from "@/components/ui/status";
 import { PLACES, SEEDS, WHEN, christmasThings, kickoffThings } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/trip: a trip's cover as the drawn trip has it (2-trip.png), to hold beside that
 // picture, with the paper that slides over its last 28px (<PaperOverCover>). From 960px it
@@ -16,6 +17,9 @@ import { PLACES, SEEDS, WHEN, christmasThings, kickoffThings } from "../samples"
 const HERE = "/dev/sky/trip" as Route;
 
 export default function SkyTripPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <main className="mx-auto w-full max-w-[430px] pb-24 rail:max-w-[720px] rail:pt-5">
       <TripCover
@@ -34,9 +38,7 @@ export default function SkyTripPage() {
         <Section gap="first" aria-labelledby="h-left">
           <SectionHead id="h-left" title="3 things left" big live />
           <SectionSub>Do these and Christmas is all set.</SectionSub>
-          <AfterCard place={PLACES.orlando} night={WHEN.christmasFirstNight} seed={SEEDS.christmas} stars={christmasThings()} href={HERE} label="Your Christmas trip. Booking the car lights its star." title="When it’s booked, the car’s star comes on.">
-            That leaves two things for Christmas.
-          </AfterCard>
+          <AfterCard place={PLACES.orlando} night={WHEN.christmasFirstNight} seed={SEEDS.christmas} stars={christmasThings()} href={HERE} tool="Car" />
         </Section>
         <Section aria-labelledby="h-also">
           <SectionHead id="h-also" title="Also coming up" />

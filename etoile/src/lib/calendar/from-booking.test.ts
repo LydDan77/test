@@ -84,12 +84,33 @@ describe("calendarItemsForBooking", () => {
       details: { mealType: "groceries", vendorName: "Publix", orderNumber: "IC-48213907", total: { amount: 21812, currency: "USD" }, deliverToPlace: LAKESIDE_HOUSE, windowStart: { at: "2026-12-19T23:00:00Z", tz: "America/New_York" }, windowEnd: { at: "2026-12-20T00:00:00Z", tz: "America/New_York" } },
     });
     const [food] = calendarItemsForBooking(meal);
-    expect(food).toMatchObject({ id: "b-meal-food", title: "Groceries delivered: Publix", start: { at: "2026-12-19T23:00:00Z" }, end: { at: "2026-12-20T00:00:00Z" } });
+    expect(food).toMatchObject({ id: "b-meal-food", title: "Groceries from Publix", start: { at: "2026-12-19T23:00:00Z" }, end: { at: "2026-12-20T00:00:00Z" } });
     expect(JSON.stringify(food)).not.toContain("IC-48213907");
     expect(icsForItems([food], { now: NOW })).not.toMatch(/218|4417|555/);
 
     const box = makeBooking("shipment", { id: "b-box", status: "planned", title: "Box of gifts", details: { shipByDate: "2026-12-10" } });
     expect(calendarItemsForBooking(box)).toEqual([{ id: "b-box-ship-by", title: "Last safe day to send: Box of gifts", allDay: true, localDate: "2026-12-10" }]);
+  });
+
+  it("calls a night's food what the Schedule calls it: a table, a cooked dinner and a brought one are not deliveries (F35)", () => {
+    const night = { windowStart: { at: "2026-12-22T23:00:00Z", tz: "America/New_York" } };
+    const title = (name: string, details: { vendorName?: string; mealType?: "restaurant_delivery" | "groceries" | "catering" } = {}) =>
+      calendarItemsForBooking(makeBooking("meal", { id: "m", status: "booked", title: name, details: { ...night, ...details } }))[0].title;
+    expect(title("We’re cooking")).toBe("We’re cooking");
+    expect(title("Table at Va Bene Caffè", { vendorName: "Va Bene Caffè" })).toBe("Table at Va Bene Caffè");
+    expect(title("Dan brings dinner", { vendorName: "Dan Kowalski" })).toBe("Dan brings dinner");
+    // A real delivery still says where it is from.
+    expect(title("Pizza night", { mealType: "restaurant_delivery", vendorName: "Dockside Pizza Co." })).toBe("Food from Dockside Pizza Co.");
+    expect(title("Christmas Eve dinner", { mealType: "catering", vendorName: "Heron & Oak Catering" })).toBe("Catering from Heron & Oak Catering");
+  });
+
+  it("drops the last day to send once the box has gone, and says the day it should arrive instead (P31)", () => {
+    const sent = (status: "shipped" | "delivered" | "picked_up") =>
+      calendarItemsForBooking(makeBooking("shipment", { id: "b-box", status: "booked", title: "Gift box to the lake house", details: { shipByDate: "2026-12-10", targetDeliveryDate: "2026-12-21", parcels: [{ status }] } }));
+    expect(sent("shipped")).toEqual([{ id: "b-box-arrives", title: "Should arrive: Gift box to the lake house", allDay: true, localDate: "2026-12-21" }]);
+    // Once she says it is there, nothing about it is ahead of her.
+    expect(sent("delivered")).toEqual([]);
+    expect(sent("picked_up")).toEqual([]);
   });
 
   it("gives nothing for a booking with no dates yet, or one that is not needed", () => {

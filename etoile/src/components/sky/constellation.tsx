@@ -27,6 +27,10 @@ import "./sky.css";
 //  - draws itself in the first time it scrolls into view (`draw`), star by star;
 //  - when a star that was hollow arrives lit (she booked it; a guest said yes), that star
 //    blooms and its lines draw in. Nothing else moves: the figure is fixed in its box.
+//    That covers a change while the picture is on screen. When she arrives on a screen just
+//    after lighting a star (she saved the booking on another screen and came back), say which
+//    one with `fresh`: the figure stands complete, and that star blooms the moment the picture
+//    is seen;
 //  - makes the gold tag and each named hollow star real links, with targets of 44px or more
 //    (`options.links`), and the whole picture one link under them (`href`);
 //  - lets the star that needs you breathe. Once the figure stands, the two rings are small
@@ -72,12 +76,26 @@ export type ConstellationProps = {
   /** Draw itself in the first time it is seen. */
   draw?: boolean;
   /**
+   * The id of a star that was lit just before this screen opened (the thing she has just
+   * booked: a tool's key, or a person's id). The figure does not draw itself in: it stands
+   * complete, and that one star blooms, with its ring and its lines, when the picture is first
+   * seen. Ignored unless that star is lit. With reduced motion the star is simply lit.
+   *
+   *   <Constellation seed={seed} stars={stars} {...PRESETS.cover} fresh="car" />
+   */
+  fresh?: string | null;
+  /**
    * The plan's things (or people) are not known yet: every slot is a faint point, with no
    * lines, names, tag or caption, and nothing to press. When it turns false the stars take
    * their states with no animation.
    */
   pending?: boolean;
-  /** False to leave out the list a screen reader can read (when the same list is on the page right under it, with buttons). */
+  /**
+   * The same picture as a plain list for a screen reader. It is only added when the sentence
+   * could not name every star (more than twelve lit, or more than twelve dark): otherwise the
+   * sentence has already said it all, once. False to leave it out whatever the count (the
+   * same list is on the page right under the picture, with buttons).
+   */
   list?: boolean;
   className?: string;
 };
@@ -85,13 +103,30 @@ export type ConstellationProps = {
 const clean = (id: string) => "c" + id.replace(/[^a-zA-Z0-9]/g, "");
 const signatureOf = (stars: readonly ConstellationStar[], pending: boolean) => (pending ? "pending" : stars.map((star) => `${star.id}:${star.state}`).join("|"));
 
-export function Constellation({ seed, stars, width, height, options, wide, frame, caption, subject, label, yours, href, hrefLabel, draw = false, pending = false, list = true, className }: ConstellationProps) {
+/** The star to bloom on arrival: only one that is there and lit. */
+const arrivingStar = (stars: readonly ConstellationStar[], id: string | null | undefined, pending: boolean) => (!pending && id && stars.some((star) => star.id === id && star.state === "lit") ? id : null);
+
+export function Constellation({ seed, stars, width, height, options, wide, frame, caption, subject, label, yours, href, hrefLabel, draw = false, fresh: freshOnArrival = null, pending = false, list = true, className }: ConstellationProps) {
   const id = clean(useId());
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: width, h: height, em: 1, fitted: false });
   const [seen, setSeen] = useState(false);
-  const [drawing, setDrawing] = useState(draw && !pending);
-  const [fresh, setFresh] = useState<string | null>(null);
+  // A star lit just before this screen opened: it blooms when the picture is seen, and the
+  // figure does not also draw itself in (one thing moves at a time).
+  const [arriving, setArriving] = useState<string | null>(() => arrivingStar(stars, freshOnArrival, pending));
+  const [asked, setAsked] = useState(freshOnArrival);
+  const [drawing, setDrawing] = useState(draw && !pending && !arriving);
+  const [fresh, setFresh] = useState<string | null>(arriving);
+  if (asked !== freshOnArrival) {
+    // told about another star while on screen: the same moment, again
+    setAsked(freshOnArrival);
+    const next = arrivingStar(stars, freshOnArrival, pending);
+    if (next) {
+      setArriving(next);
+      setFresh(next);
+      setDrawing(false);
+    }
+  }
 
   // A star that was not lit and now is: it blooms. Worked out while rendering, from the stars
   // this picture last drew, so the very first frame of the new picture already carries it.
@@ -102,6 +137,7 @@ export function Constellation({ seed, stars, width, height, options, wide, frame
     const lit = last.pending || pending ? undefined : stars.find((star) => star.state === "lit" && last.states.has(star.id) && last.states.get(star.id) !== "lit");
     setLast({ signature, pending, states: new Map(stars.map((star) => [star.id, star.state])) });
     setFresh(lit ? lit.id : null);
+    setArriving(null);
     setDrawing(false); // the figure has been drawn (or its place held): from now on only what changes moves
   }
 
@@ -156,12 +192,19 @@ export function Constellation({ seed, stars, width, height, options, wide, frame
     return () => clearTimeout(timer);
   }, [seen, drawing, count]);
 
-  // The bloom lasts a little over a second; then the star is simply lit.
+  // The bloom lasts a little over a second; then the star is simply lit. A star that blooms
+  // on arrival waits to be seen first (sky.css holds it), so its time starts then.
   useEffect(() => {
-    if (!fresh) return;
-    const timer = setTimeout(() => setFresh(null), 1800);
+    if (!fresh || (arriving && !seen)) return;
+    const timer = setTimeout(
+      () => {
+        setFresh(null);
+        setArriving(null);
+      },
+      arriving ? 2600 : 1800,
+    );
     return () => clearTimeout(timer);
-  }, [fresh]);
+  }, [fresh, arriving, seen]);
 
   const settings = wide && box.w >= wide.minWidth ? { ...options, ...wide.options } : options;
   // Worked out on every render: a picture takes about a millisecond (its shape is remembered by
@@ -173,7 +216,11 @@ export function Constellation({ seed, stars, width, height, options, wide, frame
 
   const kept = !!settings?.kept;
   const sentence = pending ? `${subject ?? "This plan as a constellation"}. Its stars are on their way.` : (label ?? describeConstellation(stars, { subject, kept, yours }));
-  const items = list && !pending ? constellationList(stars, { kept, yours }) : [];
+  // The sentence names up to twelve stars of each kind (describeConstellation). When that was
+  // all of them, a list after it would say the same thing a second time.
+  const named = stars.filter((star) => star.state !== "gone" && star.name);
+  const sentenceNamesAll = !label && named.filter((star) => star.state === "lit").length <= 12 && named.filter((star) => star.state !== "lit").length <= 12;
+  const items = list && !pending && !sentenceNamesAll ? constellationList(stars, { kept, yours }) : [];
 
   // The star that needs you, once the figure stands in its real box: its two rings as elements
   // of their own, placed in the picture's own px (the drawing is 1:1 with the box by then).
@@ -182,7 +229,7 @@ export function Constellation({ seed, stars, width, height, options, wide, frame
   const ring = shape && shape.kind === "hollow" ? shape.ring : null;
 
   return (
-    <div ref={ref} className={cx("sk-stars", seen && "is-seen", box.fitted && "is-fitted", className)} data-live="" data-rings={ring ? "" : undefined} aria-busy={pending || undefined}>
+    <div ref={ref} className={cx("sk-stars", seen && "is-seen", box.fitted && "is-fitted", arriving && "is-arriving", className)} data-live="" data-rings={ring ? "" : undefined} aria-busy={pending || undefined}>
       {shape && ring ? (
         <span className="sk-rings" aria-hidden="true">
           {[ring.width, ring.width2].map((stroke, i) => {

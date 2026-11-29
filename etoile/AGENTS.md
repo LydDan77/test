@@ -112,7 +112,8 @@ the words people see) and the drawn screens beside it. This is the short version
 your sky.**
 
 **Look before you build:** open `/dev/kit` (every component, every state; `/dev/kit/flow` is one
-whole step of a flow) and `/dev/sky` (skies, constellations, clocks; `/dev/sky/home` is the whole
+whole step of a flow; `/dev/kit/shell` a tab, a guided step and a list tool inside the real
+shell; `/dev/kit/focus` where the keyboard goes) and `/dev/sky` (skies, constellations, clocks; `/dev/sky/home` is the whole
 of Home as drawn, inside the shell; `/dev/sky/trip`, `/dev/sky/page`, `/dev/sky/your-sky`,
 `/dev/sky/keepsake` the other drawn screens' sky parts). Each component's file starts with what
 it is for and how to call it. Real screens built this way: Home (`src/features/home/home.tsx`),
@@ -208,31 +209,33 @@ for another site add `external` (it opens in a new tab).
 
 | You need | Use |
 | --- | --- |
-| A screen with tabs; its column and top bar | `<Page>` (`shell/page`); `<Page roomy>` for Home; under a cover `<Page bar={false} bleed>` with the paper in `<PaperOverCover>` |
+| A screen with tabs; its column and top bar | `<Page>` (`shell/page`); `<Page roomy>` for Home; under a cover `<Page bar={false} bleed>` with the paper in `<PaperOverCover>`; `tab={[plan.title]}` names the browser's tab |
 | A screen's title and its one sentence | `<ScreenTitle title>sentence</ScreenTitle>` |
 | A section and its heading (with "See all", or a note like "7 of 9") | `<Section>`, `<SectionHead title link note star big live>`, `<SectionSub>` |
 | The one action of a screen or step | `<Button kind="primary" size="main">` on paper, `kind="light"` on a sky |
 | A quieter action; "Paste confirmation"; the other answer on a sky | `<Button>` (soft), `kind="outline"`, `kind="glass"` (`<ButtonPair>` for two side by side) |
-| Back, close, share; "Change"; "See everything…" | `<RoundButton>`, `<ChangeButton what>`, `<MoreButton>` |
+| Back, close, share; "Change"; "See everything…" | `<RoundButton>` (`kind="glass"` on a sky, `"soft"` on paper, `"quiet"` on a white card or a sheet), `<ChangeButton what>`, `<MoreButton>` |
 | A button that is working | `<Button busy busyLabel="Opening Kayak…">` (no spinners). It is `aria-disabled`, not `disabled`, so the keyboard's focus stays on it |
 | Where something stands | `<Status kind="done\|going\|wait\|none\|plain\|next">words</Status>`: always a word plus a shape |
 | A tool as a tile; the grid of tiles | `<ToolTile>`, `<Tiles>`; names, icons and order from `TOOLS` / `toolMeta()` (`ui/tools`) |
 | A thing to do or to know, as a card | `<ItemCard>`; `next` for the one gold card; `why` and `from` on Heads up; its icon from `noteIcon(item.category)`, and for a note about a place `lead={<SmallSky …><NoteIcon category /></SmallSky>}` (`ui/note-icons`) |
 | A plain card; a card that opens with a picture; the family's page on Home; "Questions?" | `<Card>`, `<PictureCard>`, `<PageCard>`, `<WhoCard>`, `<AskCard>` |
-| Rows in one card | `<RowList>` with `<NoteRow>`, `<DayRow>`, `<BringRow>`, `<StopRow>`; `<WhoIsList>` + `<WhoIsRow>`; `<PeopleGrid>` + `<PersonCell>` |
+| Rows in one card | `<RowList>` with `<NoteRow>` (`still` for a note that is only read: a plain row, not a button), `<DayRow>`, `<BringRow>`, `<StopRow>`; `<WhoIsList>` + `<WhoIsRow>`; `<PeopleGrid>` + `<PersonCell>` |
 | What the app already knows, with Change and the reason | `<LookList>` + `<LookRow because change>` |
 | A seller's site to open; one of a few big choices; another plan | `<WhereRow>`, `<ChoiceRow>`, `<PlanRow>` |
-| A guided flow (a tool) | `<FlowScaffold>`; its parts `<FlowBar>`, `<Steps>`, `<FlowIntro>`, `<Assure>`, `<PasteCard>` |
-| A question asked over the screen ("Did you book it?") | `<Sheet>` (`ui/sheet`, client) with up to three `<Answer>` (`ui/sheet-paper`) |
-| Good news that a star has come on | `useToast()` (`ui/toast`); never for a mistake or a failure |
+| A guided flow (a tool) | `<FlowScaffold>`; its parts `<FlowBar>`, `<Steps>`, `<FlowIntro>`, `<Assure>`, `<PasteCard>`. `layout="list"` for a tool that is a list (below) |
+| A question asked over the screen ("Did you book it?") | `<Sheet>` (`ui/sheet`, client) with up to three `<Answer>` (`ui/sheet-paper`). It has its own Close button. `focus="first"` only when the first answer does no harm (below) |
+| Something she did was saved | `useToast()` (`ui/toast`): `toast("Your minivan is booked.")` when a star came on, `toast("Added to Sat Dec 19.", { mark: "tick" })` when nothing was lit; never for a mistake or a failure, never repeating the screen's title |
+| The browser tab's name | Done for you by `<FlowScaffold>` / `<FlowBar>` (from `tool` and `trip`) and by `<Page tab={[…]}>`; elsewhere `<TabTitle parts={[plan.title]} />`, or `tabTitle(…)` for a string (`shell/tab-title`) |
 | Typing | `<TextInput>`, `<TextArea>`, `<DateInput>`, `<TimeInput>`, `<MoneyInput>`, `<Select>`, `<NumberStepper>`, in a `<FieldStack>`; each takes `label`, `hint`, `error`, `optional` |
 | A place or an airport (gives a `PlaceRef`) | `<PlaceField>`, `<AirportField>` (`ui/place-field`, client) |
 | One of a few; on or off | `<RadioCards>` (one tap), `<Segmented>`, `<Switch>`, `<Checkbox>` |
 | A time | `<Time at tz user>` in a sentence; `variant="lockup"` standing alone (`size="s"` a stop, `"l"` the one big time). The words a screen reader hears are inside the `<time>`: never put an `aria-label` on one |
-| A value to paste elsewhere | `<CopyChip label value mono>` |
+| A value to paste elsewhere | `<CopyChip label value mono>`; several lines `<CopyBlock>`; a copy button of your own calls `copyText()` (`ui/copy-text`: it keeps the keyboard on the button when the clipboard refuses). Never write another copy helper |
 | A tag on a sky; a reason; a small label; a web address | `<GlassTag>`, `<Hint>`, `<Tag>`, `<Mono>` |
 | People as initials | `<Avatar>`, `<AvatarStack>` (always with the names written out) |
 | Nothing here yet; something went wrong; loading | `<EmptyState>`, `<ErrorState>`, `<Loading>` around `<SkeletonCard>` / `<SkeletonRows>` / `<SkeletonTiles>` |
+| A screen outside the shell (an `error.tsx`, a not-found page) | `<PlainScreen>` (`ui/plain-screen`): the wordmark as a link home, then your `<ErrorState headingLevel="h1">`. It reads no session, so a client component can render it. The app's own are `src/app/not-found.tsx` and `src/app/error.tsx` |
 | The logo; the one closing line of a screen | `<Wordmark>`, `<Mark>` (`brand/mark`); `<ClosingLine mark={<Mark size="s" />}>` |
 | Light or dark | `<ThemeChoice>` |
 
@@ -248,13 +251,15 @@ and `planThingStars()` / `planPeopleStars()` (`@/lib/constellation`; a `PlanView
 | A trip's cover; the top of the family's page | `<TripCover>`; `<InvitationPlate>` with `<CornerLink>` |
 | The world clock | `<WorldClock roomy>` around `<ClockPane place home homeTz who reading now clock href>`; `<AddPlacePane>` beside a lone home clock; `<NowClock>` on a guest's page |
 | A plan's small picture (92px), or the page's (112 by 152) | `<PlanThumbnail>`, `size="page"` |
-| What a step will change, in a flow | `<AfterCard>` in `<FlowScaffold after>` |
+| What a step will change, in a flow | `<AfterCard tool="Car">` in `<FlowScaffold after>`: "This lights the car’s star." Only on the step where she is about to act |
+| A star she has just lit, seen coming on | `fresh` on `<AfterCard>`, `<TripCover>`, `<HomePlate>`, `<Constellation>`, `<ConstellationFigure>` (the star's id) and on `<ToolTile>` (true): see "A star coming on" below |
 | A place by day; the sky behind a note's icon | `<PlacePicture place noon>`; `<SmallSky place at>` |
 | Travel day's "Leave home by" | `<LeavePlate>` |
-| Someone with no plan yet (first run, the landing page) | `<FirstRunPlate place night>`; with no place it is the same sky over nowhere in particular |
-| Your sky | `<YourSkyStrip href home trips>` on Home, Trips and You; `<YourSky>` / `<YourSkyEmpty>` are whole screens (below) |
+| Someone with no plan yet (first run) | `<FirstRunPlate place night>`; with no place it is the same sky over nowhere in particular |
+| A plan's figure only to look at, with every name (the landing page) | `<FigurePlate seed stars subject title>`: nothing on it can be pressed. Never a lone sparkle |
+| Your sky | `<YourSkyStrip href home trips>` on Home, Trips and You; `<YourSky>` / `<YourSkyEmpty>` are whole screens (below). From 960 wide they paint the whole window: the newest figure in a 560 column, earlier trips three to a row (four from 1340) |
 | The keepsake | `<KeepsakeCard>` on screen; `keepsakeSvg()` (`sky/keepsake-image`) is the 1080 by 1350 picture that is sent, served at `/plans/<id>/keepsake` |
-| A figure or a sky by itself | `<Constellation>` (live: fitted to its box, links, motion) or `<ConstellationFigure>` (still, server); `<Sky>` or `<SkyStill>` |
+| A figure or a sky by itself | `<Constellation>` (live: fitted to its box, links, motion) or `<ConstellationFigure>` (still, server); `<Sky>` or `<SkyStill>`. `<Sky wide={{ minWidth, options }}>` for a sky that fills a whole window (smaller land, fewer stars) |
 | A plan whose things are still loading | `pending` on `<Constellation>`, `<ConstellationFigure>`, `<HomePlate>`, `<PlanThumbnail>`, with `pendingStars(seed, count)`: every slot a faint point, no lines. Never show a lit star before it is known to be lit |
 
 - A figure's box is given its height by whoever places it (every `sk-…-stars` class does): the
@@ -265,6 +270,9 @@ and `planThingStars()` / `planPeopleStars()` (`@/lib/constellation`; a `PlanView
   `NumberStepper`, `CopyChip`, `ThemeChoice`; in the sky, `Sky`, `Constellation` and the clocks
   (they measure their box, or tick). An icon (a function) cannot be passed from a server
   component to a client one: render those from a client component.
+- `<FlowScaffold>`, `<StandaloneScreen>` and `<Page>` are server components (the shell reads the
+  session): render them from a server component and put client parts inside them. A client
+  component cannot import them.
 - `<RadioCards>`, `<Segmented>`, `<Switch>` and `<Checkbox>` are real inputs: they work in a
   plain `<form action={…}>`. Pass `onChange` only from a client component.
 - A sentence shown by a component keeps "Dec 5" and "10 AM" on one line by itself. For text you
@@ -334,18 +342,60 @@ screen; fill in everything the app already knows and let the person change it.
   what is booked as `<LookList>` rows, each with Change, and one soft button for the next thing.
 - When the person comes back from a seller's site, ask one question in a `<Sheet>`: "Did you
   book it?", with the likely answer first.
+- **A sheet** always has a round Close button in its corner (it comes from `onClose`; you add
+  nothing), as well as Escape and the veil. Where the keyboard starts is `focus`:
+  - `"title"`, the default: on the question. Nothing can be pressed there, so a second Enter
+    answers nothing. **Every question that removes, deletes, cancels or takes something down
+    uses this**, and so does a sheet that holds a form.
+  - `"first"`: on the first answer. Only when that answer does no harm ("Did you book it?",
+    "Got it").
+  A sheet that holds a `<PlaceField>` / `<AirportField>` stands tall by itself, so the list of
+  places has room under the field. When a sheet closes and the button that opened it is gone,
+  the keyboard goes to the page's heading.
 - A failure is `icon` plus `title` plus `lead` on the same scaffold, a filled "Try again", a soft
   alternative, then "What we're holding for you" as a `<LookList>`. Nothing is a toast.
-- The shell hides its tabs for any address under `/plans/<id>/…` and for any screen that renders
-  `<FlowScaffold>` or `<StandaloneScreen>` (the world clock). `<YourSky>` and `<YourSkyEmpty>`
-  are whole screens of their own: each brings its `<main>`, asks the tabs to step aside and
-  paints the page behind its 430px column night. Use one as the page itself; do not wrap it in
+- **A star coming on.** The after-card says one fixed line and makes no promise about the
+  count: `<AfterCard … tool="Car" />` reads "This lights the car’s star." (`tool` is the tool's
+  name as its tile has it; the words are `afterCardLines()` of `@/lib/constellation`, so
+  "Flights" reads "This lights the star for Flights."; `whose="your page’s"` instead, for a
+  name that does not read well; no `title`, no `label`, no second line.) It stands only
+  on the step where she is about to act, never on a list she opens every day. After the act,
+  show the same card done, and say the count now that it is known:
+  `<AfterCard … tool="Car" fresh="car">8 things left.</AfterCard>` reads "The car’s star
+  is lit." and that star blooms as the screen arrives. Back on the trip, pass the same id on:
+  `<TripCover … fresh={lit} />` (the figure stands complete and that one star blooms when the
+  cover is seen), `<ToolTile … fresh={lit === tool.key} />` (its gold edge fades), and on Home
+  `<HomePlate … fresh={lit} />`. `fresh` is the star's id in `stars` (a tool's key, a person's
+  id); carry it in the address (`?lit=car`) so a reload shows it again and the next page does
+  not. It is ignored unless that star is lit. A star that lights while the picture is already
+  on screen blooms by itself: `fresh` is only for arriving.
+- On a phone the shell hides its tabs for any address under `/plans/<id>/…` and for any screen
+  that renders `<FlowScaffold>` or `<StandaloneScreen>` (the world clock). `<YourSky>` and
+  `<YourSkyEmpty>` are whole screens of their own: each brings its `<main>`, asks the tabs to
+  step aside and paints the whole window night. Use one as the page itself; do not wrap it in
   `<Page>` or `<StandaloneScreen>`.
+- **On a computer (from 960 wide) a tool is one of two things, and the screen says which**
+  with `layout` on `<FlowScaffold>` / `<StandaloneScreen>`:
+  - `layout="step"` (the default): a guided step. One question, 430 wide, standing on a card
+    in the middle of the window, with no rail. Searching, pasting, a short form.
+  - `layout="list"`: a tool she reads and comes back to (Schedule, Who's coming, Money, a
+    booking's own screen). It keeps the rail and lays out in the 720 column, as a tab does.
+    `<FlowScaffold layout="list" tool="Schedule" trip={plan.title} …>`. Give the screen's
+    loading skeleton the same (`<StandaloneScreen layout="list">`), or the rail arrives late.
+  On a phone the two are the same screen.
 - How the tabs step aside: `<Standalone />` (`shell/chrome`) counts itself on `<html>`
-  (`data-bare`; `<Standalone night />` also `data-night`) and one rule in `globals.css` answers.
+  (`data-bare`; `<Standalone list />` `data-aside`, which hides the tabs on a phone only;
+  `<Standalone night />` also `data-night`) and the rules in `globals.css` answer.
   It is not React state, on purpose: do not hide the bar from a context or a prop. Never write
   `html:has(…)` for something a screen asks of the page: Next keeps the page you came from in
   the document, hidden, and it would go on asking.
+- **The step line stays one row.** `<Steps>` works out from its names whether they fit; when
+  they do not, only the current step keeps its name and the others stand as circles (a screen
+  reader still hears every name). Short names are still better: two words at most.
+- **The flow bar names the browser's tab**: "Rental car · Hartley Family Christmas · Étoile",
+  from `tool` and `trip`. `tab="Change a cost"` on `<FlowScaffold>` / `<FlowBar>` when the tab
+  should say more than the tool's name; `tab={false}` for a bar that is not its page's own.
+  A page's static `metadata.title` is only the name while it loads: keep it as the tool's name.
 - In the document the tabs come before the page (from 960 they are the first thing on screen),
   after a "Skip to the page" link. Lay a screen out in the order it is read: do not reorder
   with CSS `order`.
@@ -362,13 +412,37 @@ screen; fill in everything the app already knows and let the person change it.
   is a sentence under its field with a heavier edge, never red. Things that change are
   announced (`live` on a heading, `role="status"`, `role="alert"`). A sheet is a modal dialog.
   Pictures have words; decoration is `aria-hidden`.
+- **Where the keyboard goes, and what is read out, is done for you** (`shell/page-focus`, in
+  the root layout). Do not write your own `focus()` or announcer for these:
+  - *A page change*: the keyboard is put on the new page's `<h1>`, which is read out. So every
+    screen has exactly one `<h1>` that names it (`<ScreenTitle>`, a flow's question, a cover's
+    name), and it is on the page as early as it can be.
+  - *The pressed button is gone* (removed, replaced, or `disabled` while it worked): if it
+    comes back it gets the keyboard back and its new words are read; otherwise the page's
+    heading does. Prefer `<Button busy>` to `disabled`: it never loses the keyboard at all.
+  - *A step changes in place* (a flow's question changes while its pinned button is under the
+    keyboard): the new question takes the keyboard and is read out.
+  - *A mistake*: give the field its `error`. The sentence is an alert (spoken at once), and if
+    the keyboard was on the button she pressed it is put on the first field that needs fixing.
+    Do not also render the same sentence in a `role="alert"` of your own: show a form-level
+    line only for a failure that belongs to no field.
+  - *Something was saved*: that one is yours. Say it with `useToast()` (above), or with a
+    `role="status"` line that is already on the page before its words change.
+- A control repeated on one screen says what it is about (`aria-label="Remind me: check in for
+  UA 1722"`), starting with its visible words. A `<SectionHead link>` takes it in the link:
+  `link={{ href, label: "Open", "aria-label": "Open your sky" }}`.
 - The count on the Heads up tab comes from `needsYouCount()` in
   `src/components/shell/needs-you.ts`, which asks `loadNeedsYouCount()` of the Home feature: the
   same set Home's sentence counts. Change what "needs you" means there, not in the shell.
+  The tabs are part of the layout, which is not drawn again on a page change, so the count is
+  asked for again when she arrives on a screen with tabs (`shell/live-needs-you`): an action
+  that changes it and then sends her elsewhere needs to do nothing more.
 - The system has its own browser spec, `e2e/kit.spec.ts` (the tabs stepping aside over twenty
-  loads, Home's plate at four widths, the sheet, a place field, the stepper, a busy button,
-  copy, the toast, large text, a contrast theme). If you change a part it covers, run it:
-  `E2E_MODE=dev npx playwright test e2e/kit.spec.ts`.
+  loads, Home's plate at four widths, the sheet and its Close button, a question that deletes,
+  where the keyboard goes after a page change, a vanished button, a mistake and a changed
+  step, the tab's name, the step line, a guided step's card and a list tool's rail, a place
+  field, the stepper, a busy button, copy, the toast, large text, a contrast theme). If you
+  change a part it covers, run it: `E2E_MODE=dev npx playwright test e2e/kit.spec.ts`.
 
 ### Adding to the system
 
@@ -548,6 +622,15 @@ export function AddPersonForm({ planId, parties }: { planId: string; parties: { 
   (`@/lib/rate-limit`, `@/lib/request`. Limits are off under `next dev`, on in unit tests and in
   production. `rateLimit()` goes by the database's clock; `now` is for tests only. A limit or a
   window that is not a positive number throws a `RangeError`.)
+  - What to do with an unknown address is a decision, never a skipped check. Leave the
+    per-address limit out, as above, only where one small allowance shared by every visitor
+    would let a single stranger shut everybody out (a reply on a family's page, a new
+    account), and only beside a limit that needs no address. Sign-in does the opposite: it
+    counts its across-accounts limit against the one shared address.
+  - A limit that is only counted when something specific happens later (an "already exists"
+    answer) reads its count first with `rateLimitUsed(key, { windowMs })` and refuses early
+    when it is used up. An attempt counted before the work that turned out not to be the thing
+    the limit is for gives it back with `refundRateLimit(key)`.
 - **Never show private fields on a share page:** confirmation codes, prices, emails, phone
   numbers, private notes, lodging access notes, door codes, guest tokens. See "Share pages" below:
   a share page never holds a `PlanData` at all.
@@ -573,6 +656,11 @@ Everything a share page needs to decide who is looking and what they may hold is
 - A guest is "everyone" until they open a personal link or enter the passcode. People, parties
   and arrivals are empty for "everyone"; `counts` is always filled. Names still follow
   `site.whoIsComing`: that part is yours.
+- A page that is taken down, or behind a passcode, must take everything made from it down too:
+  its preview picture, its calendar file. Nothing a share page serves may be kept by a shared
+  cache (`cache-control: private, no-store`), and Next's image optimizer is switched off in
+  `next.config.ts` (nothing uses `next/image`; `/_next/image` would otherwise fetch any local
+  path for anyone and keep it for hours). Do not switch it back on.
 
 ## The database
 
@@ -587,6 +675,29 @@ Everything a share page needs to decide who is looking and what they may hold is
   functions in `src/lib/` (timeline, conflicts, arrivals, readiness, money). Write a query of
   your own only for what `PlanData` does not hold. `PlanData` is the organizer's view: it never
   goes to a share page (see "Share pages").
+- **What is left, and what it is called, comes from `@/lib/readiness`** (`computeReadiness`,
+  `toolStates`, with `readinessConfigFor(data, now)` from `@/lib/intel/rules` as the config),
+  and the plan's stars from `planThingStars()`. A screen shows those sentences as they are.
+  The rules they keep, so no screen has to:
+  - Nothing is "overdue". A day that has gone by reads "Book as soon as you can." or "Do this
+    soon."; no sentence says "This was due". A thing whose moment has passed (a pickup after
+    arrival day, groceries after their night, a to-do about getting ready once the trip has
+    begun) drops out of the list instead of turning into a late chore.
+  - A tool nobody has touched is not a chore: Send ahead with nothing named to send has no
+    thing and no star, and Rides waits for flights. A trip or a work trip for one or two has
+    no Share page to publish; Who's coming is under way ("1 of 2", "1 to add") until the list
+    holds as many people as she said.
+  - A box that is on its way is settled (a tick, a lit star). A to-do's star has no name in
+    the picture; ringed, its tag reads "To do · needs you".
+  - **When a guest says no** nothing is rewritten: `whatDependedOnDeclined(data, now)` lists
+    what was counting on them (a ride they were driving, a meal they were bringing, a bed, a
+    to-do), `declinedDriverOf()` and `declinedBringerOf()` answer for one booking, things
+    left and the arrivals board treat the ride and the meal as open again, and Heads up says
+    so in one note. A screen that names a driver or a cook asks these before it does.
+  - **The example plan is never hers** (`plan.isExample`). `buildBriefing` keeps an example's
+    notes out of "Needs you" and out of every count, marks each with `example: true`, and
+    leaves them out of the lists across plans once she has a plan of her own (the example's
+    own screen still gets them). A screen never counts an example's things as hers either.
 - Put those queries in `src/features/<feature>/queries.ts`, starting with `import "server-only"`:
   ```ts
   // src/features/people/queries.ts
@@ -781,7 +892,8 @@ All of it is in `@/lib/time` (pure, no React). Rules:
 | Today somewhere; days until a date | `localDateOf(now, tz)`; `daysUntil(date, tz, now)` |
 | Date arithmetic | `addDays`, `diffDays`, `compareDates`, `nightsBetween` |
 | Business days (ship-by) | `addBusinessDays(date, -5, holidays)`, `businessDaysBetween`, `nextBusinessDay` |
-| "Dec 19–26" (en dash) | `formatDateRange(start, end)`; one date: `formatDate(date, { weekday: true })` |
+| A date, written the one way | `formatDate(date, { weekday: true })` gives "Sat Dec 19": no comma, ever. "Dec 19" without the weekday; "Sat Dec 19, 2026" with `year`. Only the spelled-out day keeps a comma ("Saturday, December 19": `weekday: "long"`). Never build one by hand, and never take one apart: `weekdayName(date)` gives "Sat" (or "Saturday") for a date block |
+| A range | `formatDateRange(start, end)` gives "Dec 19–26" (en dash; "Nov 28 – Dec 2" across months). With weekdays the join is a word: `formatDateRange(start, end, { weekday: true })` gives "Thu Jan 28 to Sun Jan 31" |
 | "+1" beside an arrival time | `calendarDayDifference(departs, originTz, arrives, destinationTz)` |
 | A zone fit to store | `canonicalTimeZone(tz)` gives the spelling to store ("america/chicago" becomes "America/Chicago") or null; `isIanaTimeZone(tz)` is true only for that spelling. "EST", "Etc/GMT+5" and "+05:30" are refused: fixed offsets with no daylight saving |
 

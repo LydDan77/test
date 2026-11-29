@@ -82,6 +82,39 @@ describe("searchAirports", () => {
     expect(codes("sao paulo")).toContain("GRU");
   });
 
+  it("finds O'Hare however it is typed: apostrophes, spaces, hyphens and full stops make no difference (finding F24)", () => {
+    for (const typed of ["ohare", "OHare", "o'hare", "o hare", "O’Hare", "ohare international"]) {
+      expect(searchAirports(typed)[0]?.iata, typed).toBe("ORD");
+    }
+    expect(searchAirports("laguardia")[0]?.iata).toBe("LGA");
+    expect(searchAirports("la guardia")[0]?.iata).toBe("LGA");
+    expect(searchAirports("st louis")[0]?.iata).toBe("STL");
+    expect(searchAirports("st. louis")[0]?.iata).toBe("STL");
+    // What people write short is also tried spelled out.
+    expect(searchAirports("ft lauderdale")[0]?.iata).toBe("FLL");
+    expect(searchAirports("ft. lauderdale").map((a) => a.iata)).toEqual(searchAirports("fort lauderdale").map((a) => a.iata));
+    const pleasant = searchAirports("mt pleasant")[0];
+    expect(`${pleasant?.name} ${pleasant?.city}`).toMatch(/mount pleasant/i);
+    // And three letters run together do not turn up in the middle of somebody else's name.
+    expect(searchAirports("har").some((a) => a.iata === "ORD")).toBe(false);
+  });
+
+  it("puts the airport most people fly from first, then a city's second one, and airfields with no tickets to sell after both (finding F24)", () => {
+    const chicago = searchAirports("chicago").map((a) => a.iata);
+    expect(chicago.slice(0, 2)).toEqual(["ORD", "MDW"]);
+    expect(searchAirports("chicago").slice(0, 3).every((a) => !/naval|air base|heliport/i.test(a.name))).toBe(true);
+    // A city that leads a longer name is still that city: Dallas/Fort Worth before Love Field.
+    expect(searchAirports("dallas").map((a) => a.iata).slice(0, 2)).toEqual(["DFW", "DAL"]);
+    expect(searchAirports("houston").map((a) => a.iata).slice(0, 2)).toEqual(["IAH", "HOU"]);
+    // The big airport that carries a city's name second comes before the small one named for it.
+    const stPaul = searchAirports("st paul").map((a) => a.iata);
+    expect(stPaul[0]).toBe("MSP");
+    expect(stPaul).toContain("STP");
+    // A code still wins outright, second airport or not.
+    expect(searchAirports("mdw")[0].iata).toBe("MDW");
+    expect(searchAirports("dal")[0].iata).toBe("DAL");
+  });
+
   it("honours the limit, and answers nothing for under two characters or no match", () => {
     expect(searchAirports("san", 5)).toHaveLength(5);
     expect(searchAirports("san")).toHaveLength(8);

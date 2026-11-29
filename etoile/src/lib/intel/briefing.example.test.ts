@@ -55,23 +55,75 @@ describe("the example plan, 23 days out, with no live signals", () => {
     expect(daysUntil(example.plan.startDate!, example.plan.tz, NOW)).toBe(23);
   });
 
-  it("holds exactly five things, one of which needs her", () => {
+  it("holds exactly five things, and none of them needs her: the example is a demonstration (decision 1)", () => {
     const briefing = build();
+    expect(example.plan.isExample).toBe(true);
+    expect(briefing.sections.map((section) => [section.title, section.items.map((item) => `${item.ruleId} ${item.severity}`)])).toEqual([
+      ["Needs you", []],
+      ["Good to know", ["D1 caution", "D11 info", "D18 info", "H6 info", "H2 info"]],
+      ["In the news", []],
+    ]);
+    // Nothing is badged, and every row can say which trip it is about and that it is the example.
+    expect(briefing.counts).toEqual({ open: 5, needsYou: 0 });
+    expect(all(briefing).every((item) => item.example === true && item.planTitle === EXAMPLE_TITLE)).toBe(true);
+    expect(briefing.unavailable).toEqual([]);
+    // There is nothing of hers to watch yet, and the line says so.
+    expect(briefing.allClear).toMatchObject({ headline: "All clear", detail: "Heads up watches weather, airports, holidays and deadlines for your plans. Make a plan to switch it on.", next: null });
+    expect(briefing.mostUrgent).toBeNull();
+  });
+
+  it("the same plan, were it hers, has one thing that needs her", () => {
+    const hers: PlanData = { ...example, plan: { ...example.plan, isExample: false } };
+    const briefing = build(undefined, hers);
     expect(briefing.sections.map((section) => [section.title, section.items.map((item) => `${item.ruleId} ${item.severity}`)])).toEqual([
       ["Needs you", ["D1 caution"]],
       ["Good to know", ["D11 info", "D18 info", "H6 info", "H2 info"]],
       ["In the news", []],
     ]);
     expect(briefing.counts).toEqual({ open: 5, needsYou: 1 });
-    expect(briefing.unavailable).toEqual([]);
     expect(briefing.allClear).toBeNull();
+    expect(all(briefing).some((item) => item.example)).toBe(false);
+  });
+
+  it("once she has a plan of her own, the example's notes are in none of her lists (findings F2, D19)", () => {
+    // Her own plan: the same trip under another name and id, so both have plenty to say.
+    const own: PlanData = { ...example, plan: { ...example.plan, id: "plan_her_own", title: "Grandma June's 80th", isExample: false } };
+    for (const plans of [[{ data: example }, { data: own }], [{ data: own }, { data: example }]]) {
+      const briefing = buildBriefing({ now: NOW, plans, airports: airportByIata });
+      const listed = [...all(briefing), ...briefing.home, ...briefing.putAway, ...(briefing.mostUrgent ? [briefing.mostUrgent] : [])];
+      expect(listed.length).toBeGreaterThan(0);
+      expect(listed.filter((item) => item.planId === example.plan.id || item.example)).toEqual([]);
+      expect(briefing.counts.needsYou).toBe(1);
+      expect(briefing.sections[0].items.map((item) => item.planTitle)).toEqual(["Grandma June's 80th"]);
+      // The example's own screen still has its notes.
+      const hub = briefing.plans.find((plan) => plan.planId === example.plan.id);
+      expect(hub?.items.map((item) => item.ruleId).sort()).toEqual(["D1", "D11", "D18", "H2", "H6"]);
+      expect(hub?.items.every((item) => item.example && item.section !== "needs_you")).toBe(true);
+      expect(hub?.allClear).toBeNull();
+    }
+    // A mark she left on an example note does not come back as hers either.
+    const car = byRule(build(), "D11")!;
+    const marked = buildBriefing({ now: NOW, plans: [{ data: example }, { data: own }], states: [{ itemKey: car.key, state: "dismissed", bucket: car.bucket }], airports: airportByIata });
+    expect(marked.putAway.filter((item) => item.planId === example.plan.id)).toEqual([]);
+    // An archived plan of her own does not count as "a plan of her own".
+    const archived: PlanData = { ...own, plan: { ...own.plan, archivedAt: NOW } };
+    expect(buildBriefing({ now: NOW, plans: [{ data: example }, { data: archived }], airports: airportByIata }).counts).toEqual({ open: 5, needsYou: 0 });
+  });
+
+  it("the example is never 'today', even on its first day", () => {
+    const firstDay = new Date("2026-12-19T15:00:00Z");
+    const briefing = build(undefined, example, firstDay);
+    expect(briefing.mostUrgent).toBeNull();
+    expect(briefing.counts.needsYou).toBe(0);
+    const hers: PlanData = { ...example, plan: { ...example.plan, isExample: false } };
+    expect(build(undefined, hers, firstDay).mostUrgent).not.toBeNull();
   });
 
   it("the rental car deadline", () => {
     const car = byRule(build(), "D1");
     expect(car).toMatchObject({
       severity: "caution",
-      section: "needs_you",
+      section: "good_to_know",
       category: "deadline",
       headline: "Find the minivan.",
       detail: "Book by Dec 5. Holiday rentals sell out.",

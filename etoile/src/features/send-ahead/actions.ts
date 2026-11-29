@@ -52,7 +52,7 @@ import {
 } from "@/lib/shipping";
 import { addDays, compareDates, isLocalDate, type LocalDate } from "@/lib/time";
 import { atStage, contentsFor, homewardDetails, isOtherPlace, isPickupKey, newDetails, parcelsFor, settle, slowestService, toAddress, toPickup, toStay } from "./details";
-import { MAIL_RULE, carriersOf, destinationOf, findThing, isSendKind, isStage, mailFor, placeholdersOf, returnFor, sendHrefs, shipDay, speedsOf, thingsOf, titleFor, type SendView, type Stage, type Thing } from "./model";
+import { MAIL_RULE, MAIL_TODO, carriersOf, destinationOf, findThing, isSendKind, isStage, mailFor, placeholdersOf, returnFor, savedStay, sendHrefs, shipDay, speedsOf, templateMailTodo, thingsOf, titleFor, type SendView, type Stage, type Thing } from "./model";
 
 export type SendResult = ActionResult;
 
@@ -199,8 +199,9 @@ export async function changeWhat(_prev: SendResult | null, formData: FormData): 
 
 /**
  * Where it should be waiting, at one tap: the plan's stay (`to` "stay", with `as` when the stay
- * does not say what kind of place it is) or a pickup point (a carrier's counter, the post
- * office, a locker).
+ * does not say what kind of place it is), another stay she saved (`to` "stay:<bookingId>": the
+ * id only counts when it is a stay of this plan) or a pickup point (a carrier's counter, the
+ * post office, a locker).
  *
  * Fields: planId, box, to, as, edit.
  */
@@ -214,8 +215,16 @@ export async function choosePlace(_prev: SendResult | null, formData: FormData):
   let details: ShipmentDetails | null;
   if (to === "stay") {
     if (as && !isOtherPlace(as)) return fail("Choose what kind of place it is.");
-    details = toStay(loaded.view, thing.details, isOtherPlace(as) ? as : null);
+    details = toStay(loaded.view, thing.details, isOtherPlace(as) ? as : null, loaded.user);
     if (!details) return fail(loaded.view.sendAhead.defaults ? "Choose what kind of place it is." : "There is no stay on this trip yet. Add where you’re staying first.");
+  } else if (to.startsWith("stay:")) {
+    // The id came from the browser: it only counts as a stay of this plan (savedStay looks nowhere else).
+    const stay = savedStay(loaded.view.data, to.slice("stay:".length));
+    if (!stay) return fail("That place is no longer on this trip. Choose another from the list.");
+    if (as && !isOtherPlace(as)) return fail("Choose what kind of place it is.");
+    // A stay that does not say what it is (an "other" kind) is sent to as someone's home unless she says.
+    details = toStay(loaded.view, thing.details, isOtherPlace(as) ? as : "relative_home", loaded.user, stay.id);
+    if (!details) return fail("That place is no longer on this trip. Choose another from the list.");
   } else if (isPickupKey(to)) {
     details = toPickup(thing.details, to);
   } else {
@@ -233,9 +242,13 @@ const addressSchema = z.object({
 
 /**
  * A name and an address she typed: which counter or post office exactly (the kind of place on
- * record stays), or a place of her own (`type` says what kind: a hotel, a rental, a home …).
+ * record stays), or a place of her own (`own` is "1", and `type` says what kind: a hotel, a
+ * rental, a home …).
  *
- * Fields: planId, box, type (left out for the pickup point on record), name, address, edit.
+ * Fields: planId, box, own, type (for a place of her own), name, address, edit.
+ *
+ * Everything the form still lacks is said at once, each under its own field: an empty form is
+ * three plain sentences, never "that is no longer on this trip".
  */
 export async function saveAddress(_prev: SendResult | null, formData: FormData): Promise<SendResult> {
   const loaded = await load(formText(formData, "planId"));
@@ -245,14 +258,18 @@ export async function saveAddress(_prev: SendResult | null, formData: FormData):
   const parsed = addressSchema.safeParse(values);
   if (!parsed.success) return invalid(parsed.error, values);
 
-  // With no `type` it is the pickup point on record, named; with one it is a place of her own.
+  // A place of her own says what kind it is; otherwise it is the pickup point on record, named.
   const pickup = thing.destination.pickup;
-  if (values.type !== "" && !isOtherPlace(values.type)) return mistake("type", "Choose what kind of place it is.", values);
-  const type = isOtherPlace(values.type) ? values.type : pickup?.key;
-  if (!type) return fail(GONE, { values });
-  if (!parsed.data.name) return mistake("name", isOtherPlace(type) ? "Add the name of the place, like Hotel Aurora or Grandma’s house." : "Add the name of the place, as the carrier lists it.", values);
+  const own = formText(formData, "own") === "1" || values.type !== "" || !pickup;
+  const type = own ? (isOtherPlace(values.type) ? values.type : null) : (pickup?.key ?? null);
+
+  const missing: Record<string, string[]> = {};
+  if (!type) missing.type = ["Choose what kind of place it is."];
+  if (!parsed.data.name) missing.name = [own ? "Add the name of the place, like Hotel Aurora or Grandma’s house." : "Add the name of the place, as the carrier lists it."];
   // General Delivery needs no street: the post office's city and ZIP code are enough.
-  if (!parsed.data.address) return mistake("address", type === "usps_general_delivery" ? "Add the post office’s city, state and ZIP code." : "Add the address, with the city, state and ZIP code.", values);
+  if (!parsed.data.address) missing.address = [type === "usps_general_delivery" ? "Add the post office’s city, state and ZIP code." : "Add the address, with the city, state and ZIP code."];
+  const first = Object.values(missing)[0]?.[0];
+  if (!type || first) return fail(first ?? "Choose what kind of place it is.", { fieldErrors: missing, values });
 
   const details = toAddress(thing.details, { type, name: parsed.data.name, address: parsed.data.address });
   if (!(await store(loaded, thing, details))) return fail(TROUBLE, { values });
@@ -573,8 +590,8 @@ export async function setStanding(_prev: StandingResult | null, formData: FormDa
 // --- the way home ----------------------------------------------------------------------------------
 
 /**
- * The same thing, sent home after the trip, with its own dates: handed over the day she checks
- * out, and when to expect it back.
+ * The same thing, sent home after the trip, with its own dates: handed over by the day she
+ * leaves (never after it), and when to expect it back.
  *
  * Fields: planId, box (the one that went out).
  */
@@ -657,16 +674,11 @@ export async function notSending(_prev: SendResult | null, formData: FormData): 
 
 // --- her own mail ----------------------------------------------------------------------------------
 
-/** What each reminder says on her to-do list. */
-const MAIL_TODO: Partial<Record<string, string>> = {
-  hold_mail: "Ask USPS to hold your mail",
-  premium_forwarding: "Set up mail forwarding with USPS",
-  informed_delivery: "Sign up for USPS Informed Delivery",
-};
-
 /**
  * A to-do for looking after her own mail (asking USPS to hold it, signing up for forwarding),
- * on the day the shipping module says to arrange it. Asked twice, it is still one to-do.
+ * on the day the shipping module says to arrange it. Asked twice, it is still one to-do; and
+ * when the plan already carries "Hold the mail" from its template, that to-do is given the day
+ * and the words instead of being joined by a second one about the same thing.
  *
  * Fields: planId, option.
  */
@@ -676,17 +688,26 @@ export async function remindAboutMail(_prev: SendResult | null, formData: FormDa
   const choice = mailFor(loaded.view, loaded.user).choices.find((option) => option.key === key);
   if (!choice || !choice.remindOn) return fail("There is nothing to be reminded of for that one.");
   if (choice.reminder) return ok();
+  const title = MAIL_TODO[choice.key] ?? choice.name;
+  const existing = templateMailTodo(loaded.view.data.tasks, choice.key);
   try {
     const db = await getDb();
-    await db.insert(schema.tasks).values({
-      planId: loaded.plan.id,
-      kind: "todo",
-      title: MAIL_TODO[choice.key] ?? choice.name,
-      notes: choice.forThisTrip,
-      dueDate: choice.remindOn,
-      source: "rule",
-      ruleKey: `${MAIL_RULE}${choice.key}`,
-    });
+    if (existing && !existing.done) {
+      await db
+        .update(schema.tasks)
+        .set({ title, notes: choice.forThisTrip, dueDate: choice.remindOn })
+        .where(and(eq(schema.tasks.id, existing.id), eq(schema.tasks.planId, loaded.plan.id)));
+    } else {
+      await db.insert(schema.tasks).values({
+        planId: loaded.plan.id,
+        kind: "todo",
+        title,
+        notes: choice.forThisTrip,
+        dueDate: choice.remindOn,
+        source: "rule",
+        ruleKey: `${MAIL_RULE}${choice.key}`,
+      });
+    }
   } catch (error) {
     console.error("[send-ahead] a mail reminder could not be saved:", error instanceof Error ? error.message : error);
     return fail(TROUBLE);

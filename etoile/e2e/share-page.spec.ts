@@ -103,7 +103,14 @@ test("the page goes up; a visitor sees it and nothing private; a household repli
   await page.getByRole("link", { name: "Look it over" }).click();
   await page.waitForURL(`**${plan}/page/look`);
   await expect(title(page)).toHaveText("Here’s the page.");
+  // The preview is a picture; right under it the same page can be read as words (A18), and
+  // those are the page's own words.
   await expect(page.getByRole("img", { name: "The page as a guest sees it" })).toBeVisible();
+  await page.getByText("Read the page as words", { exact: true }).click();
+  const words = page.getByLabel("The page as a guest reads it");
+  await expect(words.getByRole("heading", { name: "The invitation" })).toBeVisible();
+  await expect(words.getByText(/^Thu Dec 24: Christmas Eve dinner|: Christmas Eve dinner\./).first()).toBeVisible();
+  await expect(words.getByText(/Ruth and Walt, you’re invited/)).toBeVisible();
   await page.getByRole("region", { name: "Whose eyes" }).getByText("Anyone with the address", { exact: true }).click();
   await expect(page.getByRole("img", { name: "The page as anyone with the address sees it" })).toBeVisible();
 
@@ -118,7 +125,9 @@ test("the page goes up; a visitor sees it and nothing private; a household repli
   await expect(title(page)).toHaveText("The page is down.");
   await page.getByRole("button", { name: "Put the page up" }).click();
   await expect(title(page)).toHaveText("The page is up.");
-  await expect(page.getByRole("img", { name: /^QR code for etoile\.app\// })).toBeVisible();
+  // The address that is printed is the one that opens the page: this server's, not a fixed name (P22).
+  await expect(page.getByRole("img", { name: new RegExp(`^QR code for localhost:\\d+${path}$`) })).toBeVisible();
+  await expect(page.getByRole("main").getByText(/etoile\.app/)).toHaveCount(0);
 
   // A visitor with only the address: the invitation, the count, and nobody's name.
   const { context, visitor, complaints: visitorComplaints } = await visitorIn(browser);
@@ -212,6 +221,10 @@ test("a passcode puts a gate in front of the page; a reserved address is refused
   await expect(title(page)).toHaveText("Should the page ask for a passcode?");
   await page.getByText("Ask for a passcode", { exact: true }).click();
   await expect(page.getByRole("switch", { name: /Ask for a passcode/ })).toBeChecked();
+  // Four digits fall to plain counting: refused, with what to do instead (S3).
+  await page.getByRole("textbox", { name: /The passcode/ }).fill("122519");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText(/Add a letter or two, or use at least 8 numbers/).filter({ visible: true }).first()).toBeVisible();
   await page.getByRole("textbox", { name: /The passcode/ }).fill("lake house");
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForURL(`**${plan}/page`);
@@ -221,7 +234,7 @@ test("a passcode puts a gate in front of the page; a reserved address is refused
   const { context, visitor, complaints: visitorComplaints } = await visitorIn(browser);
   await visitor.goto(path);
   await expect(title(visitor)).toHaveText("Hartley Family Christmas");
-  await expect(visitor.getByText(/This page has a passcode/)).toBeVisible();
+  await expect(visitor.getByText(/This page has a passcode/).first()).toBeVisible();
   await expect(visitor.getByText(/are coming so far/)).toHaveCount(0);
   await expect(visitor.getByText("Christmas Eve dinner")).toHaveCount(0);
   await visitor.getByRole("textbox", { name: "Passcode" }).fill("wrong word");
@@ -248,15 +261,17 @@ test("a passcode puts a gate in front of the page; a reserved address is refused
   await expect(page.getByText(/too short/).filter({ visible: true })).toBeVisible();
   const fresh = `hartley-lake-${Date.now().toString(36)}`;
   await address.fill(fresh);
-  await expect(page.getByText(`etoile.app/${fresh} is free.`)).toBeVisible();
+  await expect(page.getByText(new RegExp(`^localhost:\\d+/${fresh} is free\\.$`))).toBeVisible();
   await page.getByRole("button", { name: "Use this address" }).click();
   await page.waitForURL(`**${plan}/page`);
-  await expect(page.getByText(`etoile.app/${fresh}`).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText(new RegExp(`^localhost:\\d+/${fresh}$`)).filter({ visible: true })).toBeVisible();
 
   // The old address is not there any more, and says nothing about why.
   await visitor.goto(path);
   await expect(title(visitor)).toHaveText("This page isn’t available.");
   await expect(visitor.getByText("Hartley")).toHaveCount(0);
+  // The screen belongs to the product and offers a way on (D32).
+  await expect(visitor.getByRole("link", { name: "Go to Étoile" })).toBeVisible();
 
   // Take the page down: its address and every household's link are the same not-found page.
   await page.goto(`${plan}/page/share`);
@@ -272,5 +287,152 @@ test("a passcode puts a gate in front of the page; a reserved address is refused
 
   expect(visitorComplaints, "the shared page logged errors").toEqual([]);
   expect(complaints, "the tool logged errors").toEqual([]);
+  await context.close();
+});
+
+test("with only the address: a typed name must be whole, says nothing about the list, and its reply is hers to check (S1)", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  await signUpFreshAccount(page, "Lydia Hartley");
+  const plan = await examplePlan(page);
+  await page.goto(`${plan}/page/share`);
+  const path = await pagePath(page);
+
+  const { context, visitor, complaints } = await visitorIn(browser);
+  await visitor.goto(path);
+  await visitor.getByRole("link", { name: "Reply" }).click();
+  const name = visitor.getByRole("textbox", { name: "Your name" });
+  const find = visitor.getByRole("button", { name: "Find me on the list" });
+  const refused = visitor.getByText(/We can’t take a reply for that name here/);
+
+  // A prefix, a first name alone, a guest who has already replied, a stranger: one sentence, and never a name back.
+  for (const typed of ["ru", "Ruth", "Dana", "Ruth Hartley", "Zelda Fitzgerald"]) {
+    await name.fill(typed);
+    await find.click();
+    await expect(refused.first(), `"${typed}" must be refused`).toBeVisible();
+    await expect(visitor.getByText(/^Hi, /)).toHaveCount(0);
+    await expect(visitor.getByText(/already in|is coming|can’t make it, /i)).toHaveCount(0);
+  }
+  const html = await visitor.content();
+  for (const guest of ["Walt", "Okafor", "Theo"]) expect(html, `the page must not name ${guest}`).not.toContain(guest);
+
+  // A whole name of someone who has not answered: greeted with what they typed, and they can reply.
+  await name.fill("dana hartley");
+  await find.click();
+  await expect(visitor.getByText("Hi, Dana. Are you coming?")).toBeVisible();
+  await visitor.getByRole("button", { name: "I’m coming" }).click();
+  await expect(visitor.getByText("You’re coming, Dana.")).toBeVisible();
+
+  // The organizer sees it for what it is: typed under a name, to check. Recording it herself confirms it.
+  await page.goto(`${plan}/people`);
+  const fromGuests = page.getByRole("region", { name: "From your guests" });
+  await expect(fromGuests.getByText(/typed on the page under their name, without their own link/)).toBeVisible();
+  await expect(fromGuests.getByText("Coming, not confirmed")).toBeVisible();
+  await fromGuests.getByRole("link", { name: "Check Dana’s reply" }).click();
+  await expect(title(page)).toHaveText("Dana Hartley");
+  await expect(page.getByText(/Typed on the page under this name on .*, without their own link\. If it’s really them/)).toBeVisible();
+  await page.getByRole("button", { name: "Change Dana’s reply" }).click();
+  await page.getByRole("dialog", { name: "Is Dana coming?" }).getByRole("button", { name: /Yes, Dana is coming/ }).click();
+  await expect(page.getByText(/^You (recorded|put) this/)).toBeVisible();
+  await page.goto(`${plan}/people`);
+  await expect(page.getByText("Coming, not confirmed")).toHaveCount(0);
+
+  // Once her reply is confirmed, the name form answers for Dana like for anybody else.
+  await visitor.goto(path);
+  await visitor.getByRole("link", { name: "Reply" }).click();
+  await visitor.getByRole("textbox", { name: "Your name" }).fill("Dana Hartley");
+  await visitor.getByRole("button", { name: "Find me on the list" }).click();
+  await expect(visitor.getByText(/We can’t take a reply for that name here/).first()).toBeVisible();
+
+  expect(complaints, "the shared page logged errors").toEqual([]);
+  await context.close();
+});
+
+test("a home’s street address typed as the place never reaches anyone with only the address: not the page, its head, its calendar file or its picture (S2)", async ({ page, request, baseURL }) => {
+  test.setTimeout(240_000);
+  await signUpFreshAccount(page, "Lydia Hartley");
+  const plan = await examplePlan(page);
+  await page.goto(`${plan}/page/share`);
+  const path = await pagePath(page);
+  const household = await householdLink(page, /The Seattle Hartleys/);
+
+  // Type the place as a get-together's "Where?" invites: a name, a street, a town.
+  await page.goto(`${plan}/settings?change=place`);
+  const where = page.getByRole("combobox", { name: /Place/ });
+  await where.fill("Grandma Ruth’s house, 12 Elm Street, Springfield");
+  await page.getByRole("button", { name: "Save the place" }).click();
+  await page.waitForURL(`**${plan}/settings?saved=place`);
+
+  // Signed out, as a chat app or a stranger would fetch them.
+  const STREET = ["12 Elm", "Elm Street"];
+  const html = await (await request.get(`${baseURL}${path}`)).text();
+  expect(html).toContain("Springfield");
+  for (const secret of [...STREET, ...PRIVATE]) expect(html, `the page (HTML, head and streamed data) must not contain "${secret}"`).not.toContain(secret);
+  expect(html).toMatch(/property="og:description" content="[^"]*Springfield[^"]*"/);
+  const calendar = await request.get(`${baseURL}${path}/calendar`);
+  expect(calendar.status()).toBe(200);
+  const ics = (await calendar.text()).replace(/\r?\n /g, "");
+  expect(ics).toMatch(/LOCATION:Grandma Ruth.s house\\, Springfield/);
+  for (const secret of [...STREET, ...PRIVATE]) expect(ics, `the calendar file must not contain "${secret}"`).not.toContain(secret);
+  const card = await request.get(`${baseURL}${path}/card`);
+  expect(card.status()).toBe(200);
+  expect(card.headers()["content-type"]).toContain("image/png");
+
+  // A guest, through their own link, reads the whole line.
+  const guest = await (await request.get(household)).text();
+  expect(guest).toContain("12 Elm Street");
+  for (const secret of PRIVATE) expect(guest, `a guest's page must not contain "${secret}"`).not.toContain(secret);
+});
+
+test("on a computer the page is laid out as a web page: the invitation across the window, the paper in two columns; a phone is unchanged (D5)", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  await signUpFreshAccount(page, "Lydia Hartley");
+  const plan = await examplePlan(page);
+  await page.goto(`${plan}/page/share`);
+  const household = await householdLink(page, /Dana and Chris/);
+
+  for (const width of [1024, 1440, 1920]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: "America/New_York", locale: "en-US" });
+    const wide = await context.newPage();
+    const complaints = watchConsole(wide);
+    await wide.goto(household);
+    await expect(title(wide)).toHaveText("Hartley Family Christmas");
+    // The invitation is a band across the whole window, with its words on the left and the figure beside them.
+    const cover = await wide.locator("#invitation > header").boundingBox();
+    expect(Math.round(cover!.width), `the invitation spans the window at ${width}`).toBe(width);
+    const heading = await title(wide).boundingBox();
+    const figure = await wide.locator("#invitation .sk-invite-stars").boundingBox();
+    expect(heading!.x + heading!.width, "the title stands left of the figure").toBeLessThanOrEqual(figure!.x + 1);
+    expect(figure!.width).toBeGreaterThanOrEqual(480);
+    // The paper is two columns: what is read on the left, what is glanced at on the right, side by side.
+    const plan1 = await wide.getByRole("heading", { name: "The plan" }).boundingBox();
+    const who = await wide.getByRole("heading", { name: "Who’s coming" }).boundingBox();
+    expect(who!.x, "Who’s coming stands in the right-hand column").toBeGreaterThan(plan1!.x + 300);
+    expect(plan1!.x, "the paper lines up with the invitation’s words").toBeCloseTo(heading!.x, 0);
+    // Nothing runs off the side.
+    expect(await wide.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    // Once the invitation has scrolled away, the reply is one press from anywhere, and brings it back.
+    await wide.getByRole("heading", { name: "Getting there" }).scrollIntoViewIfNeeded();
+    const reach = wide.getByRole("complementary", { name: "Your reply" });
+    await expect(reach).toBeVisible();
+    await reach.getByRole("button", { name: "Reply" }).click();
+    await expect(wide.getByRole("button", { name: "We’re coming" })).toBeInViewport();
+    await expect(reach).toHaveCount(0);
+    expect(complaints, `the page logged errors at ${width}`).toEqual([]);
+    await context.close();
+  }
+
+  // A phone: one column, the invitation as it is drawn, and no bar.
+  const { context, visitor } = await visitorIn(browser);
+  await visitor.goto(household);
+  await expect(title(visitor)).toHaveText("Hartley Family Christmas");
+  const plan1 = await visitor.getByRole("heading", { name: "The plan" }).boundingBox();
+  const who = await visitor.getByRole("heading", { name: "Who’s coming" }).boundingBox();
+  expect(Math.round(who!.x)).toBe(Math.round(plan1!.x));
+  expect(who!.y).toBeGreaterThan(plan1!.y);
+  const figure = await visitor.locator("#invitation .sk-invite-stars").boundingBox();
+  const heading = await title(visitor).boundingBox();
+  expect(figure!.y, "on a phone the figure stands under the words").toBeGreaterThan(heading!.y + heading!.height);
+  await visitor.getByRole("heading", { name: "Getting there" }).scrollIntoViewIfNeeded();
+  await expect(visitor.getByRole("complementary", { name: "Your reply" })).toBeHidden();
   await context.close();
 });

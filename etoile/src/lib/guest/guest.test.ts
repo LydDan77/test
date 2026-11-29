@@ -18,7 +18,7 @@ import { createTestDb, type TestDb } from "@/db/testing";
 import { verifyPassword } from "@/lib/auth/password";
 import { emptyBookingDetails, parseBookingDetails, type PlaceRef } from "@/lib/domain";
 import { newToken } from "@/lib/ids";
-import { checkSitePasscode, findGuestByToken, isSiteUnlocked, setSitePasscode, toPublicBookingDetails, toPublicPlanData, visitorFor } from "./index";
+import { addressIsHeld, checkSitePasscode, findGuestByToken, holdAddress, hostOf, isSiteUnlocked, pageAddress, requestOrigin, safePlaceName, setSitePasscode, sitePageAddress, toAnyonesPlace, toPublicBookingDetails, toPublicPlanData, visitorFor } from "./index";
 
 let t: TestDb;
 beforeAll(async () => {
@@ -100,6 +100,15 @@ describe("the page's passcode", () => {
     expect((await verifyPassword("lake-house", site.passcodeHash!)).ok).toBe(true);
 
     expect(await setSitePasscode(page.planId, "abc")).toEqual({ ok: false, reason: "too_short" });
+    // Four characters fall to plain counting, and so do six digits (S3).
+    expect(await setSitePasscode(page.planId, "1234")).toEqual({ ok: false, reason: "too_short" });
+    expect(await setSitePasscode(page.planId, "lake5")).toEqual({ ok: false, reason: "too_short" });
+    expect(await setSitePasscode(page.planId, "123456")).toEqual({ ok: false, reason: "digits_only" });
+    expect(await setSitePasscode(page.planId, "0615194")).toEqual({ ok: false, reason: "digits_only" });
+    // The refusals changed nothing.
+    expect((await verifyPassword("lake-house", (await t.db.select().from(schema.sites).where(eq(schema.sites.id, page.siteId)))[0].passcodeHash!)).ok).toBe(true);
+    expect(await setSitePasscode(page.planId, "06151946")).toEqual({ ok: true });
+    expect(await setSitePasscode(page.planId, "lake12")).toEqual({ ok: true });
     expect(await setSitePasscode(page.planId, "x".repeat(65))).toEqual({ ok: false, reason: "too_long" });
     expect(await setSitePasscode("no-such-plan", "lake-house")).toEqual({ ok: false, reason: "no_page" });
 
@@ -206,6 +215,51 @@ describe("the page's passcode", () => {
     for (let i = 0; i < 62; i++) results.push((await checkSitePasscode(second.slug, `guess-${i}`)).ok === false);
     expect(await checkSitePasscode(second.slug, "lake-house")).toMatchObject({ ok: false, reason: "too_many_tries" });
     expect(results.every(Boolean)).toBe(true);
+  });
+
+  it("rests for the day after 150 tries at one page, for the right passcode too, and takes it again the next day (S3)", async () => {
+    const page = await makePage();
+    await setSitePasscode(page.planId, "lake-house");
+    const start = new Date("2026-12-01T09:00:00Z");
+    const answers: string[] = [];
+    // 150 wrong tries, from as many addresses, 50 to each quarter of an hour: under every ten-minute limit.
+    for (let i = 0; i < 150; i++) {
+      requestHeaders.set("x-forwarded-for", `198.18.${Math.floor(i / 200)}.${(i % 200) + 1}`);
+      const now = new Date(start.getTime() + Math.floor(i / 50) * 15 * 60_000);
+      const result = await checkSitePasscode(page.slug, `guess-${i}`, { now });
+      answers.push(result.ok ? "ok" : result.reason);
+    }
+    expect(new Set(answers)).toEqual(new Set(["wrong"]));
+    requestHeaders.set("x-forwarded-for", "198.18.9.9");
+    const laterThatDay = new Date(start.getTime() + 6 * 60 * 60_000);
+    const locked = await checkSitePasscode(page.slug, "lake-house", { now: laterThatDay });
+    expect(locked).toMatchObject({ ok: false, reason: "locked_today" });
+    if (!locked.ok && locked.reason === "locked_today") expect(locked.retryAfterMs).toBeGreaterThan(17 * 60 * 60_000);
+    expect(jar.size).toBe(0);
+    // A household's own link never asks for the passcode, so it is not affected.
+    expect(await visitorFor(page.slug, page.partyToken)).toMatchObject({ state: "open", viewer: "guest" });
+    // The next day the right passcode opens the page.
+    expect(await checkSitePasscode(page.slug, "lake-house", { now: new Date(start.getTime() + 25 * 60 * 60_000) })).toEqual({ ok: true });
+  });
+
+  it("still takes a short passcode that was set before the minimum was raised", async () => {
+    const page = await makePage({ access: "passcode" });
+    const { hashPasscode } = await import("@/lib/auth/password");
+    await t.db.update(schema.sites).set({ passcodeHash: await hashPasscode("moon") }).where(eq(schema.sites.id, page.siteId));
+    expect(await checkSitePasscode(page.slug, "moon")).toEqual({ ok: true });
+  });
+
+  it("counts and stores nothing for an address that is not a page with a passcode (S9)", async () => {
+    const open = await makePage();
+    const count = async () => (await t.db.select({ key: schema.rateLimits.key }).from(schema.rateLimits)).length;
+    const before = await count();
+    for (let i = 0; i < 100; i++) {
+      requestHeaders.set("x-forwarded-for", `192.0.2.${i + 1}`);
+      expect(await checkSitePasscode(`made-up-${i}`, "lake-house")).toEqual({ ok: false, reason: "wrong" });
+    }
+    expect(await checkSitePasscode(open.slug, "lake-house")).toEqual({ ok: false, reason: "wrong" });
+    expect(await checkSitePasscode("Not A Slug!", "lake-house")).toEqual({ ok: false, reason: "wrong" });
+    expect(await count()).toBe(before);
   });
 
   it("answers 'wrong' for a page that does not exist, is not published, or has no passcode", async () => {
@@ -543,14 +597,17 @@ describe("toPublicPlanData", () => {
     const guest = JSON.stringify(toPublicPlanData(guestsOnly, "guest"));
     for (const shown of ["8800 Lake Butler Blvd", '"flightNumber"', "Airport pickup for Theo and Mark", "Bunk room"]) expect(guest, shown).toContain(shown);
 
-    // Once the organizer shows the Stay section to everyone (a hotel, say), anyone holds the stay
-    // and its address, and still no flight, ride, car, delivery, room list or name.
+    // Once the organizer shows the Stay section to everyone (a hotel, say), anyone holds the stay:
+    // its name, its town and its days. Still no street, postal code or coordinates (S10), and no
+    // flight, ride, car, delivery, room list or name.
     const stayForAll = { ...guestsOnly, site: { ...guestsOnly.site, sections: guestsOnly.site.sections.map((section) => (section.type === "stay" ? { ...section, visibility: "everyone" as const } : section)) } };
     const open = toPublicPlanData(stayForAll, "everyone");
     expect(open.bookings.map((booking) => [booking.kind, booking.title, booking.personIds])).toEqual([["lodging", "Lake Butler house", []]]);
-    expect(open.bookings[0].details).toMatchObject({ kind: "lodging", propertyName: "Lake Butler house", checkInDate: "2026-12-19", checkOutDate: "2026-12-27", rooms: [], place: { addressLines: ["8800 Lake Butler Blvd"], postalCode: "34786" } });
+    expect(open.bookings[0].details).toMatchObject({ kind: "lodging", propertyName: "Lake Butler house", checkInDate: "2026-12-19", checkOutDate: "2026-12-27", rooms: [], place: { name: "Lake Butler house", locality: "Windermere" } });
+    const stayPlace = (open.bookings[0].details as { place?: Record<string, unknown> }).place ?? {};
+    for (const field of ["addressLines", "postalCode", "lat", "lon", "url", "phone", "notes"]) expect(stayPlace, field).not.toHaveProperty(field);
     const openText = JSON.stringify(open);
-    for (const hidden of ['"flightNumber"', "Airport pickup", "Theo", "Mark", "Minivan", "Bunk room", "Publix", "Aunt Carol"]) expect(openText, hidden).not.toContain(hidden);
+    for (const hidden of ["8800 Lake Butler Blvd", "34786", "28.4955", "-81.5348", '"flightNumber"', "Airport pickup", "Theo", "Mark", "Minivan", "Bunk room", "Publix", "Aunt Carol"]) expect(openText, hidden).not.toContain(hidden);
 
     // The same for what to bring: with the Bring section shown to everyone, anyone holds the list
     // and whether a thing is taken, and never who took it.
@@ -561,9 +618,82 @@ describe("toPublicPlanData", () => {
     expect(toPublicPlanData(bringForAll, "guest").tasks[0]).toMatchObject({ claimedByName: "Aunt Carol", claimed: true });
   });
 
+  it("never hands anyone with only the address the street of a place that was typed by hand (S2)", async () => {
+    const { data } = await fullPlan();
+    const typed: PlaceRef = { kind: "venue", name: "Grandma's house, 12 Elm Street, Springfield", tz: "America/Chicago" };
+    const withTyped = {
+      ...data,
+      plan: { ...data.plan, destination: typed, stops: [{ place: { kind: "address" as const, name: "418 Lakeshore Loop", locality: "Windermere", tz: "America/New_York" }, arriveOn: "2026-12-20", leaveOn: "2026-12-21" }] },
+      items: data.items.map((item) => (item.visibility === "public" ? { ...item, place: { kind: "venue" as const, name: "Aunt Carol's, 9 Birch Rd, Apt 4", tz: "America/Chicago" } } : item)),
+    };
+    const anyone = toPublicPlanData(withTyped, "everyone");
+    expect(anyone.plan.destination).toEqual({ kind: "venue", name: "Grandma's house, Springfield", tz: "America/Chicago" });
+    expect(anyone.plan.stops[0].place).toMatchObject({ name: "Windermere" });
+    expect(anyone.items.map((item) => item.place?.name)).toEqual(["Aunt Carol's"]);
+    const text = JSON.stringify(anyone);
+    for (const hidden of ["12 Elm", "Elm Street", "418", "Lakeshore", "Birch", "Apt 4"]) expect(text, hidden).not.toContain(hidden);
+    // A guest reads the whole line, as she typed it.
+    expect(toPublicPlanData(withTyped, "guest").plan.destination?.name).toBe("Grandma's house, 12 Elm Street, Springfield");
+  });
+
   it("refuses a plan with no share page, and a shipment never has public details", async () => {
     const { data } = await fullPlan();
     expect(() => toPublicPlanData({ ...data, site: null }, "guest")).toThrow(/no share page/);
     expect(toPublicBookingDetails(emptyBookingDetails("shipment"))).toBeNull();
+  });
+});
+
+describe("a place, as anyone may know it", () => {
+  it("keeps what a place is called and drops its street, its number and its postal code", () => {
+    expect(safePlaceName("Grandma Ruth's house, 12 Elm Street, Springfield")).toBe("Grandma Ruth's house, Springfield");
+    expect(safePlaceName("412 N 21st Ave E, Duluth, MN 55812")).toBe("Duluth");
+    expect(safePlaceName("Lakeside house")).toBe("Lakeside house");
+    expect(safePlaceName("St. Mary's hall, Elm Street")).toBe("St. Mary's hall");
+    expect(safePlaceName("The cabin; Lakeshore Dr.; Ely")).toBe("The cabin, Ely");
+    expect(safePlaceName("12 Elm Street")).toBe("");
+    expect(safePlaceName("Flat 3\n22 Acacia Avenue")).toBe("");
+  });
+
+  it("leaves a city, an airport and a venue chosen from the list as they are", () => {
+    const city: PlaceRef = { kind: "city", name: "Orlando", lat: 28.5, lon: -81.4, tz: "America/New_York" };
+    const venue: PlaceRef = { kind: "venue", name: "Pier 39", lat: 37.8, lon: -122.4, tz: "America/Los_Angeles" };
+    expect(toAnyonesPlace(city)).toBe(city);
+    expect(toAnyonesPlace(venue)).toBe(venue);
+    // The same name typed by hand has no coordinates: it could as well be a house.
+    expect(toAnyonesPlace({ kind: "venue", name: "Pier 39", tz: "America/Los_Angeles" })).toEqual({ kind: "venue", name: "", tz: "America/Los_Angeles" });
+    expect(toAnyonesPlace({ kind: "home", name: "22 Acacia Avenue", locality: "Leeds", lat: 53.8, lon: -1.5, tz: "Europe/London" })).toEqual({ kind: "home", name: "Leeds", locality: "Leeds", tz: "Europe/London" });
+  });
+});
+
+describe("a page's address (decision 14)", () => {
+  it("is written from where the app is really served, never from a fixed name", async () => {
+    expect(pageAddress("http://localhost:3000", "hartley-christmas")).toEqual({ url: "http://localhost:3000/hartley-christmas", shown: "localhost:3000/hartley-christmas" });
+    expect(pageAddress("https://plans.example.org/", "/reunion")).toEqual({ url: "https://plans.example.org/reunion", shown: "plans.example.org/reunion" });
+    expect(hostOf("https://etoile.app")).toBe("etoile.app");
+
+    requestHeaders.set("host", "localhost:3000");
+    expect(await requestOrigin()).toBe("http://localhost:3000");
+    expect(await sitePageAddress("hartley-christmas")).toEqual({ url: "http://localhost:3000/hartley-christmas", shown: "localhost:3000/hartley-christmas" });
+    requestHeaders.set("x-forwarded-host", "Plans.Example.org");
+    requestHeaders.set("x-forwarded-proto", "https");
+    expect((await sitePageAddress("reunion")).shown).toBe("plans.example.org/reunion");
+    // A host header that is not a host never reaches a link.
+    requestHeaders.set("x-forwarded-host", "evil.example/\"><script>");
+    expect(await requestOrigin()).toBe("https://etoile.app");
+  });
+});
+
+describe("an address a page has given up (S17)", () => {
+  it("is out of every other account's reach for 90 days, and free for the one that had it", async () => {
+    const now = new Date("2026-12-01T12:00:00Z");
+    expect(await addressIsHeld("hartley-reunion-2026", "account-b", now)).toBe(false);
+    await holdAddress("hartley-reunion-2026", "account-a", now);
+    expect(await addressIsHeld("hartley-reunion-2026", "account-b", now)).toBe(true);
+    expect(await addressIsHeld("hartley-reunion-2026", "account-a", now)).toBe(false);
+    expect(await addressIsHeld("hartley-reunion-2026", "account-b", new Date("2027-02-27T12:00:00Z"))).toBe(true);
+    expect(await addressIsHeld("hartley-reunion-2026", "account-b", new Date("2027-03-02T12:00:00Z"))).toBe(false);
+    // Junk is neither held nor stored.
+    await holdAddress("Not A Slug!", "account-a", now);
+    expect(await addressIsHeld("Not A Slug!", "account-b", now)).toBe(false);
   });
 });

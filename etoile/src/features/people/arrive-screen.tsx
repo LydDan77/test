@@ -9,6 +9,7 @@ import { ArrivalForm, type ArrivalDefaults } from "./arrival-form";
 import type { PeopleScreen } from "./load";
 import { travelLine } from "./model";
 import { GoneScreen, PeopleFlow, whoOf } from "./parts";
+import { arrivalDayRange } from "./words";
 import { MarkArrival, RemoveArrival } from "./small-controls";
 
 // How one household arrives, or goes home. When their travel comes from a flight on record, the
@@ -64,7 +65,7 @@ export function ArriveScreen({ screen, partyId, way }: { screen: PeopleScreen; p
     return (
       <PeopleFlow screen={screen} title={title} lead="This comes from the flight you saved. Change the flight in Flights and it changes here by itself.">
         <Section gap="tight" aria-labelledby="h-flight">
-          <SectionHead id="h-flight" title="What’s on record" />
+          <SectionHead id="h-flight" title="What’s booked" />
           <LookList>
             <LookRow icon={Plane} label="Flight" value={travelLine(row)} sub={row.place.label ? `${there ? "Lands at" : "Leaves from"} ${row.place.label}${row.place.terminal ? `, terminal ${row.place.terminal}` : ""}` : undefined} change={{ href: routes.flights }} />
             {row.at ? (
@@ -97,6 +98,8 @@ export function ArriveScreen({ screen, partyId, way }: { screen: PeopleScreen; p
     );
   }
 
+  // The example in the airport box is this trip's own airport: the one its other flights use, or the place itself when that is an airport.
+  const usualAirport = side.rows.find((entry) => entry.place.iata)?.place.iata ?? view.people.board.arrivals.rows.find((entry) => entry.place.iata)?.place.iata ?? (view.plan.destination?.kind === "airport" ? view.plan.destination.iata : null) ?? null;
   const local = stored?.scheduledAt ? utcToZoned(stored.scheduledAt, stored.tz ?? view.plan.tz) : null;
   const storedMode = stored ? (stored.mode === "train" || stored.mode === "bus" ? "other" : stored.mode) : "";
   const defaults: ArrivalDefaults = {
@@ -112,7 +115,16 @@ export function ArriveScreen({ screen, partyId, way }: { screen: PeopleScreen; p
   return (
     <PeopleFlow screen={screen} title={title} lead={stored ? "Change anything that’s different now." : "A rough time is fine. If you booked their flight, save it in Flights instead and it shows up here by itself."}>
       <Section gap="tight" aria-label={there ? "How they arrive" : "How they get home"}>
-        <ArrivalForm planId={view.plan.id} partyId={partyId} direction={direction} defaults={defaults} placeName={view.plan.destination?.name ?? null} doneHref={routes.arrivals} />
+        <ArrivalForm
+          planId={view.plan.id}
+          partyId={partyId}
+          direction={direction}
+          defaults={defaults}
+          placeName={view.plan.destination?.name ?? null}
+          doneHref={routes.arrivals}
+          days={arrivalDayRange({ startDate: view.plan.startDate ?? null, endDate: view.plan.endDate ?? null })}
+          examples={{ airport: usualAirport ?? undefined, from: party.origin?.name ?? undefined }}
+        />
       </Section>
       {marks}
       {stored ? (

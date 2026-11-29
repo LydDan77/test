@@ -158,7 +158,7 @@ function Board({ screen, side, way }: { screen: PeopleScreen; side: BoardSide; w
       <BringRow
         key={missing.partyId}
         title={missing.label}
-        status={<Status kind="wait">{there ? "Nothing on record yet" : "No trip home on record yet"}</Status>}
+        status={<Status kind="wait">Not added yet</Status>}
         action={
           <Button href={routes.arrive(missing.partyId, home)} aria-label={`Add how ${listNames(missing.names)} ${there ? (missing.names.length === 1 ? "arrives" : "arrive") : missing.names.length === 1 ? "gets home" : "get home"}`}>
             Add it
@@ -172,7 +172,7 @@ function Board({ screen, side, way }: { screen: PeopleScreen; side: BoardSide; w
     const rest = side.missing.slice(shown);
     blocks.push(
       <div key="missing">
-        <GroupLabel note={side.missing.length > 1 ? `${side.missing.length} ${screen.view.words.parties}` : undefined}>{there ? "No way there yet" : "No way home yet"}</GroupLabel>
+        <GroupLabel note={side.missing.length > 1 ? `${side.missing.length} ${side.missing.every((entry) => entry.personIds.length === 1) ? "people" : screen.view.words.parties}` : undefined}>{there ? "Still to add" : "Still to add for the way home"}</GroupLabel>
         <RowList as="ul">{first.map(row)}</RowList>
         {rest.length > 0 ? (
           <MoreFold className="mt-3" more={`See the other ${rest.length}`} fewer="Show fewer">
@@ -209,11 +209,11 @@ export function ArrivalsSection({ screen }: { screen: PeopleScreen }) {
         <ItemCard
           className="mb-5"
           icon={PlaneLanding}
-          title={solo ? "Your travel isn’t on record yet." : "Nobody’s travel is on record yet."}
+          title={solo ? "We don’t know how you’re getting there yet." : "We don’t know how anyone is getting there yet."}
           sub={
             solo
               ? "It fills in from the flights you save. Driving? Add it here."
-              : `It fills in from the flights you save and from what each ${view.words.party} tells the page. Or add it here yourself.`
+              : `It fills in from the flights you save and from what each ${model.households.every((household) => household.solo) ? "person" : view.words.party} tells the page. Or add it here yourself.`
           }
           action={model.justYou ? <Button href={routes.flights}>Open Flights</Button> : <Button href={routes.send}>Send their links</Button>}
         />
@@ -248,7 +248,8 @@ export function WayHomeSection({ screen }: { screen: PeopleScreen }) {
   const side = view.people.board.departures;
   // Nothing to say about going home before anyone has a way there.
   if (side.rows.length === 0 && view.people.board.arrivals.rows.length === 0) return null;
-  if (side.rows.length === 0 && side.missing.length === 0) return null;
+  // Someone who lives nearby has no way home to show: with only them, there is nothing to list.
+  if (side.rows.every((row) => row.mode === "local") && side.missing.length === 0) return null;
   return (
     <Section aria-labelledby="h-home">
       <SectionHead id="h-home" title={model.people.length <= 1 ? "Your way home" : "The way home"} />

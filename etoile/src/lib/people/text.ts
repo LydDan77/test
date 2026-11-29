@@ -42,10 +42,26 @@ export function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** The first word of a name: "Ruth Hartley" gives "Ruth". */
+/** Words that stand before a name without being it: "Grandma June" is called Grandma June, not Grandma. */
+const NAME_TITLES = new Set(["grandma", "grandpa", "granny", "gran", "grandad", "granddad", "nana", "nanna", "papa", "aunt", "auntie", "uncle", "cousin", "mr", "mrs", "ms", "miss", "dr"]);
+
+/** The words of a name that are words: an emoji, or a mark standing alone, is not one ("Grandma June 🎂"). */
+const nameWords = (name: string) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word));
+
+/**
+ * What someone is called for short: "Ruth Hartley" gives "Ruth". A title is not a name by
+ * itself, so "Grandma June" stays "Grandma June", and a picture typed after a name is left
+ * out ("Grandma June 🎂", finding F30).
+ */
 export function firstNameOf(name: string): string {
-  const first = name.trim().split(/\s+/)[0];
-  return first || name.trim();
+  const words = nameWords(name);
+  if (words.length === 0) return name.trim();
+  const title = NAME_TITLES.has(words[0].toLowerCase().replace(/\.$/, ""));
+  return title && words.length > 1 ? `${words[0]} ${words[1]}` : words[0];
 }
 
 /**
@@ -55,7 +71,7 @@ export function firstNameOf(name: string): string {
 export function firstNames(people: readonly { name: string }[]): string[] {
   const firsts = people.map((person) => firstNameOf(person.name));
   const clash = new Set(firsts).size !== firsts.length;
-  return clash ? people.map((person) => person.name.trim()) : firsts;
+  return clash ? people.map((person) => nameWords(person.name).join(" ") || person.name.trim()) : firsts;
 }
 
 /** "45 minutes", "1 hour", "5 hours 20 minutes", "2 days", "1 day 3 hours". Rounded to the minute. */

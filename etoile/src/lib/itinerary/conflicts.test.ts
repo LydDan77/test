@@ -279,7 +279,7 @@ describe("seats (C6)", () => {
 
 describe("landing on another day (C7) and clocks changing (C8)", () => {
   it("notes a date-line crossing in each direction", () => {
-    const base = setUp();
+    const base = { ...setUp(), plan: makePlan({ startDate: "2027-01-05", endDate: "2027-01-20" }) };
     const west = makeBooking(base.plan.id, "flight", { tripType: "one_way", segments: [seg("QF 12", "LAX", "2027-01-10T22:30", "SYD", "2027-01-12T08:15")] });
     const east = makeBooking(base.plan.id, "flight", { tripType: "one_way", segments: [seg("HA 458", "NRT", "2027-01-06T00:30", "HNL", "2027-01-05T12:20")] });
     const notes = only(conflictsOf(base, { bookings: [west, east] }), "lands_another_day");
@@ -288,6 +288,23 @@ describe("landing on another day (C7) and clocks changing (C8)", () => {
       ["info", "QF 12 lands on Tue Jan 12, 2 days after you leave.", "Check that your ride and your stay start on Jan 12."],
     ]);
     expect(notes[0].rule).toBe("C7");
+  });
+
+  it("gives a flight home the day she is back, and nothing about a ride and a stay starting (T23)", () => {
+    const base = setUp();
+    const everyone = base.people.map((p) => p.id);
+    const out = makeBooking(base.plan.id, "flight", { tripType: "one_way", segments: [seg("AS 20", "SEA", "2026-12-18T22:15", "MCO", "2026-12-19T06:40")] }, { personIds: everyone });
+    // A red-eye home on the plan's last day: Orlando 11:55 PM, Seattle the next morning.
+    const back = makeBooking(base.plan.id, "flight", { tripType: "one_way", segments: [seg("AS 21", "MCO", "2026-12-27T23:55", "SEA", "2026-12-28T03:10")] }, { personIds: everyone });
+    const notes = only(conflictsOf(base, { bookings: [out, back, fullStay(base.plan.id)] }), "lands_another_day");
+    expect(notes.map((c) => [c.sentence, c.action, c.settled === true])).toEqual([
+      ["AS 20 lands on Sat Dec 19, the day after you leave.", "Check that your ride and your stay start on Dec 19.", false],
+      ["AS 21 lands on Mon Dec 28, the day after you leave.", "If someone is meeting you at home, give them Mon Dec 28.", true],
+    ]);
+    // A flight nobody is named on is read by its day: on the plan's last day or later, it is the way home.
+    const unnamed = makeBooking(base.plan.id, "flight", { tripType: "one_way", segments: [seg("JL 10", "NRT", "2026-12-27T18:00", "ORD", "2026-12-27T15:00")] });
+    const [line] = only(conflictsOf(base, { bookings: [unnamed] }), "lands_another_day");
+    expect(line).toMatchObject({ sentence: "JL 10 lands on Sun Dec 27, the same day you leave, after crossing the date line.", action: "If someone is meeting you at home, give them Sun Dec 27.", settled: true });
   });
 
   it("notes the day the clocks change at the plan's place", () => {

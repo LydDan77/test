@@ -4,9 +4,12 @@ import {
   comingSentence,
   dietFieldText,
   dietText,
+  firstName,
+  firstNamesOf,
   householdNameFor,
   inviteMessage,
   nudgeMessage,
+  plainName,
   readContact,
   readDiet,
   readFlight,
@@ -58,7 +61,8 @@ describe("replyWords", () => {
     expect(replyWords("no")).toMatchObject({ label: "Can’t make it", shape: "none" });
     expect(replyWords("maybe")).toMatchObject({ label: "Maybe", shape: "going" });
     expect(replyWords("invited")).toMatchObject({ label: "No reply yet", shape: "wait", waiting: true });
-    expect(replyWords("not_invited")).toMatchObject({ label: "No reply yet", shape: "wait", waiting: true });
+    // Not sent the page yet is its own state, with the trip's own words for it (F31).
+    expect(replyWords("not_invited")).toMatchObject({ label: "Not asked yet", shape: "wait", waiting: true });
   });
 });
 
@@ -67,9 +71,24 @@ describe("splitPastedNames", () => {
     expect(splitPastedNames("Ruth Hartley\nWalt Hartley\n")).toBe("Ruth Hartley\nWalt Hartley");
   });
 
-  it("splits a line of names at its commas, but not a name and its email", () => {
-    expect(splitPastedNames("Ruth, Walt; Dana")).toBe("Ruth\nWalt\nDana");
+  it("keeps a line one person, whatever punctuation is in it (T10)", () => {
+    // A semicolon is never a separator: this used to become three people.
+    expect(splitPastedNames('Robert"); DROP TABLE people;--')).toBe('Robert"); DROP TABLE people;--');
+    expect(splitPastedNames("John Smith, Jr.")).toBe("John Smith Jr.");
     expect(splitPastedNames("Dana Hartley, dana@example.com")).toBe("Dana Hartley, dana@example.com");
+    expect(splitPastedNames("Dana Hartley; dana@example.com")).toBe("Dana Hartley; dana@example.com");
+  });
+
+  it("turns “Last, First” round, and takes two first names at a family get-together as two people", () => {
+    expect(splitPastedNames("Hartley, Megan")).toBe("Megan Hartley");
+    expect(splitPastedNames("Hartley, Megan Anne\nOkafor, Chris")).toBe("Megan Anne Hartley\nChris Okafor");
+    expect(splitPastedNames("Ruth, Walt", { family: true })).toBe("Ruth\nWalt");
+    expect(splitPastedNames("Hartley, Megan Anne", { family: true })).toBe("Megan Anne Hartley");
+  });
+
+  it("reads three or more parts, and two whole names, as a list of people", () => {
+    expect(splitPastedNames("Ruth, Walt, Dana")).toBe("Ruth\nWalt\nDana");
+    expect(splitPastedNames("Ruth Hartley, Walt Hartley")).toBe("Ruth Hartley\nWalt Hartley");
   });
 
   it("reads 'Ruth and Walt Hartley' as two Hartleys, and drops numbering", () => {
@@ -89,6 +108,24 @@ describe("householdNameFor", () => {
     expect(householdNameFor(["Dana Hartley", "Chris Okafor"], { party: "household", family: true })).toBe("Dana and Chris");
     expect(householdNameFor(["Ruth Hartley", "Walt Hartley"], { party: "group", family: false })).toBe("Ruth and Walt");
     expect(householdNameFor(["A One", "B Two", "C Three", "D Four"], { party: "team", family: false })).toBe("A’s team");
+  });
+});
+
+describe("a name with a picture or a title in it (F30)", () => {
+  it("never names a household after an emoji", () => {
+    expect(householdNameFor(["Grandma June 🎂"], { party: "household", family: true })).toBe("Grandma June");
+    expect(householdNameFor(["June Kowalski 🎂", "Dan Kowalski"], { party: "household", family: true })).toBe("Kowalski household");
+    expect(householdNameFor(["Mia 🦄", "Sam ⚽"], { party: "household", family: true })).toBe("Mia and Sam");
+  });
+
+  it("calls “Grandma June” Grandma June, not Grandma", () => {
+    expect(firstName("Grandma June 🎂")).toBe("Grandma June");
+    expect(firstName("Ruth Hartley")).toBe("Ruth");
+    expect(firstName("Dr. Omar Haddad")).toBe("Dr. Omar");
+    expect(firstName("Grandma")).toBe("Grandma");
+    expect(firstNamesOf([{ name: "Grandma June 🎂" }, { name: "Grandma Rose" }])).toEqual(["Grandma June", "Grandma Rose"]);
+    expect(plainName("Grandma June 🎂")).toBe("Grandma June");
+    expect(plainName("D’Arcy O'Neil")).toBe("D’Arcy O'Neil");
   });
 });
 

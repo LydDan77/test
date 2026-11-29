@@ -103,23 +103,36 @@ test("a new plan: add two households by pasting names, send a link, record a rep
   await page.waitForURL(`**${plan}/people/add`);
   await expect(title(page)).toHaveText("Who are you inviting?");
 
-  // A household at a time: one name per line …
+  // A household at a time: one name per line. The button says what will be made.
   const names = page.getByRole("textbox", { name: "Names" });
   await names.fill("Ruth Vance\nWalt Vance");
-  await page.getByRole("button", { name: "Add these 2 to the list" }).click();
+  await page.getByRole("button", { name: "Add these 2 as one household" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Ruth and Walt are on the list." })).toBeVisible();
-  // … or a list pasted on one line.
+  // … or two whole names pasted on one line.
   await names.fill("Dana Cole, Chris Okafor");
-  await page.getByRole("button", { name: "Add these 2 to the list" }).click();
+  await page.getByRole("button", { name: "Add these 2 as one household" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Dana and Chris are on the list." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Vance household" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Dana and Chris" })).toBeVisible();
 
-  // Step 2: each household's link, with the words already written. Copy one.
+  // Step 2, while the page is not published: one filled button, and no link is offered to send (D28).
   await page.getByRole("link", { name: "Next: send the page" }).click();
   await page.waitForURL(`**${plan}/people/send`);
+  await expect(title(page)).toHaveText("Publish the page, then send the links.");
+  await expect(page.getByRole("heading", { name: "Vance household" })).toBeVisible();
+  await expect(page.getByRole("blockquote")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Share|Copy)/ })).toHaveCount(0);
+  await page.getByRole("link", { name: "Publish the page first" }).click();
+  await page.waitForURL(`**${plan}/page/look`);
+  await page.getByRole("button", { name: "Put the page up" }).click();
+  await expect(title(page)).toHaveText("The page is up.");
+
+  // Published: each household's link, with the words already written. The next one to send is the one filled button.
+  await page.goto(`${plan}/people/send`);
   await expect(title(page)).toHaveText("Send each household its link.");
   await expect(page.getByRole("blockquote", { name: "The words to send Ruth and Walt" })).toContainText("Hi Ruth and Walt, here’s our page for");
+  await expect(page.getByRole("button", { name: "Share with Ruth and Walt" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Share with / })).toHaveCount(1);
   const firstLink = await copyLinkFor(page, "Ruth and Walt");
   // Copying it counts as sending it: the card says so, and keeps the words she copied.
   await expect(page.getByRole("link", { name: /^Vance household Sent\. No reply yet\./ })).toBeVisible();
@@ -183,8 +196,9 @@ test("a new plan: add two households by pasting names, send a link, record a rep
   const old = await openSignedOut(browser, firstLink);
   const fresh = await openSignedOut(browser, secondLink);
   expect(fresh.status).toBeLessThan(500);
-  // A draft page answers "not there" to every link; whatever the new link gets, the old one gets no more than that.
-  if (!first.gone) expect(old.gone, "the old link must stop working").toBe(true);
+  expect(first.gone, "the page is up, so the household's link opens it").toBe(false);
+  expect(old.gone, "the old link must stop working").toBe(true);
+  expect(fresh.gone).toBe(false);
 
   // Remove a person, behind a sheet that says what goes with them.
   await page.getByRole("link", { name: /Walt Vance/ }).click();
@@ -235,7 +249,7 @@ test("the example plan: 9 people, 7 coming, 2 without a reply, arrivals in order
   await page.getByRole("link", { name: /^Nudge / }).click();
   await page.waitForURL(`**${plan}/people/send`);
   await expect(page.getByRole("blockquote", { name: /The words to send/ })).toContainText("a quick nudge about Hartley Family Christmas");
-  await expect(page.getByRole("button", { name: /^Share the message/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Share with (Chris and Dana|Dana and Chris)$/ })).toBeVisible();
   await expect(page.getByText(/send (an )?(email|text)/i)).toHaveCount(0);
 
   // The example's page is published: a household's link opens it. After "Get a new link" the old one does not.
@@ -287,6 +301,67 @@ test("a plan for one says so, and on the day a household is marked as landed", a
   await expect(page.getByRole("button", { name: "Landed" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("link", { name: "Back to how everyone arrives" }).click();
   await expect(arrivals(page).getByRole("link", { name: /The Seattle Hartleys \(2\)/ })).toContainText(/Landed \d{1,2}:\d{2}\s[AP]M/);
+
+  expect(complaints).toEqual([]);
+});
+
+test("a work event: a pasted list is one person per line, each on their own; a far-off arrival day is questioned; a failed save keeps its day", async ({ page }) => {
+  test.setTimeout(180_000);
+  const complaints = watchConsole(page);
+  await signUpFreshAccount(page, "Lydia Hartley");
+
+  // A work event, through the real flow.
+  await page.goto("/plans/new?template=work&mode=event");
+  const form = page.locator("form#new-plan");
+  const next = form.locator('button[type="submit"]');
+  const goTo = (step: number) =>
+    expect(async () => {
+      await next.click();
+      await expect(form.locator(`[data-step="${step}"]`)).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+  await form.getByRole("combobox").first().fill("Austin");
+  await goTo(2);
+  const start = dayFromNow(40);
+  await form.locator('input[name="startDate"]').fill(start);
+  await form.locator('input[name="endDate"]').fill(dayFromNow(43));
+  await goTo(3);
+  await goTo(4);
+  await next.click();
+  await page.waitForURL(/\/plans\/[0-9a-z]{12}$/);
+  const plan = new URL(page.url()).pathname;
+
+  // Paste five attendees, one of them "Last, First", one with a semicolon in the line (T9, T10).
+  await page.goto(`${plan}/people/add`);
+  const names = page.getByRole("textbox", { name: "Names" });
+  await names.fill("محمد بن عبد الله الهاشمي\nPriya Shah\nLee, Marcus\nDana Okafor; Sales\nJohn Smith, Jr.");
+  await expect(page.getByRole("switch", { name: /They travel together/ })).not.toBeChecked();
+  await page.getByRole("button", { name: "Add these 5, each on their own" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /5 people are on the list, each with their own link\./ })).toBeVisible();
+
+  // Five people, each their own row; never one team named after the first.
+  await page.goto(`${plan}/people`);
+  const list = page.getByRole("main");
+  for (const name of ["محمد بن عبد الله الهاشمي", "Priya Shah", "Marcus Lee", "Dana Okafor; Sales", "John Smith Jr."]) await expect(list.getByRole("link", { name: new RegExp(name.replace(/[.;]/g, ".")) }).first()).toBeVisible();
+  await expect(list.getByText(/’s team/)).toHaveCount(0);
+
+  // Each has an arrival of their own to add. A day seven weeks early is questioned, not saved (F17) …
+  await page.getByRole("link", { name: /^Add how Priya arrives$/ }).click();
+  await expect(title(page)).toHaveText("How is Priya getting there?");
+  // … and a save with nothing chosen keeps the day the form opened with, and its mistake goes once she chooses (F18).
+  const day = page.locator('input[name="date"]');
+  await page.getByRole("button", { name: "Save how they arrive" }).click();
+  await expect(page.getByText("Choose how they are travelling").filter({ visible: true }).first()).toBeVisible();
+  await page.getByRole("radio", { name: /Flying/ }).check({ force: true });
+  await expect(page.getByText("Choose how they are travelling").filter({ visible: true })).toHaveCount(0);
+  await expect(day).toHaveValue(start);
+  await day.fill(dayFromNow(-9));
+  await page.getByRole("button", { name: "Save how they arrive" }).click();
+  await expect(page.getByText(/That’s a long way from the trip/).filter({ visible: true }).first()).toBeVisible();
+  await day.fill(start);
+  await page.getByLabel(/^What time do they land\?/).fill("15:40");
+  await page.getByRole("button", { name: "Save how they arrive" }).click();
+  await page.waitForURL(`**${plan}/people#arrivals`);
+  await expect(arrivals(page).getByRole("link", { name: /Priya/ }).first()).toBeVisible();
 
   expect(complaints).toEqual([]);
 });

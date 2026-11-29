@@ -145,6 +145,7 @@ export function PlacesBoard({ places }: { places: readonly BoardPlace[] }) {
       <Sheet
         open={Boolean(asked)}
         onClose={() => setSheet(null)}
+        focus="first"
         kicker="World clock"
         title={sheet?.step === "who" ? `Who’s in ${asked?.name ?? "this place"}?` : `Why is ${asked?.name ?? "this place"} on your clocks?`}
         sub={sheet?.step === "who" ? "A name or two, as you’d say it. It shows on the clock." : asked ? `${asked.now} Change it any time.` : undefined}

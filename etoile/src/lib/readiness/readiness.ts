@@ -365,7 +365,8 @@ function gettingThere(ctx: Ctx): Evaluation {
   const hint = unlisted ? "If they are on a flight you already added, tick their names on it." : null;
   const deadline = deadlineOf(fallback);
   // "We don't know how Ruth is getting there yet.": said the way a neighbour would, never "on record".
-  const unknown = (who: string, ids: string[], where: string) => `We don't know how ${who} ${ids.length === 1 ? "is" : "are"} getting ${where} yet.`;
+  const unknown = (who: string, ids: string[], where: string) =>
+    ids.length === n ? `We don't know how anyone is getting ${where} yet.` : `We don't know how ${who} ${ids.length === 1 ? "is" : "are"} getting ${where} yet.`;
   const missing = (key: string, ids: string[], solo: string, group: (who: string) => string, share: number, until: LocalDate | null) => {
     if (ids.length === 0) return;
     const who = names(ctx, ids) ?? "";
@@ -808,7 +809,7 @@ function rides(ctx: Ctx): Evaluation {
     tile = { state: `${upperFirst(rideName(detailsOf(b, "ride")))} ${word}`, note: null, tone: b.status === "planned" && !driverGone(b) ? "underway" : "needs_you" };
   } else if (openBookings.length > 0) tile = { state: `${sorted} of ${count(total, "ride")} set`, note: `${openBookings.length} still to reserve`, tone: "underway" };
   // Whatever was not settled is behind them now (a landing nobody arranged a ride for): say so quietly.
-  else if (sorted < total) tile = { state: sorted > 0 ? `${sorted} of ${count(total, "ride")} set` : "Not arranged", note: null, tone: "off" };
+  else if (sorted < total) tile = { state: sorted > 0 ? `${sorted} of ${count(total, "ride")} set` : "Not planned", note: null, tone: "off" };
   else if (total === 1 && bookings.length === 1) tile = { state: `${upperFirst(rideName(detailsOf(bookings[0], "ride")))} set`, note: null, tone: "done" };
   else tile = { state: `${count(total, "ride")} set`, note: null, tone: "done" };
 
@@ -1054,12 +1055,11 @@ function shipAhead(ctx: Ctx): Evaluation {
       onTheWay += n;
       if (target && (!nextArrival || compareDates(target, nextArrival) < 0)) nextArrival = target;
       const overdue = target !== null && compareDates(today, target) > 0;
-      if (!overdue) {
-        // Sent and on time is settled: "1 box on its way, arrives Dec 21" is a tick and a lit
-        // star (DESIGN.md section 7, the status table), and there is nothing left for her to do.
-        credits[credits.length - 1] = 1;
-        continue;
-      }
+      // Sent and on time is settled as far as she is concerned: "1 box on its way, arrives
+      // Dec 21" is a tick and a lit star (DESIGN.md section 7, the status table), and nothing
+      // is left for her to do. The quiet score still keeps its last quarter for the day it
+      // lands (product spec 11.2: shipped 0.75, delivered 1).
+      if (!overdue) continue;
       late = true;
       things.push({
         key: `send-ahead:${booking.id}`,
@@ -1164,12 +1164,15 @@ function people(ctx: Ctx): Evaluation {
   const guests = everyone.filter((person) => person.role !== "organizer");
   const asked = waitingOn.filter((person) => person.rsvpStatus === "invited");
   const notAsked = guests.filter((person) => person.rsvpStatus === "not_invited");
-  if (!solo && toAdd > 0) {
+  // Asked for only while nobody but her is on the list. Once she has typed some names, the
+  // number she gave first was a guess: the next thing is to invite them, and the tile still
+  // says how many places are open ("3 to add") without a second chore beside it.
+  if (!solo && toAdd > 0 && total <= 1) {
     things.push({
       key: "people:add",
       kind: "people",
-      sentence: total === 0 ? `Add the ${ctx.words.people} coming.` : total === 1 ? "Add who's coming with you." : `Add the other ${count(toAdd, ctx.words.person, ctx.words.people)}.`,
-      detail: join(total > 0 && `You said ${planned}, and ${total === 1 ? "only you are" : `${total} are`} on the list so far.`, small ? "A name is enough." : `Names are enough. Each ${ctx.words.party} gets its own link to reply.`),
+      sentence: total === 0 ? `Add the ${ctx.words.people} coming.` : "Add who's coming with you.",
+      detail: join(total > 0 && `You said ${planned}, and only you are on the list so far.`, small ? "A name is enough." : `Names are enough. Each ${ctx.words.party} gets its own link to reply.`),
       actionLabel: "Add people",
       target: { tool: "people" },
       deadline: null,
@@ -1181,7 +1184,8 @@ function people(ctx: Ctx): Evaluation {
   }
   if (!solo && !small && total > 0) {
     if (asked.length > 0) {
-      const due = replyBy ? (compareDates(today, replyBy) > 0 ? `Replies were due ${formatDate(replyBy)}.` : `Replies are due ${formatDate(replyBy)}.`) : null;
+      // Past the day she asked for: said as what she asked, not as something that is late.
+      const due = replyBy ? (compareDates(today, replyBy) > 0 ? `You asked for replies by ${formatDate(replyBy)}.` : `Replies are due ${formatDate(replyBy)}.`) : null;
       const who = names(ctx, asked.map((person) => person.id)) ?? "";
       things.push({
         key: "people:replies",
@@ -1375,7 +1379,8 @@ function site(ctx: Ctx): Evaluation {
 /**
  * The last day a to-do is still worth saying (decision 4, finding D7: a thing whose moment has
  * passed stops counting instead of becoming a late chore).
- *  - tied to a booking with a day of its own (a ride to reserve, a delivery to order): that day;
+ *  - tied to a booking with a moment of its own (a ride to reserve, a flight to check in for,
+ *    a delivery to order): the day of that moment;
  *  - dated on or before the plan's first day ("Arrange airport pickups", "Hold the mail"): the
  *    first day. It was about getting ready, and by day two everyone is there;
  *  - dated after the plan ("Submit expenses"): two weeks past its date;
@@ -1384,24 +1389,22 @@ function site(ctx: Ctx): Evaluation {
 function taskUntil(ctx: Ctx, task: PlanData["tasks"][number]): LocalDate | null {
   const due = task.dueDate;
   if (due && ctx.end && compareDates(due, ctx.end) > 0) return addDays(due, 14);
-  const booking = task.bookingId ? ctx.input.bookings.find((candidate) => candidate.id === task.bookingId) : undefined;
+  // A box has no one moment (it is packed, sent, and arrives): its to-dos go by their own dates.
+  const booking = task.bookingId ? ctx.input.bookings.find((candidate) => candidate.id === task.bookingId && candidate.kind !== "shipment") : undefined;
   if (booking?.startsAt) return localDateOf(booking.startsAt, booking.startTz ?? ctx.input.plan.tz);
   if (due && ctx.start && compareDates(due, ctx.start) <= 0) return ctx.start;
   return ctx.end;
 }
 
 /**
- * True when a to-do is about a booking that has since been settled or dropped: "Reserve the
- * ride" once the ride is reserved. It is finished in every way that matters, ticked or not.
+ * True when a to-do is about a booking that has since been cancelled or marked not needed: the
+ * thing it was for is no longer part of the plan. (A settled booking does not settle its
+ * to-dos: "Check in for AS 1054" and "Tell Marisol which day the box arrives" come after it.)
  */
 function taskIsMoot(ctx: Ctx, task: PlanData["tasks"][number]): boolean {
   if (!task.bookingId) return false;
   const booking = ctx.input.bookings.find((candidate) => candidate.id === task.bookingId);
-  if (!booking) return false;
-  if (!counts(booking)) return true;
-  // A send-ahead is "booked" when its label is bought: the box still has to go.
-  if (booking.kind === "shipment") return booking.status === "done" || parcelsHaveGone(detailsOf(booking, "shipment")?.parcels ?? []);
-  return isSettled(booking);
+  return booking !== undefined && !counts(booking);
 }
 
 function tasks(ctx: Ctx): Evaluation {
@@ -1431,8 +1434,8 @@ function tasks(ctx: Ctx): Evaluation {
       until: taskUntil(ctx, task),
     };
   });
-  // Ticked, or about a booking that has since been settled. (A to-do whose moment has passed
-  // drops out of the list later, by taskUntil, without being counted as done.)
+  // Ticked, or about a booking that is no longer part of the plan. (A to-do whose moment has
+  // passed drops out of the list later, by taskUntil, without being counted as done.)
   const done = essential.length - open.length;
   return {
     component,
@@ -1516,10 +1519,16 @@ const QUIET_WORDS: Partial<Record<ReadinessComponent, string>> = {
 /** Words that ask for something: they are not said about a moment that has passed. */
 const ASKING = /^(Needs you|Still looking|Send by |Add people|Nothing to plan yet|Decide your ride)|( to ask| need a ride| needs a ride)$/;
 
-/** The tile of a tool whose moment has passed with it unfinished: what is true, said quietly. */
+/**
+ * The tile of a tool whose moment has passed with it unfinished: what is true, said quietly.
+ * A tool she never touched reads like any tool that is not part of the plan, "Not planned":
+ * on day four of a trip, "Car: Not booked" beside "Rides: Not arranged" is a list of things
+ * she failed to do (finding D7). Something she did start and did not finish keeps its plain
+ * word ("Not booked", "Not sent").
+ */
 function quietTile(component: ReadinessComponent, evaluation: Evaluation): Tile {
   const words = QUIET_WORDS[component];
-  const state = words && (evaluation.credit === 0 || ASKING.test(evaluation.tile.state)) ? words : evaluation.tile.state;
+  const state = !words ? evaluation.tile.state : evaluation.credit === 0 ? "Not planned" : ASKING.test(evaluation.tile.state) ? words : evaluation.tile.state;
   return { state, note: null, tone: "off" };
 }
 

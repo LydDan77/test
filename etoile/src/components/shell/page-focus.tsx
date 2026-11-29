@@ -1,12 +1,12 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { firstWrongField, focusIsNowhere, focusShowingHeading, isEntry, isShown, openSheet, showingMain } from "./focus";
 
 // Where the keyboard is, and what a screen reader hears, when the screen changes under a
 // person (DESIGN.md section 13, rules 9 and 10). Rendered once, in the root layout, so every
-// screen gets it without doing anything. Renders nothing.
+// screen gets it without doing anything. It draws nothing.
 //
 // It answers three moments:
 //
@@ -30,6 +30,7 @@ import { firstWrongField, focusIsNowhere, focusShowingHeading, isEntry, isShown,
 // pressed Tab or touched the screen (she has gone her own way), and never scrolls the page.
 
 const WAIT_MS = 8000; // how long a page may take to show its heading, or an action to finish
+const RESENT_MS = 6000; // how long after a form is sent its answer counts as new
 
 type Want = { why: "arrived" | "lost"; until: number; back: HTMLElement | null };
 
@@ -37,12 +38,14 @@ type Keeper = { arrived: () => void };
 
 function startKeeping(): { keeper: Keeper; stop: () => void } {
   let want: Want | null = null;
-  /** What last had the keyboard, while it may still be taken away from under her. */
-  let last: HTMLElement | null = null;
+  /** What last had the keyboard, while it may still be taken away from under her. (She may have pressed Tab before this started.) */
+  let last: HTMLElement | null = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   let frame = 0;
   /** The words of each mistake already dealt with. */
   const said = new WeakMap<Element, string>();
   for (const error of Array.from(document.querySelectorAll("[data-field-error]"))) said.set(error, error.textContent ?? "");
+  /** When each form was last sent: for a little while its answer counts as new, even in the same words. */
+  const sent = new WeakMap<Element, number>();
 
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(settle);
@@ -59,12 +62,18 @@ function startKeeping(): { keeper: Keeper; stop: () => void } {
 
   function lookForMistakes() {
     let fresh = false;
+    const now = performance.now();
     for (const error of Array.from(document.querySelectorAll("[data-field-error]"))) {
       const words = error.textContent ?? "";
-      if (said.get(error) === words) continue;
+      const form = error.closest("form");
+      const sentAt = form ? sent.get(form) : undefined;
+      // A form sent again may fail with the very same sentence: it is a new answer all the same.
+      const again = sentAt !== undefined && now - sentAt < RESENT_MS;
+      if (said.get(error) === words && !again) continue;
       // A form that is still working has not answered yet: what it shows is the last answer.
-      if (error.closest("form")?.querySelector('[aria-busy="true"]')) continue;
+      if (form?.querySelector('[aria-busy="true"]')) continue;
       said.set(error, words);
+      if (form) sent.delete(form);
       if (isShown(error)) fresh = true;
     }
     if (!fresh) return;
@@ -111,9 +120,16 @@ function startKeeping(): { keeper: Keeper; stop: () => void } {
     const target = event.target;
     if (event.relatedTarget || !(target instanceof HTMLElement)) return;
     // A frame later: if it is still there and still usable, she let go of it herself (pressed
-    // empty paper, went to another window) and nothing was lost.
+    // empty paper, went to another window) and nothing was lost. Otherwise it was taken from
+    // under her: removed, hidden, or switched off while it works.
     requestAnimationFrame(() => {
-      if (last === target && isShown(target) && !target.matches(":disabled")) last = null;
+      if (last !== target) return;
+      last = null;
+      if (isShown(target) && !target.matches(":disabled")) return;
+      if (!want && focusIsNowhere()) {
+        want = { why: "lost", until: performance.now() + WAIT_MS, back: target };
+        schedule();
+      }
     });
   };
   // She has gone her own way: whatever was about to be done for her is dropped.
@@ -123,14 +139,18 @@ function startKeeping(): { keeper: Keeper; stop: () => void } {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Tab") want = null;
   };
-  // A form sent again may fail with the very same sentence: it is a new answer all the same.
   const onSubmit = (event: Event) => {
-    if (!(event.target instanceof HTMLFormElement)) return;
-    for (const error of Array.from(event.target.querySelectorAll("[data-field-error]"))) said.delete(error);
+    if (event.target instanceof HTMLFormElement) sent.set(event.target, performance.now());
   };
 
   const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "style", "disabled", "aria-busy", "aria-invalid", "open"] });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["hidden", "style", "disabled", "aria-busy", "aria-invalid", "open"],
+  });
   document.addEventListener("focusin", onFocusIn, true);
   document.addEventListener("focusout", onFocusOut, true);
   document.addEventListener("pointerdown", onPointerDown, true);
@@ -161,30 +181,39 @@ function startKeeping(): { keeper: Keeper; stop: () => void } {
   };
 }
 
-/**
- * Keeps the keyboard somewhere sensible. Reads the address, so on a page whose address is not
- * known until the request it waits for it: render it inside <Suspense fallback={null}>.
- */
-export function PageFocus() {
+/** The one keeper of this document, while <PageFocus> is on the page. */
+let keeping: Keeper | null = null;
+
+/** Tells the keeper that the address has changed. It reads the address, which on some pages is not known until the request: hence its own boundary. */
+function Arrivals() {
   const pathname = usePathname();
-  const keeper = useRef<Keeper | null>(null);
   const shown = useRef(pathname);
-
-  useEffect(() => {
-    const kept = startKeeping();
-    keeper.current = kept.keeper;
-    return () => {
-      keeper.current = null;
-      kept.stop();
-    };
-  }, []);
-
   useEffect(() => {
     // Not on the first page of a visit: the browser has announced that one itself.
     if (shown.current === pathname) return;
     shown.current = pathname;
-    keeper.current?.arrived();
+    keeping?.arrived();
   }, [pathname]);
-
   return null;
+}
+
+/**
+ * Keeps the keyboard somewhere sensible. Render it once, in the root layout. The keeper itself
+ * starts with the page (it must be watching before the first press); only the part that reads
+ * the address waits for it, behind a boundary of its own.
+ */
+export function PageFocus() {
+  useEffect(() => {
+    const kept = startKeeping();
+    keeping = kept.keeper;
+    return () => {
+      keeping = null;
+      kept.stop();
+    };
+  }, []);
+  return (
+    <Suspense fallback={null}>
+      <Arrivals />
+    </Suspense>
+  );
 }

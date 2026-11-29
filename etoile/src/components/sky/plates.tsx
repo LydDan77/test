@@ -5,7 +5,7 @@ import { Mark, MarkLit } from "@/components/brand/mark";
 import { cx } from "@/components/ui/cx";
 import { Time } from "@/components/ui/time";
 import { BRAND } from "@/lib/brand";
-import { PRESETS, allLit, type ConstellationStar } from "@/lib/constellation";
+import { PRESETS, afterCardLines, allLit, type ConstellationStar } from "@/lib/constellation";
 import { PLATE_SUN_BELOW, SKY_MEASURES, SKY_PRESETS, coverSettings, horizonFromLand, placeOptions, type SkyPlace, type SkyWeather } from "@/lib/sky";
 import type { ClockOptions, InstantInput } from "@/lib/time";
 import { ChangingTag } from "./changing-tag";
@@ -23,6 +23,7 @@ import "./sky.css";
 //   <AfterCard>        in a flow: what doing this will change, as the trip's own small picture
 //   <LeavePlate>       travel day: "Leave home by", on the trip's plate, with the figure all lit
 //   <FirstRunPlate>    before any plan exists: the brand's own constellation
+//   <FigurePlate>      a plan's figure with its names, only to look at (the landing page)
 //   <PlanThumbnail>    a plan's small picture, 92px, or 112 by 152 for the family's page
 //   <KeepsakeCard>     the picture "Send it to the family" sends
 //   <PlacePicture>     the place by day (a stay)
@@ -81,6 +82,8 @@ export type HomePlateProps = PlateSky &
     roomy?: boolean;
     /** The plan's things are still on their way: every star is a faint point (pendingStars(seed, n)). */
     pending?: boolean;
+    /** The id of a star lit just before this screen opened: it blooms when the plate is seen (see <Constellation fresh>). */
+    fresh?: string | null;
     /** The id of the name, for the section that holds the plate. */
     headingId?: string;
     className?: string;
@@ -90,7 +93,7 @@ export type HomePlateProps = PlateSky &
  * Home's plate: the next trip. Its name, place and dates; "3 things left"; the figure, with the
  * gold tag on the one star that needs her; and the one white button.
  */
-export function HomePlate({ place, night, seed, stars, href, name, where, meta, left, caption, subject, action, roomy = false, pending = false, headingId, className }: HomePlateProps) {
+export function HomePlate({ place, night, seed, stars, href, name, where, meta, left, caption, subject, action, roomy = false, pending = false, fresh, headingId, className }: HomePlateProps) {
   return (
     <section className={cx("sk-plate sk-hero", className)} data-roomy={roomy ? "" : undefined} aria-labelledby={headingId}>
       <Sky width={358} height={343} options={{ ...placeOptions(place), ...SKY_PRESETS.plate, at: iso(night) }} />
@@ -116,6 +119,7 @@ export function HomePlate({ place, night, seed, stars, href, name, where, meta, 
         href={href}
         hrefLabel={`Open ${name}`}
         pending={pending}
+        fresh={fresh}
         draw
       />
       {action ? <div className="sk-hero-action">{action}</div> : null}
@@ -140,6 +144,13 @@ export type TripCoverProps = PlateSky &
     subject?: string;
     /** Beside the rail on a wide screen the cover has rounded top corners. */
     rounded?: boolean;
+    /**
+     * The id of a star lit just before this screen opened (she has come back from booking the
+     * car: "car"). The figure stands complete and that star blooms when the cover is seen.
+     *
+     *   <TripCover … stars={view.figure.stars} fresh={lit} />     // lit: from the address, ?lit=car
+     */
+    fresh?: string | null;
     className?: string;
   };
 
@@ -151,7 +162,7 @@ export type TripCoverProps = PlateSky &
  * On the figure, the hollow stars carry their names and can be pressed, as can the gold tag.
  * When every star is lit there is nothing to name and nothing to press.
  */
-export function TripCover({ place, night, seed, stars, name, where, count, back, share, subject = "The trip as a constellation", rounded = false, className }: TripCoverProps) {
+export function TripCover({ place, night, seed, stars, name, where, count, back, share, subject = "The trip as a constellation", rounded = false, fresh, className }: TripCoverProps) {
   const { landPad, ...sky } = coverSettings(place.kind);
   const done = everyStarLit(stars);
   return (
@@ -169,7 +180,7 @@ export function TripCover({ place, night, seed, stars, name, where, count, back,
       </div>
       <h1 className="sk-cover-name">{name}</h1>
       <p className="sk-cover-where">{where}</p>
-      <Constellation className="sk-cover-stars" seed={seed} stars={stars} {...(done ? PRESETS.coverDone : PRESETS.cover)} subject={subject} draw />
+      <Constellation className="sk-cover-stars" seed={seed} stars={stars} {...(done ? PRESETS.coverDone : PRESETS.cover)} subject={subject} fresh={fresh} draw />
       <p className="sk-cover-count">
         {count ? (
           <>
@@ -248,7 +259,8 @@ export function InvitationPlate({ place, night, seed, stars, greeting, corner, t
       <p className="sk-invite-note" aria-live="polite">
         {note}
       </p>
-      <Constellation className="sk-invite-stars" seed={seed} stars={stars} {...PRESETS.invitation} subject={subject} yours="Yours" draw />
+      {/* in a larger box (beside the words on a computer, finding D5) the figure is drawn larger, as on <FigurePlate> */}
+      <Constellation className="sk-invite-stars" seed={seed} stars={stars} {...PRESETS.invitation} wide={FIGURE_WIDE} subject={subject} yours="Yours" draw />
       <p className="sk-invite-moon">
         {moonLine ? (
           <>
@@ -278,27 +290,73 @@ export type AfterCardProps = PlateSky &
   PlateFigure & {
     /** The trip: the whole card is one link to it. */
     href: Route;
-    /** For a screen reader: "Your Christmas trip. Booking the car lights its star." */
-    label: string;
-    /** "When it's booked, the car's star comes on." */
-    title: string;
-    /** "That leaves two things for Christmas." */
+    /**
+     * The tool this step belongs to, as its tile names it: "Car", "Flights", "Who’s coming".
+     * With it the card says its one fixed line, and nothing else is needed:
+     *
+     *   before the act   "This lights the car’s star."         ("…the star for Flights.")
+     *   after it         "The car’s star is lit."              (with `fresh`)
+     *
+     * The words are afterCardLines() of src/lib/constellation, so every tool says it one way.
+     */
+    tool?: string;
+    /** Instead of `tool`, when its name does not read well: whose star, as said before "star" ("your page’s"). */
+    whose?: string;
+    /**
+     * The id of the star she has just lit (the thing she booked on the step before). The card
+     * says "The car’s star is lit." and that star blooms as the screen arrives. The count is
+     * said now, when it is known, as the card's second line: <AfterCard … fresh="car">8 things left.</AfterCard>
+     */
+    fresh?: string | null;
+    /** The card's bold line, when it is not one of the two fixed ones. */
+    title?: string;
+    /** For a screen reader, when the card's own words are not enough. Left out, the link is named by its words. */
+    label?: string;
+    /**
+     * The quieter second line. Before the act there is none: the card makes no promise about
+     * how many things will be left (booking a flight can add a ride to arrange). After it:
+     * "8 things left."
+     */
     children?: ReactNode;
     className?: string;
   };
 
 /**
- * What this step will change, as the trip's own small constellation: "When it's booked, the
- * car's star comes on. That leaves two things for Christmas." It sits directly under the
- * question, and it is the only star on the screen.
+ * The after-card's one fixed line: "This lights the car’s star." before the act and "The car’s
+ * star is lit." after it. Give the tool's name (`tool`) or, for a name that does not read
+ * well, whose star it is (`whose`: "your page’s").
  */
-export function AfterCard({ place, night, seed, stars, href, label, title, children, className }: AfterCardProps) {
+export function afterCardLine({ tool, whose }: { tool?: string; whose?: string }, lit: boolean): string | undefined {
+  const before = whose?.trim() ? `This lights ${whose.trim()} star.` : tool?.trim() ? afterCardLines(tool, 0).title : undefined;
+  if (!before) return undefined;
+  const rest = before.replace(/^This lights /, "").replace(/\.$/, "");
+  const line = lit ? `${rest.charAt(0).toUpperCase()}${rest.slice(1)} is lit.` : before;
+  // the app writes its apostrophes curly
+  return line.replace(/(\w)'(\w)/g, "$1’$2");
+}
+
+/**
+ * What this step will change, as the trip's own small constellation: "This lights the car’s
+ * star." It stands directly under the question of the one step where she is about to act (the
+ * search, "Send the page", "Share"), and it is the only star on the screen. It does not stand
+ * on a list she opens every day, and it never explains the rule in a paragraph.
+ *
+ *   <AfterCard place={place} night={night} seed={seed} stars={view.figure.stars} href={hub} tool="Car" />
+ *
+ * After the act the same card shows it done: the star blooms, and the count is said.
+ *
+ *   <AfterCard place={place} night={night} seed={seed} stars={view.figure.stars} href={hub} tool="Car" fresh="car">
+ *     8 things left.
+ *   </AfterCard>
+ */
+export function AfterCard({ place, night, seed, stars, href, tool, whose, fresh = null, label, title, children, className }: AfterCardProps) {
+  const line = title ?? afterCardLine({ tool, whose }, Boolean(fresh));
   return (
     <Link className={cx("sk-plate sk-after", className)} href={href} aria-label={label}>
       <SkyStill width={358} height={104} labelled={false} options={{ ...placeOptions(place), ...SKY_PRESETS.after, at: iso(night) }} />
-      <ConstellationFigure className="sk-after-stars" seed={seed} stars={stars} {...PRESETS.after} />
+      <ConstellationFigure className="sk-after-stars" seed={seed} stars={stars} {...PRESETS.after} fresh={fresh} />
       <span className="sk-after-words">
-        <b>{title}</b> {children}
+        {line ? <b>{line}</b> : null} {children}
       </span>
     </Link>
   );
@@ -389,6 +447,49 @@ export function FirstRunPlate({ place, night, title = "Every plan starts as a fe
       <Sky width={358} height={226} options={options} />
       {/* sized here with utilities: MarkLit sets its own size with utilities, which a rule in sky.css cannot outweigh */}
       <MarkLit className={cx("sk-mark-big", roomy && "rail:h-[264px] rail:w-[330px]")} />
+      <p className="sk-empty-words">
+        <b>{title}</b> {children}
+      </p>
+    </section>
+  );
+}
+
+/* ================================================================== a figure to look at */
+
+const FIGURE_WIDE = { minWidth: 440, options: { labelSize: 15, pad: [36, 92, 36, 92], size: 1.5, line: 1.25, maxLine: 132 } } as const;
+
+export type FigurePlateProps = PlateFigure & {
+  /** The place and the moment, as on any plate. Left out: the same upper sky just after sunset, over nowhere in particular. */
+  place?: SkyPlace;
+  night?: InstantInput;
+  /** The plate's bold line: "Every yes lights a star." */
+  title: string;
+  /** One quieter line after it. */
+  children?: ReactNode;
+  /** What the figure is, for a screen reader: "A family get-together as a constellation". */
+  subject: string;
+  /** With room around it (beside the words on the landing page): taller, from 960. */
+  roomy?: boolean;
+  /** What the section is, for a screen reader. */
+  label?: string;
+  className?: string;
+};
+
+/**
+ * A plate that only shows: a plan's figure with every name beside its star, gold lines between
+ * the lit ones, and one line of words under it. Nothing on it can be pressed. It is how the
+ * idea is shown to someone who has no plan yet (the landing page): a real figure with real
+ * names, never a lone sparkle.
+ *
+ *   <FigurePlate seed={26} stars={sampleGuests} subject="A family get-together as a constellation" title="Every yes lights a star." />
+ */
+export function FigurePlate({ place, night, seed, stars, title, children, subject, roomy = false, label = "What a plan looks like", className }: FigurePlateProps) {
+  const options = place && night != null ? { ...placeOptions(place), ...SKY_PRESETS.plate, at: iso(night) } : { ...SKY_PRESETS.plate, alt: -PLATE_SUN_BELOW, seed: 5, name: "the evening" };
+  return (
+    <section className={cx("sk-plate sk-hero sk-empty sk-figure", className)} data-roomy={roomy ? "" : undefined} aria-label={label}>
+      <Sky width={358} height={290} options={options} />
+      {/* in a larger box (beside the words, from 960) the figure is drawn larger, with longer lines */}
+      <Constellation className="sk-figure-stars" seed={seed} stars={stars} {...PRESETS.invitation} wide={FIGURE_WIDE} subject={subject} draw />
       <p className="sk-empty-words">
         <b>{title}</b> {children}
       </p>

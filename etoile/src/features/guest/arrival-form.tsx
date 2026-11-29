@@ -45,7 +45,15 @@ export function ArrivalForm({
   maxDate?: string;
 }) {
   const router = useRouter();
-  const [state, formAction, pending] = useActionState<GuestArrivalResult | null, FormData>(saveGuestArrival, null);
+  // After a save that did not go through, React clears the form: a radio this component holds
+  // checked comes back unchecked in the page. So the choice travels in a hidden field, and the
+  // cards are drawn afresh after each failed save.
+  const [round, setRound] = useState(0);
+  const [state, formAction, pending] = useActionState<GuestArrivalResult | null, FormData>(async (prev, formData) => {
+    const result = await saveGuestArrival(prev, formData);
+    if (!result.ok) setRound((count) => count + 1);
+    return result;
+  }, null);
   const [read, readAction, reading] = useActionState<ReadConfirmationResult | null, FormData>(readGuestConfirmation, null);
   const failed = state && !state.ok ? state : null;
   const home = direction === "departure";
@@ -113,10 +121,12 @@ export function ArrivalForm({
         <input type="hidden" name="token" value={token} />
         <input type="hidden" name="direction" value={direction} />
         <input type="hidden" name="airport" value={flying ? airport : ""} />
+        <input type="hidden" name="mode" value={mode} />
         <FieldStack>
           <RadioCards
+            key={round}
             label={home ? "How are you getting home?" : "How are you getting there?"}
-            name="mode"
+            name="modeChoice"
             value={mode}
             onChange={setMode}
             required

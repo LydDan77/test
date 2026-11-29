@@ -2,11 +2,15 @@ import { ArrowLeft, Send, Share } from "lucide-react";
 import { MoonDot, YourSky } from "@/components/sky";
 import { Button, RoundButton } from "@/components/ui/button";
 import { KEPT, PLACES, SEEDS, christmasPeople } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/your-sky: Your sky on the morning after a trip, as drawn (7-signature.png).
 // `?trips=30` would show more than twelve kept trips, with the year above each year's first row.
 
 export default function SkyYourSkyPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <YourSky
       home={PLACES.minneapolis}

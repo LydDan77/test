@@ -27,6 +27,7 @@ import { fail, formText, ok, type ActionResult } from "@/lib/action";
 import { findBookingInPlan, requirePlan, requireUser, type SessionUser } from "@/lib/auth";
 import { bookingDetailsFromQuery, parseConfirmation, providerName, type NextStep, type SearchKind } from "@/lib/booking";
 import { emptyBookingDetails, parseBookingDetails, withoutEmptyText, type ExpenseCategory, type ExpenseSplit } from "@/lib/domain";
+import { bookingCostSplit } from "@/lib/money";
 import { airportByIata, airportPlaceByIata } from "@/lib/places";
 import { TOOL_FOR_KIND } from "@/lib/templates";
 import { localDateOf } from "@/lib/time";
@@ -325,8 +326,8 @@ async function recordPrice(tx: DbTx, plan: Plan, kind: SearchKind, booking: Book
     const updated = await tx.update(schema.expenses).set(fields).where(and(eq(schema.expenses.id, booking.expenseId), eq(schema.expenses.planId, plan.id))).returning({ id: schema.expenses.id });
     if (updated.length > 0) return booking.expenseId;
   }
-  const method = view.template.money.split;
-  const split: ExpenseSplit = method === "none" || method === "shares" || method === "exact" || draft.personIds.length === 0 ? { method: "none", parts: [] } : { method, parts: draft.personIds.map((personId) => ({ personId })) };
+  // Shared among the people the booking is for and nobody else: a stay is for the people sleeping there, never someone who lives nearby (finding F11; the rule is Money's own).
+  const split: ExpenseSplit = draft.personIds.length === 0 && kind !== "lodging" ? { method: "none", parts: [] } : bookingCostSplit({ ...view.data, bookings: [...view.data.bookings.filter((row) => row.id !== booking.id), booking] }, booking, new Date(), organizer?.id);
   const [expense] = await tx
     .insert(schema.expenses)
     .values({

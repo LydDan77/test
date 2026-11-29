@@ -7,7 +7,7 @@
 //   nothing            before the last week ahead of "best done by" (the hub shows it; Heads up stays quiet)
 //   a note             in the 7 days before "best done by"
 //   "worth a look"     once that day has passed
-//   "important"        from the last possible day on
+//   "important"        from the last possible day on (a booking; a to-do is never more than "worth a look")
 //
 // Send ahead has its own rule (./shipping); who has replied, who has no travel and who needs a
 // ride are in ./people.
@@ -110,7 +110,9 @@ export function deadlinesRule(facts: DeadlinesInput): RuleItem[] {
           itemFromThing(thing, facts, {
             ruleId: "D1",
             category: "deadline",
-            severity: level,
+            // Once the trip has begun, what was never booked is worth a look and no more: on
+            // the day she flies it must not read "Important" beside her own flight (finding D8).
+            severity: facts.phase === "during" && level === "alert" ? "caution" : level,
             explain: dates?.reason ?? "This is past, or close to, the day it is wise to have it booked by.",
             // The holiday is already the reason on this item: the general "your dates include …" note is not needed too.
             replaces: facts.holiday ? ["holiday-dates"] : undefined,
@@ -140,21 +142,22 @@ export function deadlinesRule(facts: DeadlinesInput): RuleItem[] {
         if (bookingId) spoken.add(bookingId);
         continue;
       }
-      // An essential to-do: within three days, or overdue (D14).
+      // A to-do that counts: within three days of its day, or past it (D14).
       if (thing.kind === "task") {
         if (!thing.dueBy) continue;
         const daysLeft = diffDays(today, thing.dueBy);
         if (daysLeft > 3) continue;
         // A to-do that belongs to a booking already spoken for would say the same thing twice.
         if (bookingId && spoken.has(bookingId)) continue;
-        const overdue = daysLeft < 0;
-        const closeToTheDay = facts.daysToStart !== null && facts.daysToStart <= 7;
+        const late = daysLeft < 0;
         items.push(
           itemFromThing(thing, facts, {
             ruleId: "D14",
             category: "deadline",
-            severity: overdue && closeToTheDay ? "alert" : "caution",
-            explain: overdue ? "An essential to-do is past its date." : "An essential to-do is due within three days.",
+            // A chore is worth a look, never "Important" (decision 4, finding D8): on the day
+            // she flies, a to-do from last week must not stand above a delay at her airport.
+            severity: "caution",
+            explain: late ? "The day you gave this to-do has gone by." : "This to-do is due within three days.",
           }),
         );
         continue;
@@ -188,7 +191,7 @@ export function deadlinesRule(facts: DeadlinesInput): RuleItem[] {
         when: null,
         directness: "booking",
         confidence: "plan",
-        action: appAction("Record the booking", planHref(plan.id, TOOL_OF_KIND[booking.kind])),
+        action: appAction("Add the booking", planHref(plan.id, TOOL_OF_KIND[booking.kind])),
         source: planSource(now),
       });
     }
@@ -208,7 +211,7 @@ export function deadlinesRule(facts: DeadlinesInput): RuleItem[] {
         bucket: { rank: 1, label: "free cancellation ends within two days" },
         headline: `Free cancellation for ${titleOf(booking)} ends ${dayText(date)} at ${clockText(booking.cancelBy, tz, facts.wording)}.`,
         detail: "Nothing to do if your plans have not changed.",
-        explain: "The booking has a free-cancellation date on record, and it is within two days.",
+        explain: "Free cancellation for this booking ends within two days.",
         affects: { bookingId: booking.id, date },
         when: booking.cancelBy,
         directness: "booking",

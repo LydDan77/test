@@ -8,20 +8,27 @@ import type { StatusKind } from "@/components/ui/status";
 import type { ItineraryItem } from "@/db/schema";
 import type { PlanView } from "@/features/plans/view-types";
 import { curly } from "@/features/plans/words";
-import type { BookingKind, PlaceRef } from "@/lib/domain";
-import type { Conflict, ConflictKind, ConflictLevel, TimelineDay, TimelineEntry, ZoneChange } from "@/lib/itinerary";
+import type { BookingKind, BookingStatus, PlaceRef, ZonedInstant } from "@/lib/domain";
+import type { Conflict, ConflictKind, ConflictLevel, TimelineDay, TimelineEntry, TimelineItem, ZoneChange } from "@/lib/itinerary";
+import { resolveArrivals } from "@/lib/people/arrivals";
+import { detailsOf, isExpected, isSettled, journeyEnd, journeyStart } from "@/lib/people/shared";
+import { durationWords, firstNames, listOf } from "@/lib/people/text";
 import { capitalize, TOOL_FOR_KIND } from "@/lib/templates";
-import { addDays, compareDates, diffDays, offsetMinutes, toEpochMs, utcToZoned, type LocalDate } from "@/lib/time";
+import { addDays, compareDates, diffDays, formatDateRange, localDateOf, offsetMinutes, toEpochMs, utcToZoned, type LocalDate } from "@/lib/time";
 import { dayAnchor, scheduleRoutes, type ScheduleRoutes } from "./routes";
-import { bookingMark, dateBlockWords, dayWords, daysWords, needsWords, pageInSentence, placeWords, thingsWords, whoWords, zoneWords } from "./words";
+import { bookingMark, dateBlockWords, dayWords, daysWords, needsWords, pageInSentence, placeWords, thingsWords, verbFor, whoWords, zoneWords } from "./words";
 
 /** The plan view with its schedule: what every screen of this tool starts from. */
 export type ScheduleView = PlanView<"schedule">;
 
 // --- a stop ---------------------------------------------------------------------------------------
 
-/** When a stop is: at a time (shown both ways), all day, or on its day with no time yet. */
-export type StopTime = { kind: "at"; at: string; tz: string } | { kind: "all_day" } | { kind: "none" };
+/**
+ * When a stop is: at a time (shown both ways), all day, on its day with no time yet, or said in
+ * two words where a clock time would mislead ("Before you fly", for a check-out whose own hour
+ * comes after the flight has left).
+ */
+export type StopTime = { kind: "at"; at: string; tz: string } | { kind: "all_day" } | { kind: "none" } | { kind: "words"; words: string };
 
 export type StopModel = {
   key: string;
@@ -29,8 +36,8 @@ export type StopModel = {
   own: boolean;
   title: string;
   time: StopTime;
-  /** When it ends, for the line under the title: "Until 8:00 PM", "Lands 4:00 PM, Orlando time". */
-  until: { word: "Until" | "Lands"; at: string; tz: string; note: string | null } | null;
+  /** A time for the line under the title, and the words before it: "Until 8:00 PM", "Lands 4:00 PM, Orlando time", "The last lands 6:50 PM". */
+  until: { word: string; at: string; tz: string; note: string | null } | null;
   /** Where, when the title does not already say. */
   where: string | null;
   /** Who it is for: "Everyone", "Ruth and Walt", "5 people". Null on a plan of one. */
@@ -45,6 +52,12 @@ export type StopModel = {
   zoneNote: string | null;
   /** A booked thing: its booking in its tool. Hers: its own screen, where it is changed. */
   href: Route;
+  /**
+   * A row that opens: the travel of a day said once ("Everyone flies in"), with each household's
+   * flight as a stop of its own inside, in the order they meet the plan's place and on its
+   * clocks. Left out for an ordinary stop.
+   */
+  inside?: StopModel[];
 };
 
 export type ConflictModel = {
@@ -75,7 +88,7 @@ export type DayModel = {
   addHref: Route;
 };
 
-/** Two or more days in a row with nothing on them, said once. */
+/** A day with nothing on it, or several in a row, said once and in one line. */
 export type GapModel = { kind: "gap"; key: string; from: LocalDate; to: LocalDate; label: string; days: number; addHref: Route };
 
 export type ScheduleBlock = DayModel | GapModel;
@@ -90,7 +103,7 @@ export type ScheduleModel = {
   action: { label: string; href: Route; icon: "add" | "finish" };
   /** The days in order, with runs of empty days said once. */
   blocks: ScheduleBlock[];
-  /** While the trip is under way: how many of the first blocks are before today. */
+  /** How many of the first blocks are days that are over (before today), while the plan itself is not: they are folded away. */
   earlier: number;
   /** Conflicts that belong to no day on the list. */
   loose: ConflictModel[];
@@ -115,6 +128,10 @@ type Lookup = {
    * the zone last said out loud, and a change a flight row carried without saying it.
    */
   clocks: { tz: string; unsaid: ZoneChange | null };
+  /** The journeys that are said as rows about the plan's place, by the day they meet it. */
+  travel: Map<LocalDate, Journey[]>;
+  /** The flights those journeys are made of (`<bookingId>:<segment>`): they are not listed leg by leg. */
+  covered: Set<string>;
 };
 
 /** What a hand-made item still needs before it counts as settled (null: nothing, or it is not a key moment). */
@@ -136,25 +153,26 @@ function bookedDetail(entry: TimelineEntry): string | null {
 /**
  * "Orlando time from here (1 hour ahead of Minneapolis)": said on the first row that is read
  * on other clocks than the rows before it. A flight never says it: its own words name the city
- * it leaves and "Lands 4:00 PM, Orlando time" the one it reaches, and on a day when three
- * households fly in from three cities a note on every flight would bury the day. So the change
- * is said on the first thing that happens on the new clocks.
+ * it leaves and "Lands 4:00 PM, Orlando time" the one it reaches. So the change is said on the
+ * first thing that happens on the new clocks.
  */
-function zoneNoteOf(entry: TimelineEntry, look: Lookup): string | null {
-  const { item, part } = entry;
-  const at = part === "landing" ? item.end : item.start;
-  if (!at || item.allDay || item.status === "cancelled") return null;
+function zoneNoteFor(row: Pick<Row, "clock" | "leg" | "zoneChange">, look: Lookup): string | null {
+  const at = row.clock;
+  if (!at) return null;
   const { clocks, view } = look;
-  if (item.type === "flight") {
-    if (entry.zoneChange) clocks.unsaid = entry.zoneChange;
+  if (row.leg) {
+    if (row.zoneChange) clocks.unsaid = row.zoneChange;
     return null;
   }
   if (offsetMinutes(at.at, at.tz) === offsetMinutes(at.at, clocks.tz)) return null;
-  const said = entry.zoneChange?.tz === at.tz ? entry.zoneChange : clocks.unsaid?.tz === at.tz ? clocks.unsaid : null;
+  const said = row.zoneChange?.tz === at.tz ? row.zoneChange : clocks.unsaid?.tz === at.tz ? clocks.unsaid : null;
   clocks.tz = at.tz;
   clocks.unsaid = null;
   if (said) return said.detail ? `${said.text} (${said.detail})` : said.text;
-  return `${zoneWords(at.tz, { destination: view.plan.destination, origin: view.data.plan.origin })} from here`;
+  const origin = view.data.plan.origin;
+  const minutes = offsetMinutes(at.at, at.tz) - offsetMinutes(at.at, origin.tz);
+  const fromHome = minutes === 0 ? "" : ` (${durationWords(Math.abs(minutes))} ${minutes > 0 ? "ahead of" : "behind"} ${origin.name})`;
+  return `${zoneWords(at.tz, { destination: view.plan.destination, origin })} from here${fromHome}`;
 }
 
 function stopOf(entry: TimelineEntry, look: Lookup): StopModel {
@@ -192,7 +210,8 @@ function stopOf(entry: TimelineEntry, look: Lookup): StopModel {
     detail: own ? (item.owner ? `With ${item.owner}` : null) : bookedDetail(entry),
     status,
     onPage: own && look.hasPage && item.visibility !== "private" && item.status !== "cancelled",
-    zoneNote: zoneNoteOf(entry, look),
+    // Said once the day's rows are in their final order: see zoneNoteFor().
+    zoneNote: null,
     href: own ? routes.item(item.itemId!) : item.bookingId && kind ? routes.booking(kind, item.bookingId) : routes.list,
   };
 }
@@ -217,8 +236,8 @@ function conflictOf(conflict: Conflict, look: Lookup): ConflictModel {
   const { view, routes } = look;
   const tools = view.words.tools;
   const base = { key: conflict.key, level: conflict.level, sentence: curly(conflict.sentence), advice: curly(conflict.action) };
-  // The clocks changing is only worth knowing: there is nothing to fix.
-  if (conflict.kind === "clocks_change") return { ...base, fix: null };
+  // The clocks changing, and a flight home that lands the next day, are only worth knowing: there is nothing to fix.
+  if (conflict.kind === "clocks_change" || conflict.settled) return { ...base, fix: null };
 
   // Two things at once, and one of them is hers: that is the one she can move.
   if (conflict.kind === "overlap") {
@@ -237,17 +256,260 @@ function conflictOf(conflict: Conflict, look: Lookup): ConflictModel {
   return { ...base, fix: null };
 }
 
+// --- a day's travel, said at the plan's place -----------------------------------------------------
+
+/**
+ * One household's way there or way home: every flight of it, changes of planes included, as
+ * the one moment that matters at the plan's place (the landing there, or the take-off from there).
+ */
+type Journey = {
+  key: string;
+  direction: "arrival" | "departure";
+  bookingId: string;
+  /** The flights it is made of, as `<bookingId>:<segment>`. */
+  legs: string[];
+  /** When it meets the plan's place, on that place's clocks. */
+  at: ZonedInstant;
+  date: LocalDate;
+  personIds: string[];
+  /** "UA 1722", "UA 2041". */
+  designators: string[];
+  /** The city at the other end: where they come from, or where they are headed. */
+  otherEnd: string;
+  /** The cities where they change planes. */
+  via: string[];
+  status: BookingStatus | null;
+};
+
+/** The town an airport on a flight row serves, or its code when nobody knows. */
+function cityOf(place: PlaceRef | null | undefined, code: string): string {
+  return place?.locality ?? code;
+}
+
+/**
+ * Every journey the arrivals board reads from a recorded flight, each once (a flight two
+ * households share is one journey). The board decides which flight lands at the plan's place
+ * and which one leaves it; nothing about direction is worked out again here.
+ */
+function journeysOf(view: ScheduleView): Journey[] {
+  const { data } = view;
+  const board = resolveArrivals(data, view.now);
+  const bookings = new Map(data.bookings.map((booking) => [booking.id, booking]));
+  const legItems = new Map<string, TimelineItem>();
+  for (const item of view.schedule.timeline) if (item.type === "flight" && item.bookingId && item.segmentIndex !== null) legItems.set(`${item.bookingId}:${item.segmentIndex}`, item);
+
+  const found = new Map<string, Journey>();
+  for (const side of [board.arrivals, board.departures]) {
+    for (const row of side.rows) {
+      const flight = row.flight;
+      if (row.mode !== "flight" || !flight?.bookingId || flight.segmentIndex === null || !row.scheduled || row.status.value === "cancelled") continue;
+      const booking = bookings.get(flight.bookingId);
+      const segments = booking ? detailsOf(booking, "flight")?.segments : undefined;
+      if (!booking || !segments || !segments[flight.segmentIndex]) continue;
+      const arriving = row.direction === "arrival";
+      const first = arriving ? journeyStart(segments, flight.segmentIndex) : flight.segmentIndex;
+      const last = arriving ? flight.segmentIndex : journeyEnd(segments, flight.segmentIndex);
+      const key = `${row.direction}:${booking.id}:${flight.segmentIndex}`;
+      let journey = found.get(key);
+      if (!journey) {
+        const indexes = Array.from({ length: last - first + 1 }, (_, offset) => first + offset);
+        const far = arriving ? first : last;
+        const farItem = legItems.get(`${booking.id}:${far}`);
+        journey = {
+          key,
+          direction: row.direction,
+          bookingId: booking.id,
+          legs: indexes.map((index) => `${booking.id}:${index}`),
+          at: row.scheduled,
+          date: localDateOf(row.scheduled.at, row.scheduled.tz),
+          personIds: [],
+          designators: indexes.map((index) => legItems.get(`${booking.id}:${index}`)?.flight?.designator ?? `${segments[index].airlineIata} ${segments[index].flightNumber}`),
+          otherEnd: arriving ? cityOf(farItem?.place, segments[far].originIata) : cityOf(farItem?.endPlace, segments[far].destinationIata),
+          // Where they change planes: where every flight but the last one lands.
+          via: indexes.slice(0, -1).map((index) => cityOf(legItems.get(`${booking.id}:${index}`)?.endPlace, segments[index].destinationIata)),
+          status: booking.status,
+        };
+        found.set(key, journey);
+      }
+      for (const id of row.personIds) if (!journey.personIds.includes(id)) journey.personIds.push(id);
+    }
+  }
+  return [...found.values()].sort((a, b) => toEpochMs(a.at.at) - toEpochMs(b.at.at) || a.key.localeCompare(b.key));
+}
+
+/**
+ * Which journeys are said as rows about the plan's place, by day. The person making the plan
+ * keeps her own flights leg by leg on a day when hers is the only journey (she has to catch
+ * each one). Everybody else's travel, and any day when two or more households travel, is said
+ * the way the place sees it: who lands and when, on the place's own clocks and in that order.
+ */
+function travelOf(view: ScheduleView): Pick<Lookup, "travel" | "covered"> {
+  const travel = new Map<LocalDate, Journey[]>();
+  const covered = new Set<string>();
+  const people = view.data.people;
+  if (people.length <= 1) return { travel, covered };
+  const you = people.find((person) => person.role === "organizer")?.id;
+  const byDay = new Map<LocalDate, Journey[]>();
+  for (const journey of journeysOf(view)) byDay.set(journey.date, [...(byDay.get(journey.date) ?? []), journey]);
+  for (const [date, journeys] of byDay) {
+    if (journeys.length === 1 && (!you || journeys[0].personIds.includes(you))) continue;
+    travel.set(date, journeys);
+    for (const journey of journeys) for (const leg of journey.legs) covered.add(leg);
+  }
+  return { travel, covered };
+}
+
+/** Who is on a journey, to start its sentence: "Everyone", "The Minneapolis Hartleys", "You and Rob", "Ruth and Walt", "5 people". */
+function travellers(personIds: readonly string[], look: Lookup): string {
+  const { people, parties } = look.view.data;
+  const on = new Set(personIds);
+  const expected = people.filter(isExpected);
+  if (expected.length > 1 && expected.every((person) => on.has(person.id))) return "Everyone";
+  const mine = people.filter((person) => on.has(person.id));
+  if (mine.length === 0) return "Someone";
+  const shown = firstNames(people);
+  const firstOf = (person: (typeof people)[number]) => curly(shown[people.indexOf(person)]);
+  // A whole household reads as its own name when it has more than three people ("The
+  // Minneapolis Hartleys"), or when its name is its people's names already ("Dana and Chris").
+  const partyIds = [...new Set(mine.map((person) => person.partyId))];
+  if (partyIds.length === 1 && expected.filter((person) => person.partyId === partyIds[0]).every((person) => on.has(person.id))) {
+    const name = parties.find((party) => party.id === partyIds[0])?.name.trim();
+    const saysThem = name !== undefined && mine.every((person) => name.toLowerCase().includes(firstOf(person).toLowerCase()));
+    if (name && (mine.length > 3 || saysThem) && !mine.some((person) => person.role === "organizer" && mine.length <= 3)) return curly(/^the\s/i.test(name) ? name[0].toUpperCase() + name.slice(1) : name);
+  }
+  if (mine.length > 3) return `${mine.length} people`;
+  const names = mine.map((person) => (person.role === "organizer" ? "You" : firstOf(person)));
+  return listOf([...names.filter((name) => name === "You"), ...names.filter((name) => name !== "You")]);
+}
+
+function journeyStop(journey: Journey, look: Lookup): StopModel {
+  const arriving = journey.direction === "arrival";
+  const who = travellers(journey.personIds, look);
+  const route = `${listOf(journey.designators)} ${arriving ? "from" : "to"} ${journey.otherEnd}${journey.via.length > 0 ? `, changing in ${listOf(journey.via)}` : ""}`;
+  return {
+    key: `travel:${journey.key}`,
+    own: false,
+    title: `${who} ${arriving ? verbFor(who, "land", "lands") : verbFor(who, "fly home", "flies home")}`,
+    time: { kind: "at", at: journey.at.at, tz: journey.at.tz },
+    until: null,
+    where: null,
+    who: null,
+    detail: route,
+    status: bookingMark(journey.status),
+    onPage: false,
+    zoneNote: null,
+    href: look.routes.booking("flight", journey.bookingId),
+  };
+}
+
+/** Two or more journeys the same way on one day, as one row that opens. */
+function travelGroup(date: LocalDate, journeys: Journey[], look: Lookup): StopModel {
+  const arriving = journeys[0].direction === "arrival";
+  const who = travellers([...new Set(journeys.flatMap((journey) => journey.personIds))], look);
+  const last = journeys[journeys.length - 1];
+  const booked = journeys.filter((journey) => journey.status && isSettled({ status: journey.status })).length;
+  return {
+    key: `travel:${date}:${journeys[0].direction}`,
+    own: false,
+    title: `${who} ${arriving ? verbFor(who, "fly in", "flies in") : verbFor(who, "fly home", "flies home")}`,
+    time: { kind: "at", at: journeys[0].at.at, tz: journeys[0].at.tz },
+    until: { word: arriving ? "the last lands" : "the last leaves", at: last.at.at, tz: last.at.tz, note: null },
+    where: null,
+    who: null,
+    detail: `${journeys.length} flights`,
+    status: booked === journeys.length ? { shape: "done", label: "All booked" } : { shape: "going", label: `${booked} of ${journeys.length} booked` },
+    onPage: false,
+    zoneNote: null,
+    href: look.routes.tool("flights"),
+    inside: journeys.map((journey) => journeyStop(journey, look)),
+  };
+}
+
 // --- the days -------------------------------------------------------------------------------------
 
-function isBehind(stop: StopModel, nowMs: number): boolean {
-  if (stop.time.kind === "all_day") return true;
-  return stop.time.kind === "at" && toEpochMs(stop.time.at) <= nowMs;
+/** One row of a day while it is being put in order. */
+type Row = {
+  stop: StopModel;
+  /** 0: all day. 1: at a time. 2: on the day, with no time yet. */
+  rank: 0 | 1 | 2;
+  /** The instant it is read at, for the order and for "now". */
+  ms: number | null;
+  /** The clock it is read on. */
+  clock: ZonedInstant | null;
+  /** A flight listed leg by leg: it never says the clocks changed (its own words name both cities). */
+  leg: boolean;
+  zoneChange: ZoneChange | null;
+  entry: TimelineEntry | null;
+};
+
+function rowOfEntry(entry: TimelineEntry, look: Lookup): Row {
+  const { item, part } = entry;
+  const at = part === "landing" ? item.end : item.start;
+  const timed = entry.section === "timed" && at && item.status !== "cancelled";
+  return {
+    stop: stopOf(entry, look),
+    rank: entry.section === "all_day" ? 0 : entry.section === "timed" ? 1 : 2,
+    ms: entry.section === "timed" && at ? toEpochMs(at.at) : null,
+    clock: timed ? at : null,
+    leg: item.type === "flight",
+    zoneChange: entry.zoneChange,
+    entry,
+  };
+}
+
+function rowOfTravel(stop: StopModel): Row {
+  const at = stop.time.kind === "at" ? { at: stop.time.at, tz: stop.time.tz } : null;
+  return { stop, rank: 1, ms: at ? toEpochMs(at.at) : null, clock: at, leg: false, zoneChange: null, entry: null };
+}
+
+/** A row about people travelling: a day's travel said once, one household's landing, or a flight leg. */
+const isTravel = (row: Row): boolean => row.leg || row.stop.key.startsWith("travel:");
+
+/**
+ * A check-out whose own hour comes after everyone staying there has flown: it is not something
+ * to do at noon, it is something to do before leaving for the airport. The row moves ahead of
+ * the day's flights and says so, with the place's own hour beside it.
+ */
+function checkOutBeforeFlying(rows: Row[], day: TimelineDay, look: Lookup): void {
+  for (const row of rows) {
+    const item = row.entry?.item;
+    if (!item || item.type !== "check_out" || !item.start || row.ms === null || !/^Check out/.test(item.title)) continue;
+    const mine = (other: TimelineItem) => item.everyone || other.everyone || other.personIds.some((id) => item.personIds.includes(id));
+    const flights = look.view.schedule.timeline.filter((other) => other.type === "flight" && other.status !== "cancelled" && other.start !== null && other.localDate === day.date && mine(other));
+    // Only the flights that leave this place: a change of planes later the same day is somebody already gone.
+    const leaving = flights.filter((flight) => !flights.some((earlier) => earlier !== flight && earlier.bookingId === flight.bookingId && toEpochMs(earlier.start!.at) < toEpochMs(flight.start!.at)));
+    if (leaving.length === 0 || leaving.some((flight) => toEpochMs(flight.start!.at) >= row.ms!)) continue;
+    const latest = leaving.reduce((a, b) => (toEpochMs(a.start!.at) >= toEpochMs(b.start!.at) ? a : b));
+    const firstTravel = rows.filter((other) => other !== row && other.ms !== null && isTravel(other)).reduce<number | null>((least, other) => (least === null || other.ms! < least ? other.ms! : least), null);
+    row.stop = {
+      ...row.stop,
+      time: { kind: "words", words: "Before you fly" },
+      until: { word: "Check-out is until", at: item.start.at, tz: item.start.tz, note: `after ${latest.flight?.designator ?? "the flight"} has left` },
+    };
+    row.ms = (firstTravel ?? toEpochMs(leaving[0].start!.at)) - 1;
+  }
 }
 
 function dayOf(day: TimelineDay, look: Lookup, conflicts: ConflictModel[]): DayModel {
   const { view, routes } = look;
   const today = day.date === view.today;
-  const stops = day.entries.map((entry) => stopOf(entry, look));
+  // Flights that are said as a household's landing or leaving are not also listed leg by leg.
+  const kept = day.entries.filter((entry) => !(entry.item.type === "flight" && entry.item.bookingId && look.covered.has(`${entry.item.bookingId}:${entry.item.segmentIndex}`)));
+  const rows = kept.map((entry) => rowOfEntry(entry, look));
+  const journeys = look.travel.get(day.date) ?? [];
+  for (const direction of ["arrival", "departure"] as const) {
+    const same = journeys.filter((journey) => journey.direction === direction);
+    if (same.length >= 2) rows.push(rowOfTravel(travelGroup(day.date, same, look)));
+    else if (same.length === 1) rows.push(rowOfTravel(journeyStop(same[0], look)));
+  }
+  checkOutBeforeFlying(rows, day, look);
+  // All day first, then by the instant things happen, then what has no time yet. At the same
+  // minute, landing comes before what happens at the place (nobody checks in before they land);
+  // otherwise ties keep the order they came in.
+  const order = new Map(rows.map((row, index) => [row, index]));
+  rows.sort((a, b) => a.rank - b.rank || (a.ms !== null && b.ms !== null ? a.ms - b.ms : 0) || Number(isTravel(b) && !b.leg) - Number(isTravel(a) && !a.leg) || order.get(a)! - order.get(b)!);
+  for (const row of rows) row.stop = { ...row.stop, zoneNote: zoneNoteFor(row, look) };
+
   const nowMs = view.now.getTime();
   return {
     kind: "day",
@@ -256,11 +518,17 @@ function dayOf(day: TimelineDay, look: Lookup, conflicts: ConflictModel[]): DayM
     label: dayWords(day.date),
     note: day.dayNumber !== null ? `Day ${day.dayNumber}` : null,
     today,
-    stops,
-    nowAfter: today && stops.length > 0 ? stops.filter((stop) => isBehind(stop, nowMs)).length : null,
+    stops: rows.map((row) => row.stop),
+    nowAfter: today && rows.length > 0 ? rows.filter((row) => row.rank === 0 || (row.ms !== null && row.ms <= nowMs)).length : null,
     conflicts,
     addHref: routes.add(day.date),
   };
+}
+
+/** True for a day that would show nothing at all once its flights are said elsewhere. */
+function isBare(day: TimelineDay, look: Lookup): boolean {
+  if ((look.travel.get(day.date) ?? []).length > 0) return false;
+  return day.entries.every((entry) => entry.item.type === "flight" && entry.item.bookingId !== null && look.covered.has(`${entry.item.bookingId}:${entry.item.segmentIndex}`));
 }
 
 function blocksOf(look: Lookup, byDate: Map<LocalDate, ConflictModel[]>): ScheduleBlock[] {
@@ -268,17 +536,17 @@ function blocksOf(look: Lookup, byDate: Map<LocalDate, ConflictModel[]>): Schedu
   const blocks: ScheduleBlock[] = [];
   let run: TimelineDay[] = [];
   const flush = () => {
-    if (run.length === 1) blocks.push(dayOf(run[0], look, []));
-    else if (run.length > 1) {
+    if (run.length > 0) {
       const from = run[0].date;
       const to = run[run.length - 1].date;
-      blocks.push({ kind: "gap", key: `gap-${from}`, from, to, label: `${dayWords(from)} to ${dayWords(to)}`, days: run.length, addHref: routes.add() });
+      // One day: "Fri Dec 25", and "Add" goes straight to it. Several: "Dec 22–23", and "Add" goes to "Pick a day".
+      blocks.push({ kind: "gap", key: `gap-${from}`, from, to, label: run.length === 1 ? dayWords(from) : formatDateRange(from, to), days: run.length, addHref: run.length === 1 ? routes.add(from) : routes.add() });
     }
     run = [];
   };
   for (const day of view.schedule.days) {
     const conflicts = byDate.get(day.date) ?? [];
-    const quiet = day.entries.length === 0 && conflicts.length === 0 && day.date !== view.today;
+    const quiet = isBare(day, look) && conflicts.length === 0 && day.date !== view.today;
     // An empty day outside the plan's own dates is only the space between two things: not a day of the trip.
     if (quiet && day.dayNumber === null) {
       flush();
@@ -317,6 +585,7 @@ export function scheduleModel(view: ScheduleView): ScheduleModel {
     itemsById: new Map(data.items.map((item) => [item.id, item])),
     bookingKind: new Map(data.bookings.map((booking) => [booking.id, booking.kind])),
     clocks: { tz: data.plan.origin.tz, unsaid: null },
+    ...travelOf(view),
   };
 
   const shownDates = new Set(schedule.days.map((day) => day.date));
@@ -333,8 +602,10 @@ export function scheduleModel(view: ScheduleView): ScheduleModel {
   const things = days.reduce((sum, day) => sum + day.stops.length, 0);
   const name = view.words.timeline;
   const underWay = plan.status === "in_progress";
-  const todayIndex = blocks.findIndex((block) => block.kind === "day" && block.today);
-  const earlier = underWay && todayIndex > 0 ? todayIndex : 0;
+  // Days that are over are folded away while the plan is not: the send-by day of three weeks ago,
+  // the first days of a trip that is under way. A plan that is over shows all of its days: it is the record.
+  const fromToday = blocks.findIndex((block) => compareDates(block.kind === "day" ? block.date : block.to, view.today) >= 0);
+  const earlier = !look.over && fromToday > 0 ? fromToday : 0;
 
   // The first key moment that still needs a time or a place, in the order of the days.
   const unfinished = days.flatMap((day) => day.stops).filter((stop) => stop.own && stop.status?.shape === "wait");

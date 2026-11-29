@@ -3,16 +3,21 @@
 import { useActionState, useMemo, useState } from "react";
 import { MoreFold, Problem } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
-import { Segmented } from "@/components/ui/choice-inputs";
+import { Segmented, Switch } from "@/components/ui/choice-inputs";
 import { FieldStack, TextArea, TextInput } from "@/components/ui/field";
+import { SwitchList } from "@/components/ui/page-parts";
 import { PlaceField } from "@/components/ui/place-field";
 import { parseNameLines } from "@/features/plans/new-plan";
 import { addPeople, type AddPeopleResult } from "./actions";
-import { firstNamesOf, householdNameFor, listNames, splitPastedNames } from "./words";
+import { firstName, firstNamesOf, householdNameFor, listNames, splitPastedNames } from "./words";
 
-// "Who are you inviting?": a household at a time. Names are the only thing asked for; a pasted
-// list works. Where they are coming from, and a phone number, an age or what someone cannot eat,
-// are there for whoever wants to give them, folded away so the step stays one question.
+// "Who are you inviting?": names are the only thing asked for, one to a line; a pasted list
+// works. For a family get-together the names typed together are one household (one link, one
+// reply, one arrival for all of them). For a trip or for work each line is a person on their
+// own, with their own link and their own arrival, unless she says they travel together: 29
+// pasted attendees are 29 people, not one team named after the first (finding T9). Where they
+// are coming from, and a phone number, an age or what someone cannot eat, are there for
+// whoever wants to give them, folded away so the step stays one question.
 
 type Extra = { contact?: string; age?: "adult" | "child"; diet?: string };
 
@@ -31,6 +36,8 @@ export function AddPeopleForm({
   family: boolean;
 }) {
   const [names, setNames] = useState("");
+  // A family's names are one household. Anyone else's are each their own until she says otherwise.
+  const [travelTogether, setTravelTogether] = useState(false);
   const [extras, setExtras] = useState<Record<string, Extra>>({});
   // The place field keeps its own words; a new one after each household starts it empty.
   const [round, setRound] = useState(0);
@@ -48,13 +55,16 @@ export function AddPeopleForm({
   const errorOf = (name: string) => failed?.fieldErrors?.[name]?.[0];
 
   // The same reading the server gives, so the count on the button and the extras match what is saved.
-  const people = useMemo(() => parseNameLines(splitPastedNames(names)), [names]);
-  const suggested = people.length > 1 ? householdNameFor(people.map((person) => person.name), { party: words.party, family }) : "";
+  const people = useMemo(() => parseNameLines(splitPastedNames(names, { family })), [names, family]);
+  const several = !party && people.length > 1;
+  const together = Boolean(party) || people.length <= 1 || family || travelTogether;
+  const suggested = several && together ? householdNameFor(people.map((person) => person.name), { party: words.party, family }) : "";
   const details = people.map((person) => ({ name: person.name, ...extras[person.name.toLowerCase()] })).filter((detail) => detail.contact || detail.age || detail.diet);
   const setExtra = (name: string, change: Extra) => setExtras((all) => ({ ...all, [name.toLowerCase()]: { ...all[name.toLowerCase()], ...change } }));
 
   const added = state?.ok ? state : null;
-  const addedWords = added ? `${listNames(firstNamesOf(added.added.map((name) => ({ name }))))} ${added.added.length === 1 ? "is" : "are"} on the list.` : "";
+  const addedWho = added ? (added.added.length <= 4 ? listNames(firstNamesOf(added.added.map((name) => ({ name })))) : `${added.added.length} people`) : "";
+  const addedWords = added ? `${addedWho} ${added.added.length === 1 ? "is" : "are"} on the list${added.made > 1 ? ", each with their own link" : ""}.` : "";
   const skippedWords = added && added.skipped.length > 0 ? ` ${listNames(added.skipped)} ${added.skipped.length === 1 ? "was" : "were"} already there.` : "";
 
   return (
@@ -62,6 +72,9 @@ export function AddPeopleForm({
       <input type="hidden" name="planId" value={planId} readOnly />
       {party ? <input type="hidden" name="partyId" value={party.id} readOnly /> : null}
       <input type="hidden" name="details" value={details.length ? JSON.stringify(details) : ""} readOnly />
+      {party ? null : <input type="hidden" name="together" value={together ? "1" : "0"} readOnly />}
+      {/* The name the field below promises ("we’ll call it …"), so the promise is kept whatever the server would have made up. */}
+      {suggested ? <input type="hidden" name="suggestedName" value={suggested} readOnly /> : null}
       <FieldStack>
         <TextArea
           label="Names"
@@ -72,13 +85,24 @@ export function AddPeopleForm({
           onChange={(event) => setNames(event.target.value)}
           placeholder={"Ruth Hartley\nWalt Hartley"}
           autoComplete="off"
-          hint="One name per line. A list pasted from somewhere else works too."
+          hint={family ? "One name per line. A list pasted from somewhere else works too." : "One name per line: each line is one person. A list pasted from somewhere else works too."}
           error={errorOf("names")}
         />
         {party ? null : (
           <PlaceField key={round} label="Where are they coming from?" optional name="origin" placeholder="Seattle" hint="So their flights are searched from the right airport." error={errorOf("origin")} />
         )}
-        {!party && people.length > 1 ? (
+        {several && !family ? (
+          <SwitchList aria-label="How they travel">
+            <Switch
+              name="travelTogether"
+              label="They travel together"
+              sub={travelTogether ? `One ${words.party}: one link, one reply and one arrival for all ${people.length}` : `Off: each of the ${people.length} gets their own link and their own arrival`}
+              checked={travelTogether}
+              onChange={(event) => setTravelTogether(event.target.checked)}
+            />
+          </SwitchList>
+        ) : null}
+        {several && together ? (
           <TextInput label={`What should we call this ${words.party}?`} optional name="partyName" maxLength={120} defaultValue={failed?.values?.partyName} placeholder={suggested} autoComplete="off" hint={`Leave it empty and we’ll call it “${suggested}”.`} error={errorOf("partyName")} />
         ) : null}
       </FieldStack>
@@ -114,7 +138,15 @@ export function AddPeopleForm({
 
       {failed && !errorOf("names") && !errorOf("origin") && !errorOf("partyName") ? <Problem className="mt-4">{failed.error}</Problem> : null}
       <Button type="submit" kind="primary" size="main" busy={pending} busyLabel="Adding them…" className="mt-6">
-        {people.length === 0 ? "Add to the list" : people.length === 1 ? `Add ${people[0].name.split(/\s+/)[0]} to the list` : `Add these ${people.length} to the list`}
+        {people.length === 0
+          ? "Add to the list"
+          : people.length === 1
+            ? `Add ${firstName(people[0].name)} to the list`
+            : party
+              ? `Add these ${people.length} to the list`
+              : together
+                ? `Add these ${people.length} as one ${words.party}`
+                : `Add these ${people.length}, each on their own`}
       </Button>
       {/* Said when it happens, and it stays while she adds the next household. */}
       <p role="status" className={added ? "mt-3 text-17 font-semibold text-ink" : "sr-only"}>

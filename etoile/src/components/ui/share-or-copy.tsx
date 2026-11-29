@@ -3,6 +3,7 @@
 import { Check, Send, Share } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, type ButtonKind, type ButtonSize } from "./button";
+import { copyText } from "./copy-text";
 
 // A button that sends something on to other people: a page's address, or a short message
 // ("We're leaving home at 9:30 AM…"). On a phone it opens the phone's own share sheet, so it
@@ -23,31 +24,6 @@ import { Button, type ButtonKind, type ButtonSize } from "./button";
 
 const SHOWN_MS = 2400;
 const ICONS = { share: Share, send: Send } as const;
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the old way: clipboard access can be refused on a page without focus.
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const done = document.execCommand("copy");
-    area.remove();
-    return done;
-  } catch {
-    return false;
-  }
-}
 
 export type ShareOrCopyProps = {
   /** What is being shared, for the share sheet's heading: the plan's name. */

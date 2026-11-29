@@ -39,7 +39,10 @@ export function PrintScreen({ screen }: { screen: ScheduleScreen }) {
       {days.length === 0 ? <p className="mt-6 text-17 text-ink-2">Nothing is on the {name} yet.</p> : null}
       {days.map((day) => (
         <PrintDay key={day.date} title={day.label} note={day.note ?? undefined}>
-          {day.stops.map((stop) => (
+          {/* On paper nothing opens: a day's travel is printed flight by flight. */}
+          {day.stops
+            .flatMap((stop) => stop.inside ?? [stop])
+            .map((stop) => (
             <PrintStop
               key={stop.key}
               time={stopTime(stop, reader)}
@@ -51,7 +54,7 @@ export function PrintScreen({ screen }: { screen: ScheduleScreen }) {
                 </>
               }
             />
-          ))}
+            ))}
         </PrintDay>
       ))}
     </PrintSheet>

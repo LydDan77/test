@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { getUser } from "@/lib/auth";
-import { NeedsYouBadge, ShellNav, ShellNavFallback, SkipToPage } from "./chrome";
+import { ShellNav, ShellNavFallback, SkipToPage } from "./chrome";
+import { LiveNeedsYou } from "./live-needs-you";
 import { needsYouCount } from "./needs-you";
 import { BrandLink } from "./top-bar";
 
@@ -19,7 +20,9 @@ import { BrandLink } from "./top-bar";
 async function Badge() {
   const user = await getUser();
   if (!user) return null;
-  return <NeedsYouBadge count={await needsYouCount(user)} />;
+  // The number as the page is drawn; <LiveNeedsYou> asks again when she arrives on another
+  // screen with tabs (the layout is not drawn again on a page change).
+  return <LiveNeedsYou count={await needsYouCount(user)} />;
 }
 
 export function AppShell({ children }: { children: ReactNode }) {

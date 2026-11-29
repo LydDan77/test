@@ -33,17 +33,24 @@ export type ConstellationFigureProps = {
   label?: string;
   /** The plan's things are not known yet: every slot is a faint point (see <Constellation pending>). */
   pending?: boolean;
+  /**
+   * The id of a star that was lit just before this screen opened: it blooms once, with its
+   * ring and its lines, when the page arrives (see <Constellation fresh>). The one thing a
+   * still picture ever does; it needs no script. Ignored unless that star is lit.
+   */
+  fresh?: string | null;
   className?: string;
 };
 
-export function ConstellationFigure({ seed, stars, width, height, options, frame, label, pending = false, className }: ConstellationFigureProps) {
+export function ConstellationFigure({ seed, stars, width, height, options, frame, label, pending = false, fresh = null, className }: ConstellationFigureProps) {
   const id = "c" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const blooming = !pending && fresh && stars.some((star) => star.id === fresh && star.state === "lit") ? fresh : null;
   // Links belong to the live picture. Names are drawn only where the box is a fixed size (the keepsake card):
   // a still picture is scaled with its box, and names must not be.
-  const layout = pending ? layoutPending({ ...options, width, height, seed, stars, frame }) : layoutConstellation({ ...options, links: undefined, width, height, seed, stars, frame });
+  const layout = pending ? layoutPending({ ...options, width, height, seed, stars, frame }) : layoutConstellation({ ...options, links: undefined, width, height, seed, stars, frame, fresh: blooming });
   return (
     // A still picture is still: the ring of the star that needs you is drawn once and does not breathe.
-    <div className={cx("sk-stars is-seen", className)} data-still="">
+    <div className={cx("sk-stars is-seen", blooming && "is-arriving", className)} data-still="">
       <ConstellationDrawing layout={layout} id={id} label={label} scale />
     </div>
   );

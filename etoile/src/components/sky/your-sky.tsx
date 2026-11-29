@@ -21,10 +21,20 @@ import "./sky.css";
 // It is the sky over home at deep night, with home's own horizon, as tall as it needs to be.
 // It is always clear and has no moon. Gold and lines are allowed here, as on a plate.
 //
+// On a phone it is one column. On a computer (from 960 wide) the sky is painted across the
+// whole window, horizon and all: the newest figure and its words keep a 560 column in the
+// middle, and the earlier trips run three to a row (four from 1340), every other one a little
+// lower, so they read as a sky and not a table.
+//
 // What is kept: a plan that had a guest list is kept as its people, one star for everyone who
 // came (planPeopleStars); a trip of her own is kept as its things. Nothing is ever kept hollow:
 // only lit stars are drawn. A get-together's caption may count its people ("Nine of us"); a
 // trip of her own never counts or names anybody.
+
+// On a computer the sky fills the window. Its land and stars are drawn in proportion to the
+// box, so over a whole window they are asked to be smaller and fewer: the far shore stays a
+// far shore, and the kept figures stay the brightest things in it.
+const WINDOW_WIDE = { minWidth: 700, options: { unit: 0.24, field: 0.14 } } as const;
 
 export type KeptTrip = {
   /** Stable for the plan. */
@@ -81,8 +91,8 @@ export type YourSkyProps = {
 
 /**
  * The Your sky screen. It is a whole screen: it renders its own <main>, asks the tabs to step
- * aside and paints the page behind its 430px column night, so use it as the page itself and do
- * not wrap it in <Page> or <StandaloneScreen>.
+ * aside and paints the whole window night, so use it as the page itself and do not wrap it in
+ * <Page> or <StandaloneScreen>.
  * The horizon starts under the last caption, wherever that is: the page ends with a 292px foot.
  */
 export function YourSky({
@@ -129,6 +139,7 @@ export function YourSky({
         height={guess}
         measure={{ land: SKY_MEASURES.yourSkyLand }}
         options={{ ...placeOptions(home), ...SKY_PRESETS.yourSky, horizon: horizonFromLand(guess, SKY_MEASURES.yourSkyLand, SKY_PRESETS.yourSky.lift) }}
+        wide={WINDOW_WIDE}
       />
       <header className="sk-yoursky-bar">
         {back ?? <span className="sk-round-gap" />}
@@ -201,7 +212,7 @@ export type YourSkyEmptyProps = {
   back?: ReactNode;
   /** "The sky over home." */
   kicker?: string;
-  /** "Nothing here yet. It's waiting." */
+  /** "Nothing here yet. It’s waiting.": each sentence stands on a line of its own. */
   title?: string;
   /** "When a trip is over, its constellation is kept here for good. Your first one is Christmas, 23 days away." */
   children?: ReactNode;
@@ -218,7 +229,7 @@ export function YourSkyEmpty({ home, back, kicker = "The sky over home.", title 
   return (
     <main className={cx("sk-yoursky is-empty", className)}>
       <Standalone night />
-      <Sky width={390} height={844} options={{ ...placeOptions(home), ...SKY_PRESETS.yourSkyEmpty }} />
+      <Sky width={390} height={844} options={{ ...placeOptions(home), ...SKY_PRESETS.yourSkyEmpty }} wide={WINDOW_WIDE} />
       <header className="sk-yoursky-bar">
         {back ?? <span className="sk-round-gap" />}
         <span className="sk-yoursky-title">Your sky</span>
@@ -226,7 +237,14 @@ export function YourSkyEmpty({ home, back, kicker = "The sky over home.", title 
       </header>
       <section className="sk-yoursky-hello">
         <p className="sk-yoursky-kicker">{kicker}</p>
-        <h1>{title}</h1>
+        <h1>
+          {/* a sentence to a line: left to itself the headline broke as "Nothing here / yet. It’s waiting." */}
+          {title.split(/(?<=[.!?])\s+/).map((sentence, index) => (
+            <span key={index} className="sk-line">
+              {`${sentence} `}
+            </span>
+          ))}
+        </h1>
         <p className="sk-yoursky-lead">{children ?? "When a trip is over, its constellation is kept here for good."}</p>
         {action}
       </section>

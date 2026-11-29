@@ -1,17 +1,20 @@
 import "server-only";
 
-import { CalendarOff, KeyRound, Plane, PlaneTakeoff, Salad, Send } from "lucide-react";
+import { Plane, PlaneTakeoff, Salad, Send } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Wordmark } from "@/components/brand/mark";
+import { FirstRunPlate } from "@/components/sky";
+import { Button } from "@/components/ui/button";
 import { Assure, FlowScaffold } from "@/components/ui/flow";
 import { PageColumn } from "@/components/ui/page-parts";
 import { LookList, LookRow, WhereRow } from "@/components/ui/rows";
 import { Section, SectionHead } from "@/components/ui/section";
-import { EmptyState, Loading, Skeleton, SkeletonRows } from "@/components/ui/states";
+import { Loading, Skeleton, SkeletonRows } from "@/components/ui/states";
 import { Time } from "@/components/ui/time";
-import { requestOrigin } from "@/features/people/load";
 import { icsForItems, type CalendarItem } from "@/lib/calendar";
-import { visitorFor } from "@/lib/guest";
+import { BRAND } from "@/lib/brand";
+import { requestOrigin, toAnyonesPlace, visitorFor } from "@/lib/guest";
 import { requestNow } from "@/lib/request";
 import { addDays, formatDate, formatDateRange, localDateOf, utcToZoned } from "@/lib/time";
 import { ArrivalForm, type ArrivalDefaults } from "./arrival-form";
@@ -52,8 +55,8 @@ export async function SharePageScreen({ slug, token }: { slug: string; token?: s
   if (loaded.state === "not_found") notFound();
   if (loaded.state === "locked") return <PasscodeGate slug={loaded.slug} title={loaded.title} />;
   return (
-    <PageColumn>
-      <SharePage page={loaded.page} token={loaded.token} units={loaded.units} extras={loaded.extras} now={now} />
+    <PageColumn wide>
+      <SharePage page={loaded.page} token={loaded.token} units={loaded.units} extras={loaded.extras} now={now} wide />
     </PageColumn>
   );
 }
@@ -61,26 +64,48 @@ export async function SharePageScreen({ slug, token }: { slug: string; token?: s
 /** While the page is on its way: the invitation's piece of night at its real size, then paper. */
 export function SharePageLoading() {
   return (
-    <PageColumn>
+    <PageColumn wide>
       <Loading label="Loading the page">
-        <div aria-hidden="true" className="min-h-[664px] bg-plate" />
-        <div className="relative -mt-7 rounded-t-sheet bg-bg px-4 pt-4">
-          <Skeleton className="h-44 w-full rounded-card" />
-          <Skeleton className="mt-9 h-6 w-2/5" />
-          <SkeletonRows rows={3} className="mt-3" />
+        <div aria-hidden="true" className="min-h-[664px] bg-plate rail:min-h-[37.5rem] wide:min-h-[41rem]" />
+        <div className="relative -mt-7 rounded-t-sheet bg-bg px-4 pt-4 rail:px-0">
+          <div className="rail:mx-auto rail:grid rail:max-w-[72.5rem] rail:grid-cols-[minmax(0,1fr)_22.5rem] rail:gap-x-10 rail:px-8 rail:pt-6 wide:max-w-[80rem] wide:grid-cols-[minmax(0,1fr)_27.5rem] wide:gap-x-12">
+            <Skeleton className="h-44 w-full rounded-card rail:col-start-2 rail:row-start-1" />
+            <div className="rail:col-start-1 rail:row-start-1">
+              <Skeleton className="mt-9 h-6 w-2/5 rail:mt-0" />
+              <SkeletonRows rows={3} className="mt-3" />
+            </div>
+          </div>
         </div>
       </Loading>
     </PageColumn>
   );
 }
 
+/**
+ * The top of a page that is not the invitation itself (the gate, the not-found page): the
+ * product's name, so the screen belongs to something, and one sentence under a short piece of
+ * the same night the invitation is drawn on (finding D32).
+ */
+function PlainPageTop({ title, label, children }: { title: string; label: string; children: string }) {
+  return (
+    <>
+      <Wordmark className="mb-4" />
+      <FirstRunPlate title={title} label={label}>
+        {children}
+      </FirstRunPlate>
+    </>
+  );
+}
+
 function PasscodeGate({ slug, title }: { slug: string; title: string }) {
   return (
     <PageColumn pad>
-      <EmptyState headingLevel="h1" icon={KeyRound} title={title}>
-        This page has a passcode. Enter it once and this phone or computer is remembered for a month.
-      </EmptyState>
-      <div className="mt-6">
+      <h1 className="sr-only">{title}</h1>
+      <PlainPageTop title={title} label={`${title}: this page has a passcode`}>
+        This page has a passcode.
+      </PlainPageTop>
+      <p className="mt-6 text-17 text-ink-2">Enter it once and this phone or computer is remembered for a month. If you were sent your own link, open that instead: it never asks.</p>
+      <div className="mt-5">
         <PasscodeForm slug={slug} />
       </div>
     </PageColumn>
@@ -91,9 +116,16 @@ function PasscodeGate({ slug, title }: { slug: string; title: string }) {
 export function PageNotThere() {
   return (
     <PageColumn pad>
-      <EmptyState headingLevel="h1" icon={CalendarOff} title="This page isn’t available.">
-        It may have been taken down, or the link may have changed. Ask whoever sent it to you for a new one.
-      </EmptyState>
+      <h1 className="sr-only">This page isn’t available.</h1>
+      <PlainPageTop title="This page isn’t available." label="This page isn’t available">
+        It may have been taken down, or the link may have changed.
+      </PlainPageTop>
+      <p className="mt-6 text-17 text-ink-2">Ask whoever sent it to you for a new one.</p>
+      <div className="mt-5 flex">
+        <Button size="main" href="/">
+          Go to {BRAND.name}
+        </Button>
+      </div>
     </PageColumn>
   );
 }
@@ -104,16 +136,23 @@ export function PageNotThere() {
  * The title and description a pasted link shows in a message, and the picture beside them.
  * Never a guest's name, and nothing at all about a page that is not there.
  */
-export async function sharePageMetadata(slug: string): Promise<Metadata> {
+export async function sharePageMetadata(slug: string, guestToken?: string): Promise<Metadata> {
   const robots = { index: false, follow: false, nocache: true } as const;
+  const gone: Metadata = { title: { absolute: "This page isn’t available" }, robots };
   // requestNow() also tells Next this is worked out for each request, never ahead of time.
-  const visitor = await visitorFor(slug, undefined, { now: await requestNow() });
-  if (visitor.state === "not_found") return { title: { absolute: "This page isn’t available" }, robots };
+  const now = await requestNow();
+  const visitor = await visitorFor(slug, undefined, { now });
+  if (visitor.state === "not_found") return gone;
+  // A guest's link that is not one is the not-found page, and its tab says so too. A real one
+  // gets the same words as the page's own address: never the guest's name, never a guest's view.
+  if (guestToken !== undefined && (await visitorFor(slug, guestToken, { now })).state !== "open") return gone;
   const title = visitor.state === "locked" ? visitor.title : visitor.site.title || visitor.plan.title;
   if (visitor.state === "locked") return { title: { absolute: title }, description: "Open it with the passcode you were sent.", robots };
   const plan = visitor.plan;
   const when = plan.startDate ? formatDateRange(plan.startDate, plan.endDate ?? plan.startDate) : null;
-  const where = plan.destination?.name ?? null;
+  // A link's preview is read by every chat it is pasted into: the place as anyone may know it
+  // (never a street, see toAnyonesPlace), whoever is looking (finding S2).
+  const where = toAnyonesPlace(plan.destination)?.name || null;
   const facts = [when, where].filter(Boolean).join(" · ");
   const ask = visitor.site.repliesOpen ? "Say if you’re coming, and see the plan." : "See the plan.";
   const description = facts ? `${facts}. ${ask}` : ask;
@@ -167,7 +206,8 @@ export async function GuestArrivingScreen({ slug, token, way }: { slug: string; 
   const { routes, ...flow } = bar(page, token);
   const home = way === "home";
   const host = page.host ?? "the host";
-  const place = page.clock?.place.name ?? page.forecastPlace?.name ?? null;
+  // "Orlando time": the place by its name alone, not a whole typed address line.
+  const place = (page.clock?.place.name ?? page.forecastPlace?.name ?? "").split(",")[0].trim() || null;
   const current = home ? yours.home : yours.there;
   const local = current?.at ? utcToZoned(current.at.at, current.at.tz) : null;
   const defaults: ArrivalDefaults = {
@@ -257,7 +297,12 @@ export async function GuestFoodScreen({ slug, token }: { slug: string; token: st
 
 // --- the calendar file ------------------------------------------------------------------------------
 
-/** The plan's dates and its days as a calendar file, with only what this visitor's page shows. */
+/**
+ * The plan's dates and its days as a calendar file, with only what this visitor's page shows:
+ * each thing on the plan with its own place, its end time and the line she wrote about it
+ * (finding F12). The places are the ones the page's model holds, so someone with only the
+ * page's address never gets a street in a file either.
+ */
 export function calendarFile(page: SharePageModel, origin: string, now: Date): string {
   const url = `${origin}/${page.slug}`;
   const where = page.plate.when.split(" · ").slice(1).join(" · ") || null;
@@ -268,7 +313,7 @@ export function calendarFile(page: SharePageModel, origin: string, now: Date): s
   const schedule = page.sections.find((section) => section.type === "schedule");
   if (schedule && schedule.type === "schedule") {
     for (const row of schedule.rows) {
-      items.push({ id: `item-${row.id}`, title: row.title, start: row.at, end: row.until, allDay: !row.at, localDate: row.date, location: where, description: row.sub, url });
+      items.push({ id: `item-${row.id}`, title: row.title, start: row.at, end: row.until, allDay: !row.at, localDate: row.date, location: row.where ?? where, description: row.sub, url });
     }
   }
   return icsForItems(items, { now, calendarName: page.title });

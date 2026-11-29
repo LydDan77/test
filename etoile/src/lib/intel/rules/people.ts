@@ -11,16 +11,23 @@
 //   food about to be ordered and
 //   some have not answered       a note, while the order is open
 //   a guest has landed           a note, for two hours
+//   someone can't make it        one note for the household: "worth a look" while a ride or a
+//                                meal was counting on them, otherwise a note; for three days
+//                                when nothing was (decision 9, finding F4)
 
 import { hasReplied, isExpected } from "@/lib/people";
-import { firstNames, listOf } from "@/lib/people/text";
+import { clockText, dayText, firstNames, listOf } from "@/lib/people/text";
+import { whatDependedOnDeclined, type DeclinedDependency, type DeclinedParty } from "@/lib/readiness";
 import { diffDays, toEpochMs } from "@/lib/time";
 import { isMissingTravel, itemFromThing, severityForUrgency } from "./deadlines";
 import { appAction, planHref, planSource, type PlanFacts, type RuleItem } from "./types";
 
-export type PeopleInput = Pick<PlanFacts, "plan" | "data" | "now" | "today" | "phase" | "daysToStart" | "readiness" | "board">;
+export type PeopleInput = Pick<PlanFacts, "plan" | "data" | "now" | "today" | "phase" | "daysToStart" | "readiness" | "board"> & Partial<Pick<PlanFacts, "wording">>;
 
 const TWO_HOURS_MS = 2 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
+/** With nothing counting on them, "Dan can't make it" is news for this many days after the reply. */
+export const DECLINED_NEWS_DAYS = 3;
 
 /**
  * The people items for one plan.
@@ -61,7 +68,7 @@ export function peopleRule(facts: PeopleInput): RuleItem[] {
           ruleId: "P1",
           category: "people",
           severity: facts.daysToStart <= 14 ? "caution" : "info",
-          explain: "Some people who are coming have no flight or drive on record, so nobody knows when to expect them.",
+          explain: "We don't know how some of the people coming are getting there, so nobody knows when to expect them.",
         }),
       );
       continue;
@@ -102,7 +109,7 @@ export function peopleRule(facts: PeopleInput): RuleItem[] {
       bucket: { rank: 1, label: "an order is open and some have not answered" },
       headline: `${who} ${silent.length === 1 ? "has" : "have"} not said what they can eat.`,
       detail: "Worth asking before you place the food order.",
-      explain: "A food order is open, and these people have not replied, so any allergies or diets are not on record.",
+      explain: "A food order is open, and these people have not replied, so we don't know about any allergies or diets.",
       affects: { personIds: silent.map((person) => person.id), ...(orderOpen.target.bookingId ? { bookingId: orderOpen.target.bookingId } : {}) },
       when: orderOpen.dueBy ? new Date(Math.max(now.getTime(), Date.parse(`${orderOpen.dueBy}T12:00:00Z`))) : null,
       directness: "booking",
@@ -110,6 +117,13 @@ export function peopleRule(facts: PeopleInput): RuleItem[] {
       action: appAction("See who's coming", planHref(plan.id, "people")),
       source: planSource(now),
     });
+  }
+
+  // P4: someone has said they can't make it. One note for the household, naming what was
+  // counting on them. The things themselves are open again in "things left" and on the board.
+  for (const party of whatDependedOnDeclined(data, now)) {
+    const item = declinedItem(party, facts);
+    if (item) items.push(item);
   }
 
   // P3: a guest marked themselves as landed in the last two hours.
@@ -140,3 +154,74 @@ export function peopleRule(facts: PeopleInput): RuleItem[] {
 }
 
 const upperFirst = (text: string) => (text ? text[0].toUpperCase() + text.slice(1) : text);
+const lowerFirst = (text: string) => (text ? text[0].toLowerCase() + text.slice(1) : text);
+
+/** One gap as a short sentence: "The ride on Mon Dec 21 at 5:15 PM needs a new driver." */
+function gapWords(gap: DeclinedDependency, others: readonly DeclinedDependency[], facts: PeopleInput): string | null {
+  const on = (date: string | null) => (date ? ` on ${dayText(date)}` : "");
+  switch (gap.kind) {
+    case "pickup":
+      return gap.direction === "arrival" ? `${gap.who} ${/ and |,/.test(gap.who) ? "need" : "needs"} a new driver from the airport${on(gap.date)}.` : `${gap.who} ${/ and |,/.test(gap.who) ? "need" : "needs"} a new driver to the airport${on(gap.date)}.`;
+    case "ride":
+      return `The ride${on(gap.date)}${gap.at ? ` at ${clockText(gap.at.at, gap.at.tz, facts.wording)}` : ""} needs a new driver.`;
+    case "meal":
+      return `Nobody is bringing the food${on(gap.date)} now.`;
+    case "bed":
+      return `A bed at ${gap.placeName} is free.`;
+    case "todo": {
+      const all = others.filter((other) => other.kind === "todo");
+      if (all[0] !== gap) return null; // said once, for all of them
+      return all.length === 1 ? `One to-do is yours again: ${lowerFirst(gap.title)}.` : `${all.length} to-dos are yours again.`;
+    }
+    case "bring": {
+      const all = others.filter((other) => other.kind === "bring");
+      if (all[0] !== gap) return null;
+      return all.length === 1 ? `Nobody is bringing the ${lowerFirst(gap.title)} now.` : `${all.length} things on the bring list are open again.`;
+    }
+  }
+}
+
+/** The one note for a household that has said no. Null when nothing depended on them and it is old news. */
+function declinedItem(party: DeclinedParty, facts: PeopleInput): RuleItem | null {
+  const { plan, now } = facts;
+  const gaps = party.depends;
+  const fresh = party.since !== null && now.getTime() - party.since.getTime() <= DECLINED_NEWS_DAYS * DAY_MS && now.getTime() >= party.since.getTime();
+  if (gaps.length === 0 && !fresh) return null;
+
+  const said = gaps.map((gap) => gapWords(gap, gaps, facts)).filter((line): line is string => line !== null);
+  // Three lines at most; the trip's own list has the rest.
+  const shown = said.slice(0, 3);
+  const more = said.length - shown.length;
+  const needsHer = gaps.some((gap) => gap.kind === "pickup" || gap.kind === "ride" || gap.kind === "meal");
+  const first = gaps[0];
+  const action =
+    !first
+      ? appAction("See who's coming", planHref(plan.id, "people"))
+      : first.kind === "pickup" || first.kind === "ride"
+        ? appAction("Pick a driver", planHref(plan.id, "rides"))
+        : first.kind === "meal"
+          ? appAction("Plan the food", planHref(plan.id, "food"))
+          : first.kind === "bed"
+            ? appAction("See who sleeps where", planHref(plan.id, "stay"))
+            : appAction("Open the trip", planHref(plan.id));
+  const firstTimed = gaps.find((gap): gap is Extract<DeclinedDependency, { at: unknown }> => "at" in gap && gap.at !== null);
+  return {
+    ruleId: "P4",
+    subject: `declined:${party.partyId}`,
+    category: "people",
+    severity: needsHer ? "caution" : "info",
+    // More counting on them is worse; a note with nothing behind it is the lowest band.
+    bucket: { rank: gaps.length === 0 ? 1 : needsHer ? 3 : 2, label: gaps.length === 0 ? "said they can't make it" : needsHer ? "a ride or a meal was counting on them" : "something was counting on them" },
+    headline: `${party.names} can't make it.`,
+    detail: gaps.length === 0 ? "Nothing in the plan was counting on them." : [...shown, more > 0 ? `And ${more} more in the trip's list.` : null].filter(Boolean).join(" "),
+    explain: "Someone said they can't make it. Anything in the plan that was counting on them is open again, and listed here once.",
+    affects: { personIds: party.people.map((person) => person.id), ...(first && "bookingId" in first ? { bookingId: first.bookingId } : {}), ...(firstTimed?.at ? { at: firstTimed.at } : {}) },
+    when: firstTimed?.at ? firstTimed.at.at : null,
+    directness: gaps.some((gap) => gap.kind !== "todo" && gap.kind !== "bring") ? "booking" : "place",
+    confidence: "plan",
+    action,
+    source: planSource(now),
+    // The reopened ride and meal are said here, once: their own lines do not repeat it as separate notes.
+    replaces: gaps.flatMap((gap) => (gap.kind === "ride" ? [`left:rides:${gap.bookingId}`] : gap.kind === "meal" ? [`left:food:${gap.bookingId}`] : [])),
+  };
+}

@@ -51,10 +51,9 @@ function CarSearch({ sheetOpen }: { sheetOpen: boolean }) {
       title="Ready to search for your minivan."
       lead="We filled this in from your flights. Change anything that looks off."
       after={
-        // What this will change: the trip's own small constellation on a plate. The only star on the screen.
-        <AfterCard place={PLACES.orlando} night={WHEN.christmasFirstNight} seed={SEEDS.christmas} stars={christmasThings()} href={KIT} label="Your Christmas trip. Booking the car lights its star." title="When it’s booked, the car’s star comes on.">
-          That leaves two things for Christmas.
-        </AfterCard>
+        // What this will change: the trip's own small constellation on a plate, and its one fixed
+        // line ("This lights the car's star."). The only star on the screen.
+        <AfterCard place={PLACES.orlando} night={WHEN.christmasFirstNight} seed={SEEDS.christmas} stars={christmasThings()} href={KIT} tool="Car" />
       }
     >
       <Section gap="tight" aria-labelledby="h-look">

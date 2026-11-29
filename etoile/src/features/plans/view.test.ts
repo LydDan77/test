@@ -110,11 +110,12 @@ describe("the example plan, 23 days out: the hub", () => {
 
   it("has 68 behind its things left, and never as the headline", () => {
     expect(view.progress).toMatchObject({ score: 68, pace: "needs_attention", paceLabel: "Needs attention", paceReason: "Find the minivan." });
-    expect(view.thingsLeft.headline).toBe("9 things left");
+    // A box that is on its way is settled (a tick on its tile), so it is not one of the things left.
+    expect(view.thingsLeft.headline).toBe("8 things left");
     expect(view.thingsLeft.headline).not.toMatch(/68|%|ready/i);
-    expect(view.thingsLeft.count).toBe(9);
+    expect(view.thingsLeft.count).toBe(8);
     expect(view.thingsLeft.needsYouNow).toBe(7);
-    expect(view.thingsLeft.items).toHaveLength(9);
+    expect(view.thingsLeft.items).toHaveLength(8);
     expect(Math.round(view.progress.breakdown.reduce((sum, row) => sum + row.points, 0))).toBe(68);
   });
 
@@ -142,7 +143,6 @@ describe("the example plan, 23 days out: the hub", () => {
       ["Chris and Dana have not replied.", "Replies are due Nov 28.", "Send a nudge", false],
       ["Find a driver for the airport pickup.", "Planned for Sat Dec 19 at 7:15 PM. Settle it by Dec 12.", "Pick a driver", false],
       ["The groceries can be ordered from Dec 12.", "Planned for Sat Dec 19. The order window is not open yet.", "See the plan", true],
-      ["1 box is on its way.", "It should arrive Dec 21.", "Track it", true],
     ]);
     for (const thing of view.thingsLeft.items) {
       expect(thing.sentence).not.toMatch(/!/);
@@ -157,10 +157,10 @@ describe("the example plan, 23 days out: the hub", () => {
       ["Car", "Needs you", null, "needs_you"],
       ["Rides", "Airport pickup planned", null, "underway"],
       ["Food", "2 deliveries set", "1 more planned", "waiting"],
-      ["Send ahead", "1 box on its way, arrives Dec 21", null, "waiting"],
+      ["Send ahead", "1 box on its way, arrives Dec 21", null, "done"],
       ["Who's coming", "7 of 9", "2 have not replied", "underway"],
       ["Schedule", "5 things planned", "3 need a time or place", "underway"],
-      ["Money", "$4,280 so far", "$1,858 left of $6,500", "underway"],
+      ["Money", "$4,642 so far", "$1,858 left of $6,500", "underway"],
       ["Share page", "Live", null, "done"],
     ]);
     expect(view.tools.map((entry) => entry.href)).toEqual(
@@ -201,7 +201,7 @@ describe("the example plan, 23 days out: the hub", () => {
     expect(view.figure.left).toBe(view.thingsLeft.count);
     expect(hollow).toHaveLength(view.thingsLeft.count);
     expect(view.figure.next?.thing).toBe(view.thingsLeft.next);
-    expect(view.figure.stars.filter((star) => star.state === "lit").map((star) => star.name)).toEqual(["Flights", "Stay", "Share page"]);
+    expect(view.figure.stars.filter((star) => star.state === "lit").map((star) => star.name)).toEqual(["Flights", "Stay", "Send ahead", "Share page"]);
     // Every hollow star stands for one sentence of the list, and every sentence has its star.
     expect(hollow.map((star) => star.thing?.key).sort()).toEqual(view.thingsLeft.items.map((thing) => thing.key).sort());
   });
@@ -224,7 +224,7 @@ describe("the example plan, 23 days out: the hub", () => {
     expect(hub.tools).toEqual(view.tools);
     // Asking for one part gives that part and no other.
     const money = await loadPlanView(lydia, planId, { now: NOW, include: ["money"] });
-    expect(money.money.summary.line).toBe("$4,280 so far");
+    expect(money.money.summary.line).toBe("$4,642 so far");
     expect(money.schedule).toBeNull();
     expect(fetched.calls).toEqual([]);
   });
@@ -333,7 +333,7 @@ describe("the schedule and the money", () => {
   });
 
   it("says the same money on the tile and in the Money part", () => {
-    expect(view.money.summary).toMatchObject({ line: "$4,280 so far", budgetLine: "$1,858 left of $6,500", spent: 428_000, planned: 36_200, overBudget: false });
+    expect(view.money.summary).toMatchObject({ line: "$4,642 so far", budgetLine: "$1,858 left of $6,500", spent: 428_000, planned: 36_200, overBudget: false });
     expect(tool("money").state).toBe(view.money.summary.line);
     expect(tool("money").note).toBe(view.money.summary.budgetLine);
     // A family get-together settles between households.
@@ -416,7 +416,8 @@ describe("send ahead: one ship-by day, everywhere", () => {
     // It is on its way, so what every screen shows is the day it arrives: the same day.
     expect(item.status).toMatchObject({ stage: "shipped", line: "1 box on its way, arrives Dec 21" });
     expect(tool("send-ahead").state).toBe(item.status.line);
-    expect(tool("send-ahead").thing).toMatchObject({ sentence: "1 box is on its way.", detail: "It should arrive Dec 21.", dueBy: item.targetDeliveryDate, waiting: true });
+    // Sent and on time is settled: a tick on the tile, and nothing left to do about it.
+    expect(tool("send-ahead")).toMatchObject({ tone: "done", thing: null });
     expect(headsUpItem("D18")).toMatchObject({ headline: "Your box is on its way and should arrive Mon Dec 21.", affects: { bookingId: box.id, date: item.targetDeliveryDate } });
     expect(item.tracking).toEqual([{ parcel: 0, number: "1Z999AA10123456784", url: expect.stringContaining("1Z999AA10123456784"), label: "Track on UPS" }]);
 
@@ -599,7 +600,10 @@ describe("Heads up, as one part of the view", () => {
     const tab = await loadHeadsUp(lydia, { now: NOW });
     const mine = tab.plans.find((entry) => entry.planId === planId)!;
     expect(mine.items.map((item) => [item.key, item.headline, item.detail])).toEqual(view.headsUp.items.map((item) => [item.key, item.headline, item.detail]));
-    expect(tab.sections[0].items.map((item) => item.headline)).toEqual([view.thingsLeft.next!.sentence]);
+    // The example is a demonstration: its next thing is listed with its other notes, and nothing of it "needs you" (decision 1).
+    expect(tab.sections[0].items).toEqual([]);
+    expect(tab.sections[1].items.map((item) => item.headline)).toContain(view.thingsLeft.next!.sentence);
+    expect(tab.counts.needsYou).toBe(0);
   });
 
   it("never takes the view down with it", async () => {
@@ -610,7 +614,7 @@ describe("Heads up, as one part of the view", () => {
       expect(shaky.headsUp).toMatchObject({ failed: true, items: [], top: [], allClear: null, unavailable: ["Heads up"], planId });
       expect(shaky.thingsLeft).toEqual(view.thingsLeft);
       expect(shaky.tools).toEqual(view.tools);
-      expect(shaky.money.summary.line).toBe("$4,280 so far");
+      expect(shaky.money.summary.line).toBe("$4,642 so far");
       expect(errors).toHaveBeenCalledTimes(1);
     } finally {
       errors.mockRestore();

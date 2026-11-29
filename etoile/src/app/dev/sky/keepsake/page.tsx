@@ -1,11 +1,15 @@
 import { KeepsakeCard, MoonDot } from "@/components/sky";
 import { PLACES, SEEDS, WHEN, christmasPeople } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/keepsake: the picture "Send it to the family" sends, as drawn (keepsake.png): the
 // card, and under it the same thing as the one picture that leaves the app, 1080 by 1350
 // (/dev/sky/keepsake/image, from keepsakeSvg()).
 
 export default function SkyKeepsakePage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     // the card is 432 by 540 whatever the screen (it is sent at 1080 by 1350); a narrower screen scrolls it
     <main className="flex min-h-dvh flex-col items-center justify-center gap-6 overflow-x-auto bg-[#E4E7F0] py-10">

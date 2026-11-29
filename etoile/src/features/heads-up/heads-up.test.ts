@@ -55,9 +55,13 @@ beforeAll(async () => {
   lydia = await addUser("lydia@example.com");
   stranger = await addUser("someone.else@example.com");
   const seeded = await seedExamplePlan({ id: lydia.id, home }, { now: NOW });
-  plan = (await findPlanData(lydia, seeded.planId!))!;
   const theirs = await seedExamplePlan({ id: stranger.id, home }, { now: NOW });
   strangersPlanId = theirs.planId!;
+  // These tests are about a plan of her own with plenty to say, and the seeded trip is a handy
+  // one. As the example it would never "need her" (decision 1: src/lib/intel/briefing.ts keeps an
+  // example's notes out of "Needs you" and out of the count), so here it is hers.
+  await t.db.update(schema.plans).set({ isExample: false });
+  plan = (await findPlanData(lydia, seeded.planId!))!;
 });
 afterAll(() => t.close());
 beforeEach(async () => {

@@ -33,7 +33,7 @@ import { placeRefSchema, type PlaceRef } from "@/lib/domain";
 import { newId, newToken } from "@/lib/ids";
 import { templateConfig } from "@/lib/templates";
 import { isLocalDate, zonedToUtc } from "@/lib/time";
-import { REPLY_CHOICES, firstName, householdNameFor, looksLikeEmail, looksLikePhone, readContact, readDiet, readFlight, splitPastedNames, whatGoesWith } from "./words";
+import { REPLY_CHOICES, arrivalDayProblem, firstName, householdNameFor, looksLikeEmail, looksLikePhone, readContact, readDiet, readFlight, splitPastedNames, whatGoesWith } from "./words";
 
 const GONE_PARTY = (party: string) => `That ${party} is no longer part of this plan.`;
 const GONE_PERSON = "That person is no longer part of this plan.";
@@ -75,7 +75,15 @@ const detailSchema = z
   )
   .max(200);
 
-export type AddPeopleResult = ActionResult<{ partyId: string; partyName: string; added: string[]; skipped: string[] }>;
+export type AddPeopleResult = ActionResult<{
+  /** The household they joined or made. When each person was added on their own, the first of them. */
+  partyId: string;
+  partyName: string;
+  /** How many households, groups or teams were made: 0 when they joined one that was there, 1 together, one each otherwise. */
+  made: number;
+  added: string[];
+  skipped: string[];
+}>;
 
 /**
  * Adds people to a plan, a household at a time.
@@ -85,6 +93,10 @@ export type AddPeopleResult = ActionResult<{ partyId: string; partyName: string;
  *   names         one per line; a pasted list works ("Ruth, Walt", "Name <email>", "Ruth and Walt Hartley")
  *   partyId       an existing household to add them to; left out, a new household is made
  *   partyName     optional name for the new household; left out, one is made from the names
+ *   suggestedName the name the form said it would use ("we’ll call it …"), so that promise is kept
+ *   together      "1": one household for all of them. "0": each person on their own, with their
+ *                 own link and their own arrival (a pasted list of attendees). Left out: together
+ *                 for a family get-together, each on their own for a trip or work (finding T9)
  *   origin / originText   optional: where they are coming from (the JSON of a place field, or the words typed)
  *   details       optional JSON: [{ name, contact?, age?: "adult" | "child", diet? }], matched to the names
  *
@@ -105,7 +117,8 @@ export async function addPeople(_prev: AddPeopleResult | null, formData: FormDat
   const parsed = addSchema.safeParse({ names: values.names, partyName: values.partyName });
   if (!parsed.success) return invalid(parsed.error, values);
 
-  const named = parseNameLines(splitPastedNames(parsed.data.names));
+  const family = plan.template === "family_event";
+  const named = parseNameLines(splitPastedNames(parsed.data.names, { family }));
   if (named.length === 0) return fail("Enter at least one name.", { fieldErrors: { names: ["Enter at least one name"] }, values });
 
   // The optional extras, matched to the names by what was typed.
@@ -139,17 +152,31 @@ export async function addPeople(_prev: AddPeopleResult | null, formData: FormDat
   }
   if (already.length + fresh.length > MAX_PEOPLE) return fail(`A plan holds up to ${MAX_PEOPLE} people.`, { values });
 
+  // One household for all of them, or each on their own: a household's link, its reply and its
+  // arrival are shared, which is right for a family and wrong for 29 colleagues.
+  const sentTogether = formText(formData, "together");
+  const together = Boolean(existingParty) || fresh.length === 1 || (sentTogether ? sentTogether === "1" : family);
+
+  const freshNames = fresh.map((person) => person.name);
   const partyId = existingParty?.id ?? newId();
   let partyName = existingParty?.name ?? parsed.data.partyName.trim();
-  if (!partyName) {
-    const freshNames = fresh.map((person) => person.name);
-    partyName = householdNameFor(freshNames, { party: words.party, family: plan.template === "family_event" });
+  const parties = existingParty ? [] : await db.select({ name: schema.parties.name }).from(schema.parties).where(eq(schema.parties.planId, plan.id));
+  const nameTaken = (name: string) => parties.some((party) => party.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (!partyName && together) {
+    // The name the form promised ("we’ll call it …"), when it is still free; otherwise one made here.
+    const promised = formText(formData, "suggestedName").replace(/\s+/g, " ").trim().slice(0, 120);
+    partyName = promised && !nameTaken(promised) ? promised : householdNameFor(freshNames, { party: words.party, family });
     // Two "Hartley household"s cannot be told apart: the second is named after its people.
-    const parties = await db.select({ name: schema.parties.name }).from(schema.parties).where(eq(schema.parties.planId, plan.id));
-    if (parties.some((party) => party.name.trim().toLowerCase() === partyName.toLowerCase())) partyName = householdNameFor(freshNames, { party: words.party, family: false });
+    if (nameTaken(partyName)) partyName = householdNameFor(freshNames, { party: words.party, family: false });
   }
 
+  // Someone added to the household of the person planning comes with her: there is nobody to
+  // send a link to, so they are not left "not asked yet" for ever (finding F30).
+  const withHost = existingParty ? (await db.select({ role: schema.people.role }).from(schema.people).where(and(eq(schema.people.planId, plan.id), eq(schema.people.partyId, existingParty.id)))).some((member) => member.role === "organizer") : false;
+  const comingWithHer = withHost ? { rsvpStatus: "yes" as const, rsvpAt: new Date(), rsvpVia: "organizer" as const } : {};
+
   const rows: NewPerson[] = [];
+  const partyOf: string[] = [];
   for (const person of fresh) {
     const detail = detailFor.get(person.name.toLowerCase());
     const contact = readContact(detail?.contact ?? "");
@@ -157,9 +184,11 @@ export async function addPeople(_prev: AddPeopleResult | null, formData: FormDat
       return fail(`Check the phone number or email for ${firstName(person.name)}.`, { fieldErrors: { details: [`Check the phone number or email for ${firstName(person.name)}`] }, values });
     }
     const diet = readDiet(detail?.diet ?? "");
+    const ownParty = together ? partyId : rows.length === 0 ? partyId : newId();
+    partyOf.push(ownParty);
     rows.push({
       planId: plan.id,
-      partyId,
+      partyId: ownParty,
       name: person.name,
       email: contact.email ?? person.email,
       phone: contact.phone,
@@ -167,19 +196,26 @@ export async function addPeople(_prev: AddPeopleResult | null, formData: FormDat
       ageGroup: detail?.age === "child" ? "child" : "adult",
       dietaryTags: diet.tags,
       dietaryNote: diet.note,
+      ...comingWithHer,
     });
   }
 
   await db.transaction(async (tx) => {
     if (!existingParty) {
       const [last] = await tx.select({ value: max(schema.parties.sortOrder) }).from(schema.parties).where(eq(schema.parties.planId, plan.id));
-      await tx.insert(schema.parties).values({ id: partyId, planId: plan.id, name: partyName, origin: origin.place, sortOrder: (last?.value ?? -1) + 1 });
+      const next = (last?.value ?? -1) + 1;
+      if (together) {
+        await tx.insert(schema.parties).values({ id: partyId, planId: plan.id, name: partyName, origin: origin.place, sortOrder: next });
+      } else {
+        // Each on their own: a household of one, named after its one person, which the list shows as a person.
+        await tx.insert(schema.parties).values(rows.map((row, index) => ({ id: partyOf[index], planId: plan.id, name: row.name, origin: origin.place, sortOrder: next + index })));
+      }
     }
     await tx.insert(schema.people).values(rows);
   });
 
   refresh();
-  return ok({ partyId, partyName, added: fresh.map((person) => person.name), skipped });
+  return ok({ partyId, partyName: together ? partyName : freshNames[0], made: existingParty ? 0 : together ? 1 : rows.length, added: freshNames, skipped });
 }
 
 // --- one fact about a person -----------------------------------------------------------------------
@@ -595,6 +631,11 @@ export async function saveArrival(_prev: ArrivalResult | null, formData: FormDat
 
   const party = await findPartyInPlan(plan.id, formText(formData, "partyId"));
   if (!party) return fail(GONE_PARTY(words.party), { values });
+
+  // A day well outside the trip is a slip of the thumb (the wrong month): say so instead of
+  // putting a household on the list seven weeks early (finding F17).
+  const outside = arrivalDayProblem(input.date, plan);
+  if (outside) return fail(outside, { fieldErrors: { date: [outside] }, values });
 
   let airport: PlaceRef | null = null;
   const sentAirport = formText(formData, "airport");

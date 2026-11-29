@@ -1,9 +1,8 @@
 import "server-only";
 
-import { headers } from "next/headers";
 import { loadPlanView } from "@/features/plans/view";
 import { requireUser } from "@/lib/auth";
-import { BRAND } from "@/lib/brand";
+import { requestOrigin } from "@/lib/guest";
 import { requestNow } from "@/lib/request";
 import { peopleModel, type PeopleModel, type PeopleView } from "./model";
 
@@ -11,20 +10,9 @@ import { peopleModel, type PeopleModel, type PeopleView } from "./model";
 // hub, the people and the share page's state, from one load) and this site's own address, for
 // writing a household's whole link into the words to send.
 
-/**
- * This site's address as the browser asked for it: "https://etoile.app", "http://localhost:3000".
- * Only used to show the organizer her own links. A host that does not look like one falls back
- * to the public address.
- */
-export async function requestOrigin(): Promise<string> {
-  const h = await headers();
-  const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").split(",")[0].trim();
-  if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return `https://${BRAND.domain}`;
-  const local = /^(localhost|127\.0\.0\.1)(:|$)/.test(host);
-  const sent = (h.get("x-forwarded-proto") ?? "").split(",")[0].trim();
-  const proto = sent === "http" || sent === "https" ? sent : local ? "http" : "https";
-  return `${proto}://${host}`;
-}
+// This site's own address lives with the rest of what a share page needs (decision 14): it is
+// re-exported here because older imports of this feature read it from this file.
+export { requestOrigin };
 
 export type PeopleScreen = {
   user: Awaited<ReturnType<typeof requireUser>>;

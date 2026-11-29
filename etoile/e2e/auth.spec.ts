@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  authForm,
   authFormAlert,
   emailField,
   freshAccount,
@@ -163,7 +164,9 @@ test("signing up twice with one email is refused", async ({ page }) => {
 
   await page.goto("/sign-up");
   await submitSignUp(page, { name: "Someone Else", email: account.email.toUpperCase(), password: "another long password" });
-  await expect(authFormAlert(page)).toHaveText("An account with this email already exists. Sign in instead.");
+  // said once, under the field it is about (and spoken: the sentence is an alert)
+  await expect(authFormAlert(page)).toHaveText("An account with this email already exists.");
+  await expect(emailField(page)).toHaveAttribute("aria-invalid", "true");
   await expect(page).toHaveURL("/sign-up");
   // What was typed is still there, except the password.
   await expect(nameFields(page)).toHaveValue("Someone Else");
@@ -174,7 +177,13 @@ test("sign-up refuses a password that is too easy to guess", async ({ page }) =>
   await page.goto("/sign-up");
   const account = freshAccount();
   await submitSignUp(page, { ...account, password: "qwertyuiop" });
+  // one sentence, under the Password field, and nowhere else on the page (findings A7 and D30:
+  // it used to be shown under the field and again, in bold, above the button)
   await expect(authFormAlert(page)).toHaveText("That password is too easy to guess. Try a few words together.");
+  await expect(page.getByText("That password is too easy to guess", { exact: false })).toHaveCount(1);
+  await expect(passwordFields(page)).toHaveAttribute("aria-invalid", "true");
+  const describedBy = await passwordFields(page).getAttribute("aria-describedby");
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText("That password is too easy to guess. Try a few words together.");
   await expect(page).toHaveURL("/sign-up");
   expect(await hasSessionCookie(page)).toBe(false);
   // The same account with a real password goes through.
@@ -182,16 +191,34 @@ test("sign-up refuses a password that is too easy to guess", async ({ page }) =>
   await expect(homeHeading(page)).toBeVisible();
 });
 
-test("sign-up says what is wrong with each field", async ({ page }) => {
+test("sign-up says what is wrong with each field, once, in the app's own words", async ({ page }) => {
   await page.goto("/sign-up");
-  // The browser's own checks (required, type=email, minlength) come first; switch them off to
-  // see what the server says, as it would for a browser without them.
-  await page.locator("form").evaluate((form: HTMLFormElement) => (form.noValidate = true));
+  // The browser's own bubbles ("Please lengthen this text to 10 characters or more") are
+  // switched off by the form itself: the server checks the same things and answers in a
+  // sentence under each field (finding F52).
+  await expect(authForm(page)).toBeVisible();
+  expect(await authForm(page).evaluate((form: HTMLFormElement) => form.noValidate)).toBe(true);
   await submitSignUp(page, { name: "Short Password", email: "not-an-email", password: "short" });
-  await expect(page.getByText("Enter a valid email address")).toHaveCount(2); // beside the field and in the summary
-  await expect(page.getByText("Use at least 10 characters")).toBeVisible();
+  await expect(page.getByText("Enter a valid email address.")).toHaveCount(1); // beside the field, and not again above the button
+  await expect(page.getByText("Use at least 10 characters.")).toHaveCount(1);
   await expect(emailField(page)).toHaveAttribute("aria-invalid", "true");
   await expect(nameFields(page)).toHaveValue("Short Password");
+  // each sentence is an alert of its own, so a screen reader says it the moment it appears
+  await expect(authFormAlert(page)).toHaveText(["Enter a valid email address.", "Use at least 10 characters."]);
+
+  // every field empty: three sentences, three fields marked, and still nothing said twice
+  await page.goto("/sign-up");
+  await expect(authForm(page)).toBeVisible();
+  await passwordFields(page).press("Enter");
+  await expect(authFormAlert(page)).toHaveText(["Enter your name.", "Enter a valid email address.", "Use at least 10 characters."]);
+  await expect(page.getByText("Enter your name.")).toHaveCount(1);
+});
+
+test("sign-in keeps its one line above the button: a wrong password belongs to no field", async ({ page }) => {
+  await page.goto("/sign-in");
+  await submitSignIn(page, { email: "nobody-here@example.com", password: "not the password at all" });
+  await expect(authFormAlert(page)).toHaveText("That email or password is not right. Check them and try again.");
+  await expect(authForm(page).locator('[aria-invalid="true"]')).toHaveCount(0);
 });
 
 test("pages that need an account send a signed-out visitor to sign-in, and back afterwards", async ({ page }) => {
@@ -390,9 +417,26 @@ test("the shared steps survive a restyle of the auth form", async ({ page }) => 
 
 test("the landing and account pages are in the app's look", async ({ page }) => {
   await page.goto("/");
-  // The idea in one sentence, the plate with the first constellation, one filled button.
+  // The idea in one line, then what the app does in one sentence (finding D25: a visitor could
+  // not tell what it was for), a plate that shows the idea, one filled button.
   await expect(page.getByText("Every trip is a constellation.")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Your first constellation" })).toBeVisible();
+  await expect(page.getByText("flights, a place to stay, who’s coming, and one page to share with everyone.", { exact: false })).toBeVisible();
+  // The plate is a real figure with names on it and lines between the ones who said yes,
+  // never a lone sparkle; the metaphor is said once, there.
+  const plate = page.getByRole("region", { name: "What a plan looks like" });
+  await expect(plate).toBeVisible();
+  await expect(plate.getByText("Every yes lights a star.")).toBeVisible();
+  await expect(page.getByText("lights a star", { exact: false })).toHaveCount(1);
+  for (const name of ["Lydia", "Nora", "Megan", "Tom", "Ben"]) await expect(plate.locator("svg text", { hasText: name })).toHaveCount(1);
+  expect(await plate.locator(".cs-line").count()).toBeGreaterThan(4);
+  // Three plain lines about what she gets; none of them is a button or a link.
+  const gets = page.getByRole("list", { name: "What Étoile does" });
+  await expect(gets.getByRole("listitem")).toHaveCount(3);
+  await expect(gets).toContainText("Book through the sites you know.");
+  await expect(gets).toContainText("One page for the family.");
+  await expect(gets).toContainText("The time and weather where everyone is.");
+  await expect(gets.locator("a, button")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Create an account" })).toBeVisible();
   const fonts = await page.evaluate(async () => {
     await document.fonts.ready;
     return {
@@ -427,14 +471,14 @@ test("the landing and account pages are in the app's look", async ({ page }) => 
 
 test("a mistake is explained beside its field in a sentence, not by colour", async ({ page }) => {
   await page.goto("/sign-up");
-  await page.locator("form").evaluate((form: HTMLFormElement) => (form.noValidate = true));
   await submitSignUp(page, { name: "Short Password", email: "not-an-email", password: "short" });
   const email = emailField(page);
   await expect(email).toHaveAttribute("aria-invalid", "true");
-  // The sentence is tied to the field for a screen reader …
+  // The sentence is tied to the field for a screen reader, and spoken when it appears …
   const describedBy = await email.getAttribute("aria-describedby");
   expect(describedBy).toBeTruthy();
-  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText("Enter a valid email address");
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText("Enter a valid email address.");
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveAttribute("role", "alert");
   // … and the field's edge is ink, the same ink as the words: no red anywhere.
   const colours = await page.evaluate((id) => {
     const message = document.getElementById(id!)!;
@@ -565,12 +609,23 @@ test("a guided flow stands alone: the tabs step aside, and come back afterwards"
       return !!nav && getComputedStyle(nav).display !== "none";
     });
 
-  // Before any script has run, the server's own HTML already hides the tabs on a flow.
-  const plain = await browser.newContext({ javaScriptEnabled: false });
+  // Before the page's scripts have run, the server's own HTML already hides the tabs on a flow.
+  // (The app's scripts are held back, not switched off: with scripts off altogether the page
+  // shows its one sentence and nothing else, tabs included.)
+  const plain = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await plain.route("**/_next/static/**/*.js", (route) => route.abort());
   const still = await plain.newPage();
-  await still.goto("/dev/kit/shell/flow");
+  await still.goto("/dev/kit/shell/flow", { waitUntil: "domcontentloaded" });
+  await expect(still.getByRole("heading", { name: "When do you need the car?", level: 1 })).toBeVisible();
   expect(await tabsShown(still)).toBe(false);
-  await still.goto("/dev/kit/shell");
+  await still.goto("/dev/kit/shell", { waitUntil: "domcontentloaded" });
+  await expect(still.getByRole("heading", { name: "A screen with tabs", level: 1 })).toBeVisible();
+  expect(await tabsShown(still)).toBe(true);
+  // a list tool: no tab bar on a phone, from the first frame; the rail on a computer
+  await still.goto("/dev/kit/shell/list", { waitUntil: "domcontentloaded" });
+  await expect(still.getByRole("heading", { name: "Nine days, hour by hour.", level: 1 })).toBeVisible();
+  expect(await tabsShown(still)).toBe(false);
+  await still.setViewportSize({ width: 1280, height: 900 });
   expect(await tabsShown(still)).toBe(true);
   await plain.close();
 

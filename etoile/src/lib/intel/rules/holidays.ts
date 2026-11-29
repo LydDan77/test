@@ -19,7 +19,7 @@ import type { BriefingSource, PlanSignals } from "../briefing-types";
 import { DATA_SOURCES } from "../sources";
 import { isUnitedStates } from "./context";
 import { planSource, type PlanFacts, type RuleItem } from "./types";
-import { clip, joinWords } from "./words";
+import { joinWords } from "./words";
 
 export type HolidaysInput = Pick<PlanFacts, "plan" | "now" | "today" | "phase" | "daysToStart" | "holiday" | "readiness">;
 
@@ -114,7 +114,7 @@ export function holidaysRule(facts: HolidaysInput, holidays: PlanSignals["holida
         severity: "info",
         // Told once a month out; put away, it comes back three days before the holiday.
         bucket: { rank: near ? 2 : 1, label: near ? "holiday within three days" : "holiday during the stay" },
-        headline: clip(headline, 110),
+        headline,
         detail: closureWords(ahead, unitedStates),
         explain: `${plan.destination?.name ?? "The place you are going"} keeps ${ahead.length === 1 ? "a public holiday" : "public holidays"} while you are there.`,
         affects: { date: first.date, ...(plan.destination ? { place: plan.destination.name } : {}) },

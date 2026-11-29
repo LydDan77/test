@@ -9,10 +9,9 @@ import type { Plan, Site } from "@/db/schema";
 import { defaultUnpublishOn } from "@/features/plans/internal";
 import { fail, formText, ok, type ActionResult } from "@/lib/action";
 import { requirePlan, requireUser } from "@/lib/auth";
-import { sitePublicAddress } from "@/lib/brand";
 import { GUESTS_ONLY_SECTION_TYPES, isSiteLive, readSectionContent, rsvpQuestionsSchema, siteSectionsSchema, type RsvpQuestion, type SiteSection } from "@/lib/domain";
 import { SITE_SECTION_TYPES, WHO_IS_COMING_LEVELS } from "@/lib/domain/enums";
-import { PASSCODE_MAX_LENGTH, PASSCODE_MIN_LENGTH, setSitePasscode } from "@/lib/guest";
+import { PASSCODE_DIGITS_MIN_LENGTH, PASSCODE_MAX_LENGTH, PASSCODE_MIN_LENGTH, addressIsHeld, holdAddress, pageAddress, requestOrigin, setSitePasscode } from "@/lib/guest";
 import { newId } from "@/lib/ids";
 import { slugProblem, slugify } from "@/lib/slugs";
 import { addDays, compareDates, isLocalDate, localDateOf } from "@/lib/time";
@@ -259,18 +258,20 @@ export async function saveReplySettings(_prev: ActionResult | null, formData: Fo
 
 export type AddressResult = ActionResult<{ slug: string; address: string; same: boolean }>;
 
-async function addressProblem(planId: string, typed: string): Promise<{ slug: string; sentence: string | null; same: boolean }> {
+async function addressProblem(plan: Plan, typed: string, origin: string): Promise<{ slug: string; sentence: string | null; same: boolean }> {
   const slug = slugify(typed);
   const problem = slugProblem(slug);
-  if (problem) return { slug, sentence: addressSentence(problem, slug), same: false };
+  if (problem) return { slug, sentence: addressSentence(problem, slug, origin), same: false };
   const db = await getDb();
   const [taken] = await db
     .select({ id: schema.sites.id })
     .from(schema.sites)
-    .where(and(eq(schema.sites.slug, slug), ne(schema.sites.planId, planId)))
+    .where(and(eq(schema.sites.slug, slug), ne(schema.sites.planId, plan.id)))
     .limit(1);
-  if (taken) return { slug, sentence: addressSentence("taken", slug), same: false };
-  const [mine] = await db.select({ slug: schema.sites.slug }).from(schema.sites).where(eq(schema.sites.planId, planId)).limit(1);
+  // An address somebody else gave up lately reads as taken too: links to it are still out
+  // there, in a group chat or on a fridge, and must not start opening a stranger's page (S17).
+  if (taken || (await addressIsHeld(slug, plan.ownerId))) return { slug, sentence: addressSentence("taken", slug, origin), same: false };
+  const [mine] = await db.select({ slug: schema.sites.slug }).from(schema.sites).where(eq(schema.sites.planId, plan.id)).limit(1);
   return { slug, sentence: null, same: mine?.slug === slug };
 }
 
@@ -282,21 +283,24 @@ export async function checkPageAddress(_prev: AddressResult | null, formData: Fo
   const own = await ownPage(formData);
   const typed = formText(formData, "address").slice(0, 200);
   if (!own) return fail(NO_PAGE, { values: { address: typed } });
-  const checked = await addressProblem(own.plan.id, typed);
+  const origin = await requestOrigin();
+  const checked = await addressProblem(own.plan, typed, origin);
   if (checked.sentence) return fail(checked.sentence, { fieldErrors: { address: [checked.sentence] }, values: { address: typed } });
-  return ok({ slug: checked.slug, address: sitePublicAddress(checked.slug), same: checked.same });
+  return ok({ slug: checked.slug, address: pageAddress(origin, checked.slug).shown, same: checked.same });
 }
 
 /**
  * Changes the page's address. Every link already sent, each household's own included, starts
- * with the address, so they all change with it. Fields: planId, address.
+ * with the address, so they all change with it. The address it had is kept out of anybody
+ * else's reach for 90 days (she can take it back herself at any time). Fields: planId, address.
  */
 export async function savePageAddress(_prev: AddressResult | null, formData: FormData): Promise<AddressResult> {
   const own = await ownPage(formData);
   const typed = formText(formData, "address").slice(0, 200);
   const values = { address: typed };
   if (!own) return fail(NO_PAGE, { values });
-  const checked = await addressProblem(own.plan.id, typed);
+  const origin = await requestOrigin();
+  const checked = await addressProblem(own.plan, typed, origin);
   if (checked.sentence) return fail(checked.sentence, { fieldErrors: { address: [checked.sentence] }, values });
   if (!checked.same) {
     const db = await getDb();
@@ -305,12 +309,13 @@ export async function savePageAddress(_prev: AddressResult | null, formData: For
     } catch (error) {
       // Someone took it between the check and the save: the unique index has the last word.
       if (!isUniqueViolation(error)) throw error;
-      const sentence = addressSentence("taken", checked.slug);
+      const sentence = addressSentence("taken", checked.slug, origin);
       return fail(sentence, { fieldErrors: { address: [sentence] }, values });
     }
+    await holdAddress(own.site.slug, own.plan.ownerId);
   }
   refresh();
-  return ok({ slug: checked.slug, address: sitePublicAddress(checked.slug), same: checked.same });
+  return ok({ slug: checked.slug, address: pageAddress(origin, checked.slug).shown, same: checked.same });
 }
 
 // --- the passcode -----------------------------------------------------------------------------------
@@ -334,13 +339,15 @@ export async function savePagePasscode(_prev: ActionResult | null, formData: For
   if (!result.ok) {
     const sentence =
       result.reason === "too_short"
-        ? `Use at least ${PASSCODE_MIN_LENGTH} letters or numbers.`
-        : result.reason === "too_long"
-          ? `Use ${PASSCODE_MAX_LENGTH} letters or fewer.`
-          : result.reason === "busy"
-            ? "We’re busy for a moment. Try again in a few seconds."
-            : NO_PAGE;
-    return fail(sentence, result.reason === "too_short" || result.reason === "too_long" ? { fieldErrors: { passcode: [sentence] } } : {});
+        ? `Use at least ${PASSCODE_MIN_LENGTH} letters or numbers. A short one is easy to guess.`
+        : result.reason === "digits_only"
+          ? `Add a letter or two, or use at least ${PASSCODE_DIGITS_MIN_LENGTH} numbers. A date or a house number is the first thing anyone tries.`
+          : result.reason === "too_long"
+            ? `Use ${PASSCODE_MAX_LENGTH} letters or fewer.`
+            : result.reason === "busy"
+              ? "We’re busy for a moment. Try again in a few seconds."
+              : NO_PAGE;
+    return fail(sentence, result.reason === "too_short" || result.reason === "digits_only" || result.reason === "too_long" ? { fieldErrors: { passcode: [sentence] } } : {});
   }
   refresh();
   return ok();

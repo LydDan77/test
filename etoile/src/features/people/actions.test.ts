@@ -454,3 +454,74 @@ describe("arrivals typed in by hand", () => {
     await expect(recordReply(null, form({ planId, personId: lydiaPersonId, reply: "no" }))).rejects.toThrow("NOT_FOUND");
   });
 });
+
+describe("a pasted list of attendees (T9, T10)", () => {
+  let workPlanId: string;
+  beforeAll(async () => {
+    const [plan] = await t.db
+      .insert(schema.plans)
+      .values({ ownerId: lydiaId, template: "work", workMode: "event", title: "Q1 Kickoff", origin: home, destination: orlando, tz: orlando.tz, startDate: "2027-01-12", endDate: "2027-01-15" })
+      .returning();
+    workPlanId = plan.id;
+    const [mine] = await t.db.insert(schema.parties).values({ planId: plan.id, name: "Lydia Hartley", sortOrder: 0 }).returning();
+    await t.db.insert(schema.people).values({ planId: plan.id, partyId: mine.id, name: "Lydia Hartley", role: "organizer", rsvpStatus: "yes" });
+  });
+
+  it("makes each line a person on their own, with their own link, on a work plan", async () => {
+    const names = ["محمد بن عبد الله الهاشمي", "Priya Shah", "Marcus Lee", "Dana Okafor <dana@example.com>"];
+    const result = await addPeople(null, form({ planId: workPlanId, names: names.join("\n") }));
+    expect(result).toMatchObject({ ok: true, made: 4, added: ["محمد بن عبد الله الهاشمي", "Priya Shah", "Marcus Lee", "Dana Okafor"] });
+    const parties = (await partiesOf(workPlanId)).filter((party) => party.name !== "Lydia Hartley");
+    // Four people, four of their own: never one team named after the first.
+    expect(parties.map((party) => party.name).sort()).toEqual(["Dana Okafor", "Marcus Lee", "Priya Shah", "محمد بن عبد الله الهاشمي"].sort());
+    expect(new Set(parties.map((party) => party.guestToken)).size).toBe(4);
+    const people = (await peopleOf(workPlanId)).filter((person) => person.role !== "organizer");
+    expect(new Set(people.map((person) => person.partyId)).size).toBe(4);
+    for (const person of people) expect(parties.find((party) => party.id === person.partyId)?.name).toBe(person.name);
+    expect(people.find((person) => person.name === "Dana Okafor")?.email).toBe("dana@example.com");
+  });
+
+  it("makes one team of them when she says they travel together", async () => {
+    const result = await addPeople(null, form({ planId: workPlanId, names: "Jules Martin\nKenji Sato\nWen Li", together: "1", suggestedName: "Jules, Kenji and Wen" }));
+    expect(result).toMatchObject({ ok: true, made: 1, partyName: "Jules, Kenji and Wen" });
+    if (!result.ok) return;
+    const team = (await peopleOf(workPlanId)).filter((person) => person.partyId === result.partyId);
+    expect(team.map((person) => person.name).sort()).toEqual(["Jules Martin", "Kenji Sato", "Wen Li"]);
+  });
+
+  it("keeps a line one person whatever punctuation is in it, and turns “Last, First” round", async () => {
+    const result = await addPeople(null, form({ planId: workPlanId, names: 'Robert"); DROP TABLE people;--\nHaddad, Omar\nJohn Smith, Jr.' }));
+    expect(result).toMatchObject({ ok: true, made: 3, added: ['Robert"); DROP TABLE people;--', "Omar Haddad", "John Smith Jr."] });
+  });
+
+  it("keeps the names typed together as one household at a family get-together, under the name the form promised", async () => {
+    const result = await addPeople(null, form({ planId, names: "Bernadette Roy\nD’Arcy Roy\nMaxine Vale\nLydia Hartley", suggestedName: "Bernadette’s household" }));
+    // Lydia is already on the list: three are added, and the name is the one that was promised.
+    expect(result).toMatchObject({ ok: true, made: 1, partyName: "Bernadette’s household", added: ["Bernadette Roy", "D’Arcy Roy", "Maxine Vale"], skipped: ["Lydia Hartley"] });
+  });
+
+  it("never names a household after an emoji (F30)", async () => {
+    const result = await addPeople(null, form({ planId, names: "Grandma June 🎂" }));
+    expect(result).toMatchObject({ ok: true, partyName: "Grandma June", added: ["Grandma June 🎂"] });
+    const pair = await addPeople(null, form({ planId, names: "Mia Kowalski 🦄\nSam Kowalski ⚽" }));
+    expect(pair).toMatchObject({ ok: true, partyName: "Kowalski household" });
+  });
+
+  it("counts someone added to her own household as coming with her: nobody to send a link to (F30)", async () => {
+    const result = await addPeople(null, form({ planId, partyId: hostPartyId, names: "Mia Hartley\nSam Hartley" }));
+    expect(result).toMatchObject({ ok: true, made: 0 });
+    const kids = (await peopleOf(planId)).filter((person) => person.name === "Mia Hartley" || person.name === "Sam Hartley");
+    expect(kids.map((person) => [person.rsvpStatus, person.rsvpVia])).toEqual([["yes", "organizer"], ["yes", "organizer"]]);
+  });
+});
+
+describe("a travel day far from the trip (F17)", () => {
+  it("is refused with the trip's own dates, and a day just before or after is fine", async () => {
+    const { party } = await household("The Álvarez household", ["Inés Álvarez", "Leo Álvarez"], "yes");
+    const tooEarly = await saveArrival(null, form({ planId, partyId: party.id, direction: "arrival", mode: "flight", date: "2026-11-01", time: "15:40", flight: "", from: "", rideNeed: "" }));
+    expect(tooEarly).toMatchObject({ ok: false, error: "That’s a long way from the trip (Dec 19–27). Check the day.", fieldErrors: { date: [expect.any(String)] } });
+    expect((await arrivalsOf(planId)).filter((arrival) => arrival.partyId === party.id)).toEqual([]);
+    expect(await saveArrival(null, form({ planId, partyId: party.id, direction: "departure", mode: "drive", date: "2027-03-01", time: "", flight: "", from: "", rideNeed: "" }))).toMatchObject({ ok: false });
+    expect(await saveArrival(null, form({ planId, partyId: party.id, direction: "arrival", mode: "drive", date: "2026-12-17", time: "16:00", flight: "", from: "", rideNeed: "" }))).toMatchObject({ ok: true });
+  });
+});

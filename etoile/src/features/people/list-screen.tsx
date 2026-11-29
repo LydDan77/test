@@ -4,7 +4,8 @@ import { Section, SectionHead, SectionSub } from "@/components/ui/section";
 import { capitalize } from "@/lib/templates";
 import { ArrivalsSection, WayHomeSection } from "./arrivals-section";
 import type { PeopleScreen } from "./load";
-import { HouseholdCards, PeopleFlow, peopleAfter } from "./parts";
+import { FromGuestsSection } from "./from-guests";
+import { HouseholdCards, PeopleFlow } from "./parts";
 import { JustMeButton } from "./small-controls";
 
 // Who's coming: one sentence ("7 of 9 are coming. Dana and Chris haven't replied."), the one
@@ -24,7 +25,6 @@ export function PeopleListScreen({ screen }: { screen: PeopleScreen }) {
       back="trip"
       title={model.sentence.title}
       lead={model.sentence.lead}
-      after={peopleAfter(screen)}
       action={
         action ? (
           <Button kind="primary" size="main" href={action.href} icon={ICONS[action.icon]} iconEnd={action.icon === "add" ? undefined : ArrowRight}>
@@ -60,6 +60,7 @@ export function PeopleListScreen({ screen }: { screen: PeopleScreen }) {
         </div>
       </Section>
 
+      <FromGuestsSection screen={screen} />
       <ArrivalsSection screen={screen} />
       <WayHomeSection screen={screen} />
     </PeopleFlow>

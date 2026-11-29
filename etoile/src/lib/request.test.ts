@@ -7,7 +7,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
 }));
 
-import { UNKNOWN_ADDRESS, clientIp, clientIpFrom, normalizeAddress, platformTimeZone, pretendNowFrom } from "./request";
+import { UNKNOWN_ADDRESS, clientIp, clientIpFrom, normalizeAddress, platformTimeZone, pretendNowFrom, pretendTimeAllowed } from "./request";
 
 const reader = (values: Record<string, string>) => ({ get: (name: string) => values[name.toLowerCase()] ?? null });
 
@@ -122,6 +122,30 @@ describe("pretendNowFrom", () => {
   it("answers null for anything else", () => {
     for (const value of ["", "tomorrow", "2026-12-19", "2026-12-19T15:00:00", "1766156400000", "%E0%A4%A", "2026-13-45T99:00:00Z"]) {
       expect(pretendNowFrom(value), value).toBeNull();
+    }
+  });
+});
+
+describe("the pretend-time switch (finding S14)", () => {
+  it("is on outside production, and off in a deployed app", () => {
+    expect(pretendTimeAllowed({ NODE_ENV: "development" })).toBe(true);
+    expect(pretendTimeAllowed({ NODE_ENV: "test" })).toBe(true);
+    expect(pretendTimeAllowed({ NODE_ENV: "production" })).toBe(false);
+    expect(pretendTimeAllowed({ NODE_ENV: "production", E2E_TIME_TRAVEL: "0" })).toBe(false);
+  });
+
+  it("can be switched on for a production build under test, says so loudly once, and is ignored on Vercel like the other test switches", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // A switch left on by mistake on a hosted site changes nothing: no visitor may choose the day.
+      expect(pretendTimeAllowed({ NODE_ENV: "production", E2E_TIME_TRAVEL: "1", VERCEL: "1" })).toBe(false);
+      expect(warn).not.toHaveBeenCalled();
+      expect(pretendTimeAllowed({ NODE_ENV: "production", E2E_TIME_TRAVEL: "1" })).toBe(true);
+      expect(pretendTimeAllowed({ NODE_ENV: "production", E2E_TIME_TRAVEL: "1" })).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain("E2E_TIME_TRAVEL=1 in a production build");
+    } finally {
+      warn.mockRestore();
     }
   });
 });

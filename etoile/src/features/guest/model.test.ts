@@ -80,10 +80,9 @@ describe("a guest’s page", () => {
       ["Fri", "Dec 25", "Christmas morning brunch"],
       ["Sat", "Dec 26", "Beach day"],
     ]);
-    // A timed day carries its time; an untimed one her own words.
-    expect(section(page, "schedule")!.rows[2]).toMatchObject({ at: { tz: "America/New_York" }, sub: null, kind: "food" });
+    // A timed day carries its time, and every day the line she wrote about it.
+    expect(section(page, "schedule")!.rows[2]).toMatchObject({ at: { tz: "America/New_York" }, sub: expect.stringContaining("long table"), kind: "food" });
     expect(section(page, "schedule")!.rows[4]).toMatchObject({ at: null, kind: "water" });
-    expect(page.clock).toMatchObject({ weather: true });
     expect(page.reply).toMatchObject({ open: true, asks: { diet: true, arrival: true, ride: true }, questions: [] });
   });
 
@@ -158,6 +157,159 @@ describe("a guest’s page", () => {
     expect(later).toMatchObject({ over: true, reply: { open: false }, clock: null });
     expect(later.plate.moonLine).toBeNull();
     expect(section(later, "weather")).toBeUndefined();
+  });
+});
+
+describe("what a row of the plan says (F12)", () => {
+  const withParty = (data: PlanData): PlanData => {
+    const base = data.items.find((item) => item.title === "Christmas Eve dinner")!;
+    const party = {
+      ...base,
+      id: "item-party-01",
+      title: "Grandma June’s 80th birthday party",
+      startsAt: new Date("2026-12-20T19:00:00Z"),
+      endsAt: new Date("2026-12-20T22:00:00Z"),
+      localDate: "2026-12-20",
+      allDay: false,
+      visibility: "public" as const,
+      place: { kind: "venue" as const, name: "Grandma June’s house, 412 N 21st Ave E, Duluth", tz: "America/New_York" },
+      description: "Cake at 3. Bring a photo of you and June for the board.",
+    };
+    return { ...data, items: [...data.items, party] };
+  };
+  const partyRow = (page: SharePageModel) => section(page, "schedule")!.rows.find((row) => row.id === "item-party-01")!;
+
+  it("gives a guest the place, the end time and her line", () => {
+    const row = partyRow(guestPage("Dana and Chris", withParty));
+    expect(row).toMatchObject({
+      at: { at: "2026-12-20T19:00:00.000Z", tz: "America/New_York" },
+      until: { at: "2026-12-20T22:00:00.000Z" },
+      where: "Grandma June’s house, 412 N 21st Ave E, Duluth",
+      sub: "Cake at 3. Bring a photo of you and June for the board.",
+    });
+  });
+
+  it("gives anyone with only the address the place by name and town, never its street (S2)", () => {
+    const page = anyonesPage(withParty);
+    expect(partyRow(page)).toMatchObject({ where: "Grandma June’s house, Duluth", sub: expect.stringContaining("Cake at 3") });
+    expect(JSON.stringify(page)).not.toContain("412");
+    expect(JSON.stringify(page)).not.toContain("21st");
+  });
+
+  it("keeps a long line to its first sentence, and never drops it", () => {
+    const long = (data: PlanData): PlanData => {
+      const made = withParty(data);
+      return { ...made, items: made.items.map((item) => (item.id === "item-party-01" ? { ...item, description: `Cake at 3. ${"Then a very long afternoon of stories. ".repeat(8)}` } : item)) };
+    };
+    expect(partyRow(guestPage("Dana and Chris", long)).sub).toBe("Cake at 3.");
+  });
+});
+
+describe("names hidden on the page (S5)", () => {
+  const hiddenWithArrivals = (data: PlanData): PlanData => {
+    const has = data.site!.sections.some((part) => part.type === "arrivals");
+    const sections = has ? data.site!.sections.map((part) => (part.type === "arrivals" ? { ...part, enabled: true } : part)) : [...data.site!.sections, { type: "arrivals" as const, enabled: true, visibility: "guests" as const, content: {} }];
+    return { ...data, site: { ...data.site!, whoIsComing: "hidden", sections } };
+  };
+
+  it("names this household’s own people and the host, and nobody else, anywhere on the page", () => {
+    const page = guestPage("Dana and Chris", hiddenWithArrivals);
+    expect(section(page, "who")).toBeUndefined();
+    const bring = section(page, "bring")!;
+    expect(bring.items.find((item) => item.title === "Board games")).toMatchObject({ state: "taken", line: "Someone’s bringing these" });
+    const arrivals = section(page, "arrivals")!;
+    expect(arrivals.rows.length).toBeGreaterThan(0);
+    expect(arrivals.rows.map((row) => row.who)).toContain("A household from Seattle");
+    // Everything this page works out from the guest list. (What the host typed herself, "Hosted by
+    // Lydia and Rob" and "Who to ask", is hers to say.)
+    const text = JSON.stringify({ ...page, sections: page.sections.filter((part) => part.type !== "contact" && part.type !== "details") });
+    for (const other of ["Ruth", "Walt", "Rob", "Theo", "June", "Wes"]) expect(text, other).not.toContain(other);
+    // Their own names and the host's are still there.
+    expect(page.plate.stars.filter((star) => star.name).map((star) => star.name).sort()).toEqual(["Chris", "Dana"]);
+    expect(page.host).toBe("Lydia");
+  });
+
+  it("offers no name form to a visitor without a link: it would confirm a guess", () => {
+    expect(guestPage("Dana and Chris", hiddenWithArrivals).reply.byName).toBe(false);
+    expect(anyonesPage((data) => ({ ...data, site: { ...data.site!, whoIsComing: "hidden" } })).reply.byName).toBe(false);
+    expect(anyonesPage().reply.byName).toBe(true);
+  });
+
+  it("still names everyone where names are shown", () => {
+    const page = guestPage("Dana and Chris", (data) => ({ ...hiddenWithArrivals(data), site: { ...hiddenWithArrivals(data).site!, whoIsComing: "first_names" } }));
+    expect(section(page, "arrivals")!.rows.map((row) => row.who)).toContain("Ruth and Walt");
+    expect(section(page, "bring")!.items.find((item) => item.title === "Board games")!.line).toBe("Ruth’s bringing these");
+  });
+});
+
+describe("a guest who has answered (F42, F43)", () => {
+  const replies = (answers: Record<string, "yes" | "no" | "maybe">) => (data: PlanData): PlanData => ({ ...data, people: data.people.map((person) => (answers[person.name] ? { ...person, rsvpStatus: answers[person.name] } : person)) });
+
+  it("rings the star of whoever has not answered, and only theirs", () => {
+    const page = guestPage("Dana and Chris", replies({ "Chris Okafor": "yes" }));
+    const you = page.plate.stars.filter((star) => star.you);
+    expect(you).toHaveLength(1);
+    expect(you[0]).toMatchObject({ name: "Dana", state: "next" });
+  });
+
+  it("never rings the star of someone who said no or maybe: the ring means “not replied yet”", () => {
+    const mixed = guestPage("Dana and Chris", replies({ "Chris Okafor": "yes", "Dana Hartley": "no" }));
+    // "You" stays on the one who is coming; the other's star is plain hollow.
+    expect(mixed.plate.stars.find((star) => star.you)).toMatchObject({ name: "Chris", state: "lit" });
+    expect(mixed.plate.stars.find((star) => star.name === "Dana")).toMatchObject({ state: "hollow" });
+    expect(mixed.plate.stars.some((star) => star.state === "next")).toBe(false);
+    for (const answer of ["no", "maybe"] as const) {
+      const page = guestPage("Dana and Chris", replies({ "Chris Okafor": answer, "Dana Hartley": answer }));
+      expect(page.plate.stars.some((star) => star.state === "next"), answer).toBe(false);
+      expect(page.plate.stars.filter((star) => star.you)).toHaveLength(1);
+    }
+  });
+
+  it("says the day to reply by before they answer, beside the buttons", () => {
+    const withDay = (data: PlanData): PlanData => ({ ...data, site: { ...data.site!, replyDeadline: "2026-12-10" } });
+    const page = guestPage("Dana and Chris", withDay);
+    expect(page.reply.byDay).toBe("Thu Dec 10");
+    expect(replyNote({ members: page.household!.members, coming: 7, total: 9, open: true, identified: true, byDay: page.reply.byDay })).toEqual(["7 of 9 are coming so far.", "Say yes by Thu Dec 10 and your star comes on."]);
+    expect(replyNote({ members: [], coming: 7, total: 9, open: true, identified: false, byDay: "Thu Dec 10" })[1]).toBe("Tell us who you are to reply by Thu Dec 10.");
+    expect(replyNote({ members: [], coming: 7, total: 9, open: true, identified: false, byName: false })[1]).toBe("Open your own link to reply.");
+    // Once the day has passed it is not said.
+    expect(guestPage("Dana and Chris", (data) => ({ ...data, site: { ...data.site!, replyDeadline: "2026-11-20" } })).reply.byDay).toBeNull();
+  });
+
+  it("shows the pickup the organizer planned, not “a ride is being arranged”", () => {
+    const planned = (data: PlanData): PlanData => {
+      const lydia = data.people.find((person) => person.role === "organizer")!;
+      const seattle = data.parties.find((candidate) => candidate.name === "The Seattle Hartleys")!;
+      const arrival = data.arrivals.find((row) => row.partyId === seattle.id && row.direction === "arrival")!;
+      const base = data.bookings[0];
+      const ride = { ...base, id: "ride-pickup-01", kind: "ride" as const, status: "planned" as const, title: "Airport pickup", personIds: [], details: { kind: "ride" as const, rideType: "personal_pickup" as const, driverPersonId: lydia.id, passengerIds: [], arrivalIds: [arrival.id] } };
+      return { ...data, bookings: [...data.bookings, ride], arrivals: data.arrivals.map((row) => (row.id === arrival.id ? { ...row, rideNeed: "needs_ride" as const, driverPersonId: null, rideBookingId: ride.id } : row)) };
+    };
+    expect(guestPage("The Seattle Hartleys", planned).yours!.there!.rideLine).toBe("Lydia is picking you up");
+  });
+});
+
+describe("the clock (F40)", () => {
+  const switches = (on: Record<string, boolean>) => (data: PlanData): PlanData => {
+    let sections = data.site!.sections.map((part) => (part.type in on ? { ...part, enabled: on[part.type] } : part));
+    for (const type of Object.keys(on)) if (!sections.some((part) => part.type === type)) sections = [...sections, { type: type as "local_time", enabled: on[type], visibility: "everyone" as const, content: {} }];
+    return { ...data, site: { ...data.site!, sections } };
+  };
+
+  it("is headed by the town, or by a house’s own name, never by a whole address line", () => {
+    const on = switches({ local_time: true });
+    expect(guestPage("Dana and Chris", on).clock).toMatchObject({ label: "Right now in Orlando" });
+    const typed = (data: PlanData): PlanData => ({ ...on(data), plan: { ...data.plan, destination: { kind: "venue", name: "Grandma Ruth’s house, 12 Elm Street, Springfield", tz: "America/Chicago" } } });
+    expect(guestPage("Dana and Chris", typed).clock).toMatchObject({ label: "Right now at Grandma Ruth’s house" });
+    expect(anyonesPage(typed).clock).toMatchObject({ label: "Right now at Grandma Ruth’s house" });
+    expect(JSON.stringify(anyonesPage(typed))).not.toContain("12 Elm");
+  });
+
+  it("follows its own switch, “The time there”, and nothing else", () => {
+    expect(anyonesPage(switches({ local_time: false, weather: true })).clock).toBeNull();
+    expect(section(anyonesPage(switches({ local_time: false, weather: true })), "weather")).toBeDefined();
+    expect(anyonesPage(switches({ local_time: true, weather: false })).clock).toMatchObject({ weather: false });
+    expect(anyonesPage(switches({ local_time: true, weather: true })).clock).toMatchObject({ weather: true });
   });
 });
 
@@ -281,5 +433,26 @@ describe("previewSharePage", () => {
     expect(previewSharePage(view, "guest", NOW)).toBeNull();
     // (The row itself is untouched.)
     expect((await t.db.select().from(schema.sites).where(eq(schema.sites.planId, rows.plan.id))).length).toBe(1);
+  });
+});
+
+describe("the page as words (A18)", () => {
+  it("says every part of a guest’s page, in order, for someone who reads it instead of looking", async () => {
+    const { pageOutline } = await import("./outline");
+    const parts = pageOutline(guestPage("The Seattle Hartleys"));
+    expect(parts.map((part) => part.title)).toEqual(["The invitation", "Right now in Orlando", "Your part", "A note pinned to the top, from Lydia", "The details", "The plan", "Where we’re staying", "Getting there", "Who’s coming", "What to bring", "What to pack", "Good to know", "Questions?"]);
+    const text = JSON.stringify(parts);
+    for (const shown of ["Ruth and Walt, you’re invited", "Hartley Family Christmas", "Christmas Eve dinner", "Lakeside house", "You’re bringing these", "A button: “Text Lydia”."]) expect(text, shown).toContain(shown);
+    // Words only: no phone number behind the button, and nothing the page itself does not hold.
+    for (const secret of ["612-555-0142", "HA-4417K29", "heron-dock-22", "4417", "206-555-0113"]) expect(text, secret).not.toContain(secret);
+  });
+
+  it("says no more to anyone with only the address than their page does", async () => {
+    const { pageOutline } = await import("./outline");
+    const parts = pageOutline(anyonesPage());
+    expect(parts.map((part) => part.title)).toContain("Which one are you?");
+    expect(parts.map((part) => part.title)).not.toContain("Who’s coming");
+    const text = JSON.stringify(parts);
+    for (const name of ["Walt", "Dana", "Theo", "Okafor", "Windermere"]) expect(text, name).not.toContain(name);
   });
 });

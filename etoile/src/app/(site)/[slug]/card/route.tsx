@@ -24,8 +24,12 @@ export async function GET(_request: Request, { params }: RouteContext<"/[slug]/c
   const loaded = await loadSharePage(slug, undefined, { now });
   if (loaded.state === "not_found") return new Response("This page isn’t available.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" } });
 
-  const open = loaded.state === "open" ? loaded.page : null;
-  const title = open ? open.title : loaded.state === "locked" ? loaded.title : "";
+  // The picture is the same for everyone who asks for this address, and it is kept by whoever
+  // fetched it (a chat app, a cache): a browser that has entered the page's passcode gets the
+  // locked picture too, never a guest's view of the place.
+  const behindPasscode = loaded.state === "locked" || (loaded.state === "open" && loaded.page.viewer === "guest");
+  const open = loaded.state === "open" && !behindPasscode ? loaded.page : null;
+  const title = open ? open.title : loaded.state === "locked" ? loaded.title : loaded.state === "open" ? loaded.page.title : "";
   const sky = open
     ? drawSky({ id: "card", ...SIZE, at: open.plate.night, ...placeOptions(open.plate.place), ...SKY_PRESETS.invitation, horizon: 0.86, unit: 0.62, safe: 0.5, twinkle: 0 }).svg
     : drawSky({ id: "card", ...SIZE, alt: -9, ...SKY_PRESETS.plate, twinkle: 0 }).svg;
@@ -46,7 +50,7 @@ export async function GET(_request: Request, { params }: RouteContext<"/[slug]/c
           <img alt="" src={dataUri(figure)} width={box.width} height={box.height} style={{ position: "absolute", top: 44, left: 600 }} />
         ) : null}
         <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", padding: "0 0 60px 72px", width: figure ? 600 : 1056 }}>
-          <div style={{ fontSize: 30, color: "#C9D0EA", marginBottom: 18 }}>{loaded.state === "locked" ? "Open with your passcode" : open?.plate.total ? "You’re invited" : "Have a look"}</div>
+          <div style={{ fontSize: 30, color: "#C9D0EA", marginBottom: 18 }}>{behindPasscode ? "Open with your passcode" : open?.plate.total ? "You’re invited" : "Have a look"}</div>
           <div style={{ fontSize: title.length > 36 ? 60 : 76, lineHeight: 1.08, fontWeight: 700, letterSpacing: "-0.02em" }}>{title}</div>
           {open?.plate.when ? <div style={{ fontSize: 34, marginTop: 26, color: "#FFFFFF" }}>{open.plate.when}</div> : null}
         </div>

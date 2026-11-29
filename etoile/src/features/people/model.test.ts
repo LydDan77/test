@@ -129,7 +129,7 @@ describe("the example plan's list", () => {
     expect(travelWords(ruth)).toBe("Arrives AS 1054, Sat 6:50 PM. Staying: Lakeside house, 8 nights. Leaves AS 1055, Sun 8:15 AM.");
     expect(travelWords({ ...ruth, overall: { value: "not_coming", label: "Not coming" } })).toBeNull();
     const nothing = { ...ruth, arrival: { missing: true, label: "Missing", row: null }, departure: { missing: true, label: "Missing", row: null }, lodging: { missing: true, label: "Missing", stay: null } };
-    expect(travelWords(nothing)).toBe("No travel or stay on record yet.");
+    expect(travelWords(nothing)).toBe("No travel or stay yet.");
     expect(travelWords({ ...nothing, lodging: ruth.lodging })).toBe("No arrival yet. Staying: Lakeside house, 8 nights. No trip home yet.");
   });
 });
@@ -205,5 +205,36 @@ describe("a household's link", () => {
     // The old link has stopped working; the new one opens the same household's page.
     expect(await findGuestByToken(site.slug, old)).toBeNull();
     expect(await findGuestByToken(site.slug, fresh)).toMatchObject({ party: { id: household.partyId } });
+  });
+});
+
+describe("a reply typed on the page under a name (S1)", () => {
+  it("shows as not confirmed, with why, until she records the same reply herself", async () => {
+    const before = peopleModel(await viewAt());
+    const dana = before.people.find((person) => person.first === "Dana")!;
+    await t.db.update(schema.people).set({ rsvpStatus: "yes", rsvpVia: "site_form", rsvpAt: NOW, needsHostConfirmation: true }).where(eq(schema.people.id, dana.personId));
+    const model = peopleModel(await viewAt());
+    expect(model.people.find((person) => person.personId === dana.personId)).toMatchObject({ unconfirmed: true, status: { label: "Coming, not confirmed", shape: "going" }, sub: "Typed on the page under this name, without their own link." });
+    expect(model.people.filter((person) => person.unconfirmed)).toHaveLength(1);
+    // She records it herself: confirmed.
+    expect(await recordReply(null, form({ planId, personId: dana.personId, reply: "yes" }))).toMatchObject({ ok: true });
+    expect(peopleModel(await viewAt()).people.find((person) => person.personId === dana.personId)).toMatchObject({ unconfirmed: false, status: { label: "Coming" } });
+    await t.db.update(schema.people).set({ rsvpStatus: "invited", rsvpVia: null, rsvpAt: null }).where(eq(schema.people.id, dana.personId));
+  });
+});
+
+describe("her own household (F30)", () => {
+  it("is never sent a link, and its people are not counted among those still to invite", async () => {
+    const model = peopleModel(await viewAt());
+    const hers = model.households.find((household) => household.yours)!;
+    expect(hers.people.some((person) => person.you)).toBe(true);
+    expect(hers).toMatchObject({ send: "done", sendLine: "Your own household" });
+    expect(model.households.filter((household) => household.yours)).toHaveLength(1);
+    // A child added to it without a reply does not turn the screen's one button into "Send the page".
+    const [kid] = await t.db.insert(schema.people).values({ planId, partyId: hers.partyId, name: "Mia Hartley", ageGroup: "child", rsvpStatus: "not_invited" }).returning();
+    const after = peopleModel(await viewAt());
+    expect(after.action?.icon).toBe("nudge");
+    expect(after.households.find((household) => household.yours)).toMatchObject({ send: "done" });
+    await t.db.delete(schema.people).where(eq(schema.people.id, kid.id));
   });
 });

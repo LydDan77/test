@@ -520,7 +520,7 @@ export function CarrierRows({
         {!all && carriers.length > HOW_MANY_CARRIERS ? <MoreButton onClick={() => setAll(true)}>More ways to send it</MoreButton> : null}
       </div>
 
-      <Sheet open={question && visit !== null} onClose={() => setQuestion(false)} kicker={visit ? `Welcome back from ${visit.name}` : undefined} title="Did you book it?" sub="Tell us how it went and we’ll take it from here.">
+      <Sheet open={question && visit !== null} onClose={() => setQuestion(false)} focus="first" kicker={visit ? `Welcome back from ${visit.name}` : undefined} title="Did you book it?" sub="Tell us how it went and we’ll take it from here.">
         <Answer likely icon={Check} title="Yes, I booked it" sub="Next: add the tracking number" aria-disabled={answering || undefined} onClick={() => answer("booked")} />
         <Answer icon={Search} title="Still looking" sub="We’ll keep everything ready" aria-disabled={answering || undefined} onClick={() => answer("still_looking")} />
         <Answer icon={Undo2} title="Not this one" sub={others.length > 0 ? `Try ${listOr(others.slice(0, 2))} instead` : "Back to the label"} aria-disabled={answering || undefined} onClick={() => answer("not_this_one")} />

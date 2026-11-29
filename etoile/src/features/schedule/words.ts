@@ -87,3 +87,13 @@ export function thingsWords(count: number): string {
 export function daysWords(count: number): string {
   return `${count} ${count === 1 ? "day" : "days"}`;
 }
+
+/**
+ * The verb that agrees with who is doing it: "Ruth and Walt land", "The Seattle Hartleys land",
+ * "5 people land", "You land"; "Dana lands", "Everyone lands", "The Okafor household lands".
+ */
+export function verbFor(subject: string, many: string, one: string): string {
+  if (/^you\b/i.test(subject)) return many;
+  if (/\s(and|&)\s/i.test(subject) || /^\d+\s/.test(subject)) return many;
+  return /^the\s.*[^s]s$/i.test(subject) ? many : one;
+}

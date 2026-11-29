@@ -9,6 +9,7 @@ import { Section, SectionHead } from "@/components/ui/section";
 import { Status } from "@/components/ui/status";
 import { InvitationDemo } from "../demos";
 import { NOW, PLACES, SEEDS, WHEN, christmasPeople, reading } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/page: the top of the family's page as the drawn one has it (5-page.png), to hold
 // beside that picture: the invitation, "Right now in Orlando", and where we're staying; then
@@ -17,6 +18,9 @@ import { NOW, PLACES, SEEDS, WHEN, christmasPeople, reading } from "../samples";
 const HERE = "/dev/sky/page" as Route;
 
 export default function SkyInvitationPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <main className="mx-auto w-full max-w-[430px] pb-24">
       <InvitationDemo />

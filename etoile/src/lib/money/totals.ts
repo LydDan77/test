@@ -202,8 +202,14 @@ export type MoneySummary = {
   otherCurrencies: { currency: string; spent: number; planned: number }[];
   /** How many expense entries there are in all. */
   entries: number;
-  /** "$4,280 so far", or "Nothing yet". What has been paid, in the plan's currency. */
+  /**
+   * "$4,642 so far", or "Nothing yet": what it has cost so far in the plan's currency, paid or
+   * booked and still to pay. It is the same amount the budget line counts, so the two always add
+   * up where they stand side by side ("$4,642 so far, $1,858 left of $6,500").
+   */
   line: string;
+  /** "$4,280 paid, $362 still to pay": the same total as its two halves. Null when nothing is waiting to be paid. */
+  paidLine: string | null;
   /** "$1,607.50 left of $6,500", "$120 over $6,500". Counts planned amounts too. Null with no budget. */
   budgetLine: string | null;
 };
@@ -217,7 +223,8 @@ export type SummaryOptions = {
  * Everything the Money screen totals.
  *
  *   const money = moneySummary(planData);
- *   money.line                 // "$4,280 so far"
+ *   money.line                 // "$4,642 so far"
+ *   money.paidLine             // "$4,280 paid, $362 still to pay"
  *   money.byCategory[0]        // { label: "Travel", total: 284300, permille: 664, … }
  *   money.work.reimbursable    // for a work plan
  */
@@ -291,7 +298,10 @@ export function moneySummary(input: MoneyInput, options: SummaryOptions = {}): M
 
   const budget = plan.budgetTotal;
   const remaining = budget === null ? null : budget - total;
-  const line = mine.length === 0 ? "Nothing yet" : `${formatMoneyShort(spent, currency)} so far`;
+  // Paid and still-to-pay together: the budget counts both, and a tile that said only what was
+  // paid beside "left of the budget" read as a sum that did not add up.
+  const line = mine.length === 0 ? "Nothing yet" : `${formatMoneyShort(total, currency)} so far`;
+  const paidLine = planned > 0 && mine.length > 0 ? `${formatMoneyShort(spent, currency)} paid, ${formatMoneyShort(planned, currency)} still to pay` : null;
   const budgetLine =
     budget === null || remaining === null
       ? null
@@ -314,6 +324,7 @@ export function moneySummary(input: MoneyInput, options: SummaryOptions = {}): M
     otherCurrencies: [...others.values()].sort((a, b) => a.currency.localeCompare(b.currency)),
     entries: input.expenses.length,
     line,
+    paidLine,
     budgetLine,
   };
 }

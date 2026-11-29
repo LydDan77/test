@@ -103,9 +103,9 @@ describe("the morning she leaves", () => {
     const [note] = leaveByRule(planFacts(example, { now: NOW, viewer: lydia, airports: airportByIata }));
     expect(note.headline).toBe("Leave by about 8:40 AM for your 11:45 AM flight.");
     expect(note.affects?.at).toEqual(leave!.at);
-    // Nine things are still open in the example: the sentence says so, without a percentage.
-    expect(thingsLeft).toEqual({ headline: "9 things left", count: 9 });
-    expect(sentence).toEqual({ lead: null, strong: "Here’s how today goes.", tail: "9 things are still open for this trip." });
+    // Eight things are still open in the example (the box on its way is settled): the sentence says so, without a percentage.
+    expect(thingsLeft).toEqual({ headline: "8 things left", count: 8 });
+    expect(sentence).toEqual({ lead: null, strong: "Here’s how today goes.", tail: "8 things are still open for this trip." });
   });
 
   it("lists today's stops in order, each with where it goes, and puts the line for now first", () => {

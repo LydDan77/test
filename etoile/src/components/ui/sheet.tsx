@@ -91,7 +91,8 @@ export function Sheet({
     }
     const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     const heading = dialog.querySelector<HTMLElement>("[data-sheet-title]");
-    const start = (focus === "first" ? firstFocusable(dialog.querySelector("[data-sheet-body]")) : null) ?? heading;
+    // (chosen before it opens, while nothing in it is drawn yet)
+    const start = (focus === "first" ? firstFocusable(dialog.querySelector("[data-sheet-body]"), { drawn: false }) : null) ?? heading;
     // showModal() traps focus, makes the rest of the page inert, and remembers what had focus
     // so that close() can give it back. It puts the keyboard on the element marked autofocus.
     start?.setAttribute("autofocus", "");

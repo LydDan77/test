@@ -56,7 +56,7 @@ import { loadPlanView } from "@/features/plans/view";
 import type { PlanView } from "@/features/plans/view-types";
 import { sayName, sayNameFirst } from "@/features/plans/words";
 import { requireUser, type SessionUser } from "@/lib/auth";
-import { countWord, seedFromId } from "@/lib/constellation";
+import { seedFromId } from "@/lib/constellation";
 import { requestNow } from "@/lib/request";
 import {
   SHIPPING_DATA_AS_OF,
@@ -90,6 +90,7 @@ import {
   labelReminders,
   mailFor,
   noteOf,
+  otherStaysOf,
   returnFor,
   sendHrefs,
   serviceName,
@@ -234,25 +235,15 @@ function stepHref(frame: Frame, thing: Thing, step: StepName, editing: boolean, 
   return frame.hrefs.step(thing.booking.id, step, { ...extra, ...(editing ? { edit: "1" } : {}) }) as Route;
 }
 
-/** What this will change: the trip's own small constellation, and one sentence. The only star on the screen. */
-function After({ frame, many = false }: { frame: Frame; many?: boolean }) {
+/**
+ * What this step will change, as the trip's own small constellation with its one fixed line
+ * ("This lights the star for Send ahead."). It stands only on the step where she is about to
+ * act (the label, and who to send it with), and promises nothing about what will be left.
+ */
+function After({ frame }: { frame: Frame }) {
   const { view, user, now } = frame;
   const place = skyPlace(view.plan.destination ?? user.home, { date: view.plan.startDate ?? undefined });
-  const left = view.thingsLeft.count;
-  const words = left === 0 ? "Every star is lit." : `${countWord(left)} ${left === 1 ? "thing is" : "things are"} left for ${sayName(view.plan)}.`;
-  return (
-    <AfterCard
-      place={place}
-      night={firstNightAt(place, view.plan.startDate, now)}
-      seed={seedFromId(view.plan.id)}
-      stars={view.figure.stars}
-      href={frame.hub}
-      label={`${view.plan.title}: ${view.thingsLeft.headline}. Opens the trip.`}
-      title={many ? "When they arrive, their star comes on." : "When it arrives, its star comes on."}
-    >
-      {words}
-    </AfterCard>
-  );
+  return <AfterCard place={place} night={firstNightAt(place, view.plan.startDate, now)} seed={seedFromId(view.plan.id)} stars={view.figure.stars} href={frame.hub} tool={frame.bar.tool} />;
 }
 
 /** The warnings of what is on record, in the shape the cards take. */
@@ -276,7 +267,6 @@ function WhatScreen({ frame }: { frame: Frame }) {
       step={1}
       title="What are you sending?"
       lead="It can be waiting when you arrive. We’ll work out the last safe day to send it."
-      after={<After frame={frame} />}
     >
       <Section gap="tight" aria-labelledby="h-kinds">
         <SectionHead id="h-kinds" title="Pick one" />
@@ -316,7 +306,6 @@ function InsideScreen({ frame, thing, kind, to, editing }: { frame: Frame; thing
         {...(editing ? {} : { steps: STEPS, step: 1 })}
         title={words.inside}
         lead="We’ll say so if anything in it shouldn’t travel this way."
-        after={editing ? undefined : <After frame={frame} />}
         action={<SendSubmit>{editing ? "Save this" : "Next: where and when"}</SendSubmit>}
       >
         <SendFields
@@ -366,11 +355,15 @@ function Days({ frame, thing, explain }: { frame: Frame; thing: Thing; explain: 
   const stale = thing.returning ? homeward !== null && home === null : item.plan !== null && !item.planAgrees;
   const rows: { key: string; at: LocalDate; title: string; sub?: string; icon: LucideIcon }[] = [];
 
+  // It cannot be there first (a rental with a weekend check-in): said plainly, before the days.
+  const late = !gone && plan?.lateBy ? plan.lateBy : null;
+
   if (!gone && item.shipByDate) {
     rows.push({
       key: "send",
       at: item.shipByDate,
-      title: thing.returning ? "Hand it over this day" : "Send it by this day",
+      // The way home is handed over while she is still there: on the day she leaves, or before it.
+      title: thing.returning ? (item.shipByDate === thing.details.arrivalDate ? "Hand it over this day" : "Hand it over by this day") : "Send it by this day",
       sub: thing.returning ? home?.steps.find((step) => step.key === "ship_on")?.text : plan ? howItTravels(plan.summary) : undefined,
       icon: Send,
     });
@@ -379,11 +372,21 @@ function Days({ frame, thing, explain }: { frame: Frame; thing: Thing; explain: 
     rows.push({ key: "close", at: item.latestRiskyDate, title: "Cutting it close", sub: "The last day it can still make it, if nothing goes wrong.", icon: Hourglass });
   }
   if (item.targetDeliveryDate && thing.stage !== "waiting") {
-    const late = gone && compareDates(frame.today, item.targetDeliveryDate) > 0;
+    const overdue = gone && compareDates(frame.today, item.targetDeliveryDate) > 0;
     rows.push({
       key: "lands",
       at: item.targetDeliveryDate,
-      title: thing.returning ? (gone ? "It should be home by" : "Back home by") : gone ? (late ? "It was due" : "It should arrive") : "It arrives",
+      title: thing.returning
+        ? gone
+          ? "It should be home by"
+          : "Back home by"
+        : gone
+          ? overdue
+            ? "It was due"
+            : "It should arrive"
+          : late
+            ? `It arrives ${late.days} ${late.days === 1 ? "day" : "days"} after you`
+            : "It arrives",
       sub: thing.returning ? home?.steps.find((step) => step.key === "transit")?.text : gone ? (thing.destination.name ? `At ${thing.destination.name}` : undefined) : plan?.steps.find((step) => step.key === "target")?.text,
       icon: PackageCheck,
     });
@@ -393,6 +396,7 @@ function Days({ frame, thing, explain }: { frame: Frame; thing: Thing; explain: 
   const others = plan ? plan.warnings.filter((warning) => !ASK_CODES.includes(warning.code)) : [];
   return (
     <>
+      {late ? <SectionSub>{curly(late.text)}</SectionSub> : null}
       <RowList>
         {rows.map((row) => (
           <DayRow key={row.key} as="div" {...dayParts(row.at)} title={row.title} sub={row.sub ? curly(row.sub) : undefined} icon={row.icon} />
@@ -456,7 +460,7 @@ function WhereScreen({ frame, thing, editing }: { frame: Frame; thing: Thing; ed
     if (known) {
       const name = known.propertyName ?? "where you’re staying";
       return (
-        <FlowScaffold {...bar} lead={`Tell us what kind of place ${name} is, so we know how early it can arrive.`} after={editing ? undefined : <After frame={frame} many={thing.count > 1} />}>
+        <FlowScaffold {...bar} lead={`Tell us what kind of place ${name} is, so we know how early it can arrive.`}>
           <Section gap="tight" aria-labelledby="h-kind">
             <SectionHead id="h-kind" title="What kind of place is it?" />
             <div className="flex flex-col gap-2.5">
@@ -494,12 +498,20 @@ function WhereScreen({ frame, thing, editing }: { frame: Frame; thing: Thing; ed
   const checkIn = destination.stay?.details.checkInDate ?? null;
   const pickup = destination.pickup;
   const service = serviceName(details);
+  const lateBy = thing.stage === "planned" && item.plan && item.planAgrees ? item.plan.lateBy : null;
+  const elsewhere = lateBy ? otherStaysOf(view).filter((stay) => stay.bookingId !== destination.stay?.id) : [];
 
   return (
     <FlowScaffold
       {...bar}
-      lead={fromStay ? "We filled this in from your stay. Change anything that looks off." : "Change anything that looks off."}
-      after={editing ? undefined : <After frame={frame} many={thing.count > 1} />}
+      // Said first when it cannot be there before her: the screen's own question promises "waiting".
+      lead={
+        lateBy
+          ? `Sent ${destination.name ? `to ${destination.name}` : "there"}, ${thing.it === "it" ? "it" : "they"} will arrive ${lateBy.days} ${lateBy.days === 1 ? "day" : "days"} after you do. To have ${thing.it} waiting, send ${thing.it} somewhere that can take ${thing.it} in.`
+          : fromStay
+            ? "We filled this in from your stay. Change anything that looks off."
+            : "Change anything that looks off."
+      }
       action={
         <Button kind="primary" size="main" href={editing ? (hrefs.thing(id) as Route) : (hrefs.step(id, "label") as Route)} iconEnd={editing ? undefined : ArrowRight} icon={editing ? Check : undefined}>
           {editing ? "Done" : "Next: get the label"}
@@ -539,6 +551,26 @@ function WhereScreen({ frame, thing, editing }: { frame: Frame; thing: Thing; ed
           </PasteCard>
         ) : null}
       </Section>
+
+      {lateBy ? (
+        // It cannot be waiting here. Somewhere that can take it in early comes first: a place she already saved, then a counter.
+        <Section gap="tight" aria-labelledby="h-instead">
+          <SectionHead id="h-instead" title="To have it waiting when you arrive" />
+          <div className="flex flex-col gap-2.5">
+            {elsewhere.map((stay) => (
+              <TapChoice
+                key={stay.bookingId}
+                action={choosePlace}
+                fields={{ planId: frame.planId, box: id, to: `stay:${stay.bookingId}`, edit: editing ? "1" : undefined }}
+                icon={placeIcon(stay.type ?? "relative_home")}
+                title={`Send it to ${stay.name}`}
+                sub={`${stay.line}. ${staySub(stay.type ?? "relative_home")}.`}
+              />
+            ))}
+            <ChoiceRow href={go("place", { said: "no" })} icon={sendIcon("elsewhere")} title="Have it held nearby" sub="A carrier’s counter or the post office keeps it until you come" />
+          </div>
+        </Section>
+      ) : null}
 
       {item.shipByDate ? (
         <Section gap="tight" aria-labelledby="h-when">
@@ -603,6 +635,7 @@ function PlaceScreen({ frame, thing, editing, saidNo }: { frame: Frame; thing: T
   const common = { planId: frame.planId, box: id, edit: editing ? "1" : undefined };
   const stayKinds = known ? (known.destination ? [null] : (["hotel", "vacation_rental", "relative_home"] as const)) : [];
   const stayLine = known ? addressLines(known.place).join(", ") : "";
+  const saved = otherStaysOf(view);
   const points = [...pickupPointOptions(), ...pickupPointOptions({ retailOrder: true })];
   return (
     <FlowScaffold
@@ -627,13 +660,25 @@ function PlaceScreen({ frame, thing, editing, saidNo }: { frame: Frame; thing: T
                     icon={placeIcon(type)}
                     title={as ? `${known.propertyName ?? "Your stay"}: ${destinationLabel(as).toLowerCase()}` : (known.propertyName ?? "Your stay")}
                     sub={`${[stayLine, staySub(type)].filter(Boolean).join(". ")}.`}
-                    selected={current.type ? current.stay !== null && current.type === type : undefined}
+                    selected={current.type ? current.stay !== null && current.stay.id === view.sendAhead.stayBookingId && current.type === type : undefined}
                   />
                 );
               })
             ) : (
               <ChoiceRow href={`${view.plan.href}/stay` as Route} icon={BedDouble} title="Add where you’re staying" sub="We’ll fill in its address and the day you arrive" />
             )}
+            {/* Every other place saved under Stay: Grandma's house can take a box in when a rental cannot. */}
+            {saved.map((stay) => (
+              <TapChoice
+                key={stay.bookingId}
+                action={choosePlace}
+                fields={{ ...common, to: `stay:${stay.bookingId}` }}
+                icon={placeIcon(stay.type ?? "relative_home")}
+                title={stay.name}
+                sub={`${stay.line}. ${staySub(stay.type ?? "relative_home")}.`}
+                selected={current.type ? current.stay?.id === stay.bookingId : undefined}
+              />
+            ))}
           </div>
         </Section>
       ) : null}
@@ -708,7 +753,7 @@ function AddressScreen({ frame, thing, editing, own }: { frame: Frame; thing: Th
             <Assure icon={Info}>{curly(pickup.rules)}</Assure>
           </Section>
         ) : null}
-        <SendFields label="The place it is going" hidden={{ planId: frame.planId, box: booking(thing), edit: editing ? "1" : undefined, ...(pickup ? { type: "" } : {}) }} fields={fields} values={values} />
+        <SendFields label="The place it is going" hidden={{ planId: frame.planId, box: booking(thing), edit: editing ? "1" : undefined, ...(pickup ? { type: "" } : { own: "1" }) }} fields={fields} values={values} />
       </FlowScaffold>
     </SendForm>
   );
@@ -723,7 +768,7 @@ function DayScreen({ frame, thing, editing }: { frame: Frame; thing: Thing; edit
         backHref={thing.returning ? (frame.hrefs.thing(booking(thing)) as Route) : stepHref(frame, thing, "where", editing)}
         backLabel="Back"
         title={thing.returning ? "What day do you leave?" : "What day do you arrive?"}
-        lead={thing.returning ? "That is the day to hand it over." : "We count back from this day to find the last safe day to send it."}
+        lead={thing.returning ? "We count back from this day to the last day the carrier collects, so it goes while you’re still there." : "We count back from this day to find the last safe day to send it."}
         action={<SendSubmit>Save this day</SendSubmit>}
       >
         <SendFields label="The day" hidden={{ planId: frame.planId, box: booking(thing), edit: editing || thing.returning ? "1" : undefined }} fields={fields} values={{ day: thing.details.arrivalDate ?? "" }} />
@@ -871,7 +916,7 @@ function LabelScreen({ frame, thing, editing }: { frame: Frame; thing: Thing; ed
       {...bar}
       title={thing.returning ? `Sending ${thing.the} home.` : noLabel ? "No label to write for this one." : `Here’s what to write on ${thing.the}.`}
       lead={thing.returning ? "Address it to yourself at home. Ask where you’re staying whether they’ll hold a labeled box for the carrier to collect." : label ? curly(label.howTo) : undefined}
-      after={editing || thing.returning ? undefined : <After frame={frame} many={thing.count > 1} />}
+      after={editing || thing.returning ? undefined : <After frame={frame} />}
     >
       {label && !noLabel ? (
         <Section gap="tight" aria-labelledby="h-label">
@@ -1040,7 +1085,7 @@ function thingWords(frame: Frame, thing: Thing): { title: string; lead: string }
         : !item.shipByDate
           ? `Finish planning ${thing.the}.`
           : thing.returning
-            ? `Send ${thing.the} home on ${formatDate(item.shipByDate)}.`
+            ? `Send ${thing.the} home ${item.shipByDate === thing.details.arrivalDate ? "on" : "by"} ${formatDate(item.shipByDate)}.`
             : compareDates(frame.today, item.shipByDate) > 0
               ? `Send ${thing.the} as soon as you can.`
               : frame.today === item.shipByDate
@@ -1352,7 +1397,7 @@ function MailCard({ frame, choice, best }: { frame: Frame; choice: MailChoice; b
           {choice.remindOn ? (
             choice.reminder ? (
               <Status kind="done" className="min-h-[52px] items-center" center>
-                On your to-do list for {formatDate(choice.reminder.dueDate ?? choice.remindOn)}
+                {choice.reminder.done ? "Ticked off your to-do list" : `On your to-do list for ${formatDate(choice.reminder.dueDate ?? choice.remindOn)}`}
               </Status>
             ) : (
               <TapButton action={remindAboutMail} fields={{ planId: frame.planId, option: choice.key }} icon="bell">

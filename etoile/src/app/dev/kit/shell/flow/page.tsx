@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { FlowScaffold } from "@/components/ui/flow";
 import { LookList, LookRow } from "@/components/ui/rows";
 import { Section, SectionHead } from "@/components/ui/section";
+import { notFound } from "next/navigation";
 
 export const metadata: Metadata = { title: "The kit: a flow inside the shell" };
 
@@ -12,6 +13,9 @@ export const metadata: Metadata = { title: "The kit: a flow inside the shell" };
 const BACK = "/dev/kit/shell" as Route;
 
 export default function KitShellFlowPage() {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <FlowScaffold
       tool="Rental car"

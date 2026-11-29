@@ -1,19 +1,15 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { StandaloneScreen } from "@/components/shell/page";
-import { AfterCard } from "@/components/sky";
 import { Button } from "@/components/ui/button";
 import { FlowBar, FlowScaffold } from "@/components/ui/flow";
 import { Loading, SkeletonRows, SkeletonTitle } from "@/components/ui/states";
-import { countWord } from "@/components/ui/text";
 import { toolMeta } from "@/components/ui/tools";
-import { sayName } from "@/features/plans/words";
-import { seedFromId } from "@/lib/constellation";
-import { firstNightAt, skyPlace } from "@/lib/sky";
 import type { ScheduleScreen } from "./load";
 import type { ScheduleView } from "./model";
 
-// The pieces the screens of Schedule share: the flow's bar, the card that says what the tool
-// changes, what shows while a screen loads, and what is said when a thing is no longer there.
+// The pieces the screens of Schedule share: the flow's bar, what shows while a screen loads, and
+// what is said when a thing is no longer there. (The schedule is a list she opens every day:
+// it carries no card about its star.)
 
 const SCHEDULE = toolMeta("schedule");
 
@@ -47,24 +43,6 @@ export function ScheduleFlow({
       closeLabel="Close and go to the trip"
       {...rest}
     />
-  );
-}
-
-/**
- * What this tool changes, as the trip's own small constellation: shown while the schedule is
- * still one of the things left. Null once it is settled.
- */
-export function scheduleAfter(screen: ScheduleScreen): ReactNode {
-  const { view, user, now, model } = screen;
-  const thing = view.thingsLeft.items.find((item) => item.kind === "schedule");
-  if (!thing) return null;
-  const place = skyPlace(view.plan.destination ?? user.home, { date: view.plan.startDate ?? undefined });
-  const left = view.thingsLeft.count - 1;
-  const title = `When every key moment has a time and a place, the star for ${model.name} comes on.`;
-  return (
-    <AfterCard place={place} night={firstNightAt(place, view.plan.startDate, now)} seed={seedFromId(view.plan.id)} stars={view.figure.stars} href={model.routes.hub} label={`${view.plan.title}. ${title}`} title={title}>
-      {left > 0 ? `That leaves ${countWord(left).toLowerCase()} ${left === 1 ? "thing" : "things"} for ${sayName(view.plan)}.` : `Then ${sayName(view.plan)} is all set.`}
-    </AfterCard>
   );
 }
 

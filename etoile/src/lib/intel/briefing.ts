@@ -89,16 +89,66 @@ function byScore(a: BriefingItem, b: BriefingItem): number {
   return b.score - a.score || time(a) - time(b) || a.key.localeCompare(b.key);
 }
 
-/** "Important" items always first, then the rest by score (product spec 10.6, for Home and a plan's hub). */
+/** What is about today comes before anything else (finding D8): a delay at her airport outranks every chore. */
+function todayFirst(a: BriefingItem, b: BriefingItem): number {
+  return Number(!!b.today) - Number(!!a.today);
+}
+
+/** What is about today first; then "Important" items; then the rest by score (product spec 10.6, for Home and a plan's hub). */
 function alertsFirst(a: BriefingItem, b: BriefingItem): number {
-  return Number(b.severity === "alert") - Number(a.severity === "alert") || byScore(a, b);
+  return todayFirst(a, b) || Number(b.severity === "alert") - Number(a.severity === "alert") || byScore(a, b);
 }
 
 const SEVERITY_ORDER: Record<BriefingSeverity, number> = { alert: 0, caution: 1, info: 2 };
 
-/** Inside a group: by level, then by score. */
+/** Inside a group: what is about today, then by level, then by score. */
 function byLevelThenScore(a: BriefingItem, b: BriefingItem): number {
-  return SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || byScore(a, b);
+  return todayFirst(a, b) || SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || byScore(a, b);
+}
+
+/** The kinds of note that can be "about today": what is happening, not what is left to arrange. */
+const LIVE_CATEGORIES: ReadonlySet<BriefingCategory> = new Set(["airport", "weather", "roads", "holiday", "conflict"]);
+
+/** True for a plan that is under way or starts within a day: the plans "today" is about. */
+function isLive(facts: PlanFacts): boolean {
+  return facts.phase === "during" || (facts.phase === "upcoming" && facts.daysToStart !== null && facts.daysToStart <= 1);
+}
+
+/** A rule's item is "about today" when its plan is live, it is about what is happening, and its moment is within a day either side of now. */
+function isAboutToday(rule: RuleItem, facts: PlanFacts, now: Date): boolean {
+  if (!isLive(facts) || rule.when === null) return false;
+  const landed = rule.subject.startsWith("landed:");
+  if (!LIVE_CATEGORIES.has(rule.category) && !landed) return false;
+  const hours = (toEpochMs(rule.when) - now.getTime()) / HOUR_MS;
+  return hours <= 24 && hours >= -12;
+}
+
+/** True for the plan's own things to do: a thing left, a box to send, a search left open. */
+function isChore(rule: RuleItem): boolean {
+  return rule.subject.startsWith("left:") || (rule.category === "shipping" && rule.confidence === "plan" && !!rule.action);
+}
+
+/**
+ * A headline as it is shown. A sentence is never cut in the middle (finding F52: "…at 4:00 PM
+ * for…"): when the words run past `max`, whole sentences move down into the detail, and one
+ * long sentence is kept whole, because a card wraps. Only something far too long to be a
+ * sentence of ours (a provider's text) is clipped.
+ */
+export function splitHeadline(headline: string, detail: string | null | undefined, max = 110): { headline: string; detail: string | null } {
+  const tidy = headline.replace(/\s+/g, " ").trim();
+  const rest = detail?.trim() || null;
+  if (tidy.length <= max) return { headline: tidy, detail: rest };
+  // Sentence ends: a full stop, question mark or ellipsis followed by a space and a capital or a digit.
+  const parts = tidy.split(/(?<=[.?…])\s+(?=[A-Z0-9"“])/);
+  let kept = parts[0];
+  let used = 1;
+  while (used < parts.length && `${kept} ${parts[used]}`.length <= max) {
+    kept = `${kept} ${parts[used]}`;
+    used += 1;
+  }
+  const moved = parts.slice(used).join(" ");
+  const first = kept.length > 220 ? clip(kept, 220) : kept;
+  return { headline: first, detail: [moved, rest].filter(Boolean).join(" ") || null };
 }
 
 /**
@@ -153,7 +203,7 @@ function mergeFacts(raw: readonly RuleItem[]): RuleItem[] {
 }
 
 function toItem(rule: RuleItem, facts: PlanFacts, now: Date): BriefingItem | null {
-  const headline = clip(rule.headline ?? "", 110);
+  const { headline, detail } = splitHeadline(rule.headline ?? "", rule.detail);
   // Qualify: an item needs words and a source with a time (product spec 10.2, step 3).
   if (!headline || !rule.source?.asOf || !Number.isFinite(Date.parse(rule.source.asOf))) return null;
   return {
@@ -165,7 +215,7 @@ function toItem(rule: RuleItem, facts: PlanFacts, now: Date): BriefingItem | nul
     severity: rule.severity,
     section: sectionOf(rule),
     headline,
-    detail: rule.detail?.trim() || null,
+    detail,
     why: rule.why ?? `For ${facts.plan.title}`,
     explain: rule.explain,
     affects: rule.affects ?? {},
@@ -178,6 +228,9 @@ function toItem(rule: RuleItem, facts: PlanFacts, now: Date): BriefingItem | nul
     state: "new",
     reopened: false,
     showOnHome: rule.showOnHome ?? true,
+    example: facts.plan.isExample === true,
+    today: isAboutToday(rule, facts, now),
+    chore: isChore(rule),
   };
 }
 
@@ -270,7 +323,11 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
   const open: BriefingItem[] = [];
   const putAway: BriefingItem[] = [];
   const unavailable = new Set<string>();
-  const perPlan: { facts: PlanFacts; items: BriefingItem[]; signals: PlanSignals; look: NextLook | null }[] = [];
+  const perPlan: { facts: PlanFacts; items: BriefingItem[]; signals: PlanSignals; look: NextLook | null; hasNext: boolean }[] = [];
+  // The made-up example is a demonstration, never hers (decision 1). While it is her only
+  // plan its notes may be listed, as good to know; once she has a plan of her own they are
+  // left out of everything but the example's own hub.
+  const hasOwnPlan = inputs.plans.some((input) => !input.data.plan.isExample && !input.data.plan.archivedAt);
 
   for (const input of inputs.plans) {
     let facts: PlanFacts;
@@ -286,7 +343,10 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
     for (const name of unavailableFor(signals)) unavailable.add(name);
 
     const items: BriefingItem[] = [];
+    const example = facts.plan.isExample === true;
     const next = nextThingOf(facts);
+    // An example's next thing is listed like any other note of it: nothing of an example "needs you".
+    const nextSection: BriefingSectionKey = example ? "good_to_know" : "needs_you";
     let nextItem: BriefingItem | null = null;
     for (const rule of mergeFacts(runRules(facts, signals))) {
       const item = toItem(rule, facts, now);
@@ -295,7 +355,7 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
       // is done: it cannot be muted or put away, or Home and the badge would count a thing
       // this list no longer shows.
       if (next && !nextItem && isAbout(next, rule.subject)) {
-        nextItem = { ...item, section: "needs_you" };
+        nextItem = { ...item, section: nextSection };
         items.push(nextItem);
         continue;
       }
@@ -305,7 +365,7 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
       if (mark) {
         // Put away, and no worse than it was then: it stays away. Improvements are silent.
         if (bucketRank(item.bucket) <= bucketRank(mark.bucket)) {
-          putAway.push({ ...item, state: mark.state });
+          if (!(example && hasOwnPlan)) putAway.push({ ...item, state: mark.state });
           continue;
         }
         item.reopened = true;
@@ -314,7 +374,7 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
     }
     if (next && !nextItem) {
       const made = toItem(itemForNextThing(next, facts), facts, now);
-      if (made) items.push({ ...made, section: "needs_you" });
+      if (made) items.push({ ...made, section: nextSection });
     }
     let look: NextLook | null = null;
     try {
@@ -322,8 +382,9 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
     } catch {
       look = null;
     }
-    perPlan.push({ facts, items, signals, look });
-    open.push(...items);
+    perPlan.push({ facts, items, signals, look, hasNext: next !== null });
+    // Its own hub still gets them (see `plans` below); the lists across plans do not.
+    if (!(example && hasOwnPlan)) open.push(...items);
   }
 
   // News is fenced: three headlines at most across everything.
@@ -340,10 +401,15 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
   const plansWithItems = new Set(visible.map((item) => item.planId)).size;
   const home = pickForHome(ranked, plansWithItems > 1);
   const needsYou = sections[0].items.length;
-  const watching = perPlan.length === 0 ? "none" : perPlan.some((entry) => entry.facts.phase !== "draft") ? "dated" : "no_dates";
+  // What there is of hers to watch: the example is not hers, so with only the example the
+  // all-clear line says "Make a plan to switch it on".
+  const own = perPlan.filter((entry) => !entry.facts.plan.isExample);
+  const watching = own.length === 0 ? "none" : own.some((entry) => entry.facts.phase !== "draft") ? "dated" : "no_dates";
+  const droppedKeys = droppedNews;
 
-  const plans: PlanBriefing[] = perPlan.map(({ facts, signals, look }) => {
-    const mine = ranked.filter((item) => item.planId === facts.plan.id);
+  const plans: PlanBriefing[] = perPlan.map(({ facts, items, signals, look, hasNext }) => {
+    // A plan's own list is its own items, whether or not the lists across plans carry them.
+    const mine = items.filter((item) => !droppedKeys.has(item.key)).sort(alertsFirst);
     let todayLine: PlanBriefing["todayLine"] = null;
     try {
       todayLine = todayWeatherLine(facts, signals);
@@ -356,12 +422,12 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
       items: mine,
       top: mine.filter((item) => item.showOnHome).slice(0, PLAN_HUB_LIMIT),
       todayLine,
-      allClear: mine.some((item) => item.section === "needs_you") ? null : allClearFor([look], facts.phase === "draft" ? "no_dates" : "dated"),
+      allClear: hasNext ? null : allClearFor([look], facts.phase === "draft" ? "no_dates" : "dated"),
     };
   });
 
-  // Today mode: a plan is under way or starts within a day.
-  const live = new Set(perPlan.filter(({ facts }) => facts.phase === "during" || (facts.phase === "upcoming" && facts.daysToStart !== null && facts.daysToStart <= 1)).map(({ facts }) => facts.plan.id));
+  // Today mode: a plan of her own is under way or starts within a day. A made-up trip is never "today".
+  const live = new Set(perPlan.filter(({ facts }) => !facts.plan.isExample && isLive(facts)).map(({ facts }) => facts.plan.id));
   const mostUrgent = ranked.find((item) => live.has(item.planId) && item.showOnHome) ?? null;
 
   const credits = new Map<string, { text: string; url: string }>();
@@ -381,7 +447,7 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
     mostUrgent,
     putAway: putAway.sort(alertsFirst),
     counts: { open: visible.length, needsYou },
-    allClear: needsYou === 0 ? allClearFor(perPlan.map((entry) => entry.look), watching) : null,
+    allClear: needsYou === 0 ? allClearFor(own.map((entry) => entry.look), watching) : null,
     unavailable: [...unavailable],
     credits: [...credits.values()],
   };

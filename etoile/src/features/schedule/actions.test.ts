@@ -192,6 +192,14 @@ describe("addScheduleItem", () => {
     const sameEnd = await addScheduleItem(null, dinner({ endTime: "18:00" }));
     expect(!sameEnd.ok && sameEnd.fieldErrors?.endTime?.[0]).toMatch(/It ends when it starts/);
 
+    // F36: a breakfast from 8:00 AM to 7:00 AM is a slip, not a 23-hour breakfast that ends tomorrow.
+    const backwards = await addScheduleItem(null, dinner({ title: "Goodbye breakfast", startTime: "08:00", endTime: "07:00" }));
+    expect(backwards).toMatchObject({ ok: false, fieldErrors: { endTime: ["It ends before it starts. Change one of the times, or leave the end empty"] }, values: { startTime: "08:00", endTime: "07:00" } });
+    // So is an afternoon that would run most of a day.
+    const allButAnHour = await addScheduleItem(null, dinner({ startTime: "14:00", endTime: "13:00" }));
+    expect(!allButAnHour.ok && allButAnHour.fieldErrors?.endTime?.[0]).toMatch(/It ends before it starts/);
+    expect(await itemsOf(planId)).toEqual([]);
+
     const badTime = await addScheduleItem(null, dinner({ startTime: "6pm" }));
     expect(!badTime.ok && badTime.fieldErrors?.startTime?.[0]).toBe("Enter a time like 6:00 PM");
 

@@ -1,7 +1,6 @@
 import { Globe } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { StandaloneScreen } from "@/components/shell/page";
-import { AfterCard } from "@/components/sky";
 import { MoreFold } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
 import { ItemCard } from "@/components/ui/card";
@@ -9,10 +8,7 @@ import { FlowBar, FlowScaffold } from "@/components/ui/flow";
 import { GroupCard, PersonRow } from "@/components/ui/people-parts";
 import { Loading, SkeletonCard, SkeletonRows, SkeletonTitle } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
-import { countWord } from "@/components/ui/text";
 import { toolMeta } from "@/components/ui/tools";
-import { seedFromId } from "@/lib/constellation";
-import { firstNightAt, skyPlace } from "@/lib/sky";
 import { capitalize } from "@/lib/templates";
 import type { PeopleScreen } from "./load";
 import { householdMessage, type HouseholdModel, type PeopleView, type PersonModel } from "./model";
@@ -71,31 +67,6 @@ export function PeopleFlow({
   );
 }
 
-/**
- * What this tool changes, as the trip's own small constellation: shown while something about
- * who is coming is still left to do. Null once it is settled.
- */
-export function peopleAfter(screen: PeopleScreen): ReactNode {
-  const { view, user, now, model } = screen;
-  const thing = view.thingsLeft.items.find((item) => item.kind === "people");
-  if (!thing) return null;
-  const place = skyPlace(view.plan.destination ?? user.home, { date: view.plan.startDate ?? undefined });
-  const left = view.thingsLeft.count - 1;
-  return (
-    <AfterCard
-      place={place}
-      night={firstNightAt(place, view.plan.startDate, now)}
-      seed={seedFromId(view.plan.id)}
-      stars={view.figure.stars}
-      href={model.routes.hub}
-      label={`${view.plan.title}. When everyone has replied, the star for ${PEOPLE.name} comes on.`}
-      title={`When everyone has replied, the star for ${PEOPLE.name} comes on.`}
-    >
-      {left > 0 ? `That leaves ${countWord(left).toLowerCase()} ${left === 1 ? "thing" : "things"} for ${view.plan.title}.` : `Then ${view.plan.title} is all set.`}
-    </AfterCard>
-  );
-}
-
 /** One person as a row: initials, name, where they stand. */
 export function PersonLine({ person, href = true }: { person: PersonModel; href?: boolean }) {
   const row = { name: person.name, you: person.you, tint: person.tint, waiting: person.waiting, status: <Status kind={person.status.shape}>{person.status.label}</Status>, sub: person.sub ?? undefined };
@@ -147,22 +118,25 @@ export function HouseholdCards({ households, words }: { households: HouseholdMod
 }
 
 /** A household's message, written out, with Share and Copy. Null when the plan has no page to link to. */
-export function HouseholdMessageBlock({ screen, household, stacked = false }: { screen: PeopleScreen; household: HouseholdModel; stacked?: boolean }) {
+export function HouseholdMessageBlock({ screen, household, stacked = false, filled = false }: { screen: PeopleScreen; household: HouseholdModel; stacked?: boolean; filled?: boolean }) {
   const message = householdMessage(screen.view, household, screen.origin);
   if (!message) return null;
-  return <MessageToSend planId={screen.view.plan.id} partyId={household.partyId} title={screen.view.plan.title} invite={message.invite} nudge={message.nudge} kind={message.kind} who={whoOf(household)} stacked={stacked} />;
+  return <MessageToSend planId={screen.view.plan.id} partyId={household.partyId} title={screen.view.plan.title} invite={message.invite} nudge={message.nudge} kind={message.kind} who={whoOf(household)} stacked={stacked} filled={filled} />;
 }
 
-/** Said wherever a link is offered while the page it opens is not up: plainly, with the way to fix it. */
-export function PageNotLive({ screen }: { screen: PeopleScreen }) {
+/**
+ * Said wherever a link is offered while the page it opens is not up: plainly, with the way to
+ * fix it. `quiet` is for a screen whose own main button already goes there ("Publish the page
+ * first"): the card says why and carries no second button.
+ */
+export function PageNotLive({ screen, quiet = false }: { screen: PeopleScreen; quiet?: boolean }) {
   if (screen.model.pageIsLive) return null;
-  const page = screen.view.words.tools.page;
   return (
     <ItemCard
       icon={Globe}
       title="Your page isn’t published yet."
-      sub="The links are ready to send, but whoever opens one sees a note that the page isn’t ready until you publish it."
-      action={<Button href={screen.model.routes.sharePage}>Open {page}</Button>}
+      sub={quiet ? "A link opens nothing until the page is up. Publish it, then come back: every link is here, with the words to send." : "The links are ready to send, but whoever opens one sees a note that the page isn’t ready until you publish it."}
+      action={quiet ? undefined : <Button href={screen.model.routes.publish}>Publish the page</Button>}
     />
   );
 }

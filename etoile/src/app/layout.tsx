@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import { Suspense } from "react";
 import { HydrationMarker } from "@/components/hydration-marker";
 import { PageFocus } from "@/components/shell/page-focus";
+import { THEME_SCRIPT } from "@/components/shell/theme-script";
 import { ToastProvider } from "@/components/ui/toast";
 import { BRAND } from "@/lib/brand";
 import { fontVariables } from "./fonts";
@@ -30,7 +30,8 @@ export const viewport: Viewport = {
 // Runs while the HTML is parsed, before first paint, so there is no light/dark flash.
 // Stored value: "light" | "dark". Absent means "follow the system".
 // Do not read a theme cookie here with cookies(): that would make every route wait on the request.
-const themeScript = `(function(){try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
+// (The script itself is shared with global-error.tsx: src/components/shell/theme-script.ts.)
+const themeScript = THEME_SCRIPT;
 
 // Motion (DESIGN.md section 11). Everything that moves is switched on by the class `motion` on
 // <html>, which is left off when the person has asked for reduced motion. Without it every
@@ -68,6 +69,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script dangerouslySetInnerHTML={{ __html: motionScript }} />
         <script dangerouslySetInnerHTML={{ __html: formGuardScript }} />
+        {/* With scripts turned off the app cannot work: every page streams its content in and
+            needs a script to show it. So only the one sentence below is shown, and nothing
+            that pretends to be loading (a skeleton, "Loading…") stands under it for ever. */}
+        <noscript>
+          <style>{`body > :not(noscript) { display: none !important; }`}</style>
+        </noscript>
       </head>
       <body className="min-h-full">
         <noscript>
@@ -79,11 +86,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ToastProvider>{children}</ToastProvider>
         <HydrationMarker />
         {/* Where the keyboard is, and what is read out, when the screen changes (a page change,
-            a pressed button that is gone, a mistake just shown). It reads the address, which on
-            some pages is not known until the request: hence the boundary. */}
-        <Suspense fallback={null}>
-          <PageFocus />
-        </Suspense>
+            a pressed button that is gone, a mistake just shown). */}
+        <PageFocus />
       </body>
     </html>
   );

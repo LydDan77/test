@@ -188,40 +188,101 @@ describe("a page that has been taken down", () => {
 });
 
 describe("replying without a link", () => {
-  it("finds a person by first name, and says when a name is not on the list", async () => {
-    expect(await findMyself(null, form({ slug: mine.site!.slug, name: "  walt " }))).toMatchObject({ ok: true, first: "Walt" });
-    expect(await findMyself(null, form({ slug: mine.site!.slug, name: "Ignatius" }))).toMatchObject({ ok: false, error: expect.stringContaining("couldn’t find that name") });
-    expect(await findMyself(null, form({ slug: mine.site!.slug, name: "x" }))).toMatchObject({ ok: false });
+  const who = (name: string) => findMyself(null, form({ slug: mine.site!.slug, name }));
+  const sayByName = (name: string, reply: string) => replyByName(null, form({ slug: mine.site!.slug, name, reply }));
+  const personNow = async (name: string) => (await reload(mine)).people.find((person) => person.name === name)!;
+  // Two people who have been sent the page and have not answered: the only ones a typed name may reply for.
+  beforeAll(async () => {
+    const partyId = partyOf(mine, "Dana and Chris").id;
+    await t.db.insert(schema.people).values([
+      { planId: mine.plan.id, partyId, name: "Nadia Okafor", rsvpStatus: "invited" },
+      { planId: mine.plan.id, partyId, name: "Milo Okafor", rsvpStatus: "invited" },
+    ]);
+  });
+  afterAll(async () => {
+    await setSitePasscode(mine.plan.id, null);
+    for (const name of ["Nadia Okafor", "Milo Okafor"]) await t.db.delete(schema.people).where(and(eq(schema.people.planId, mine.plan.id), eq(schema.people.name, name)));
+  });
+
+  it("takes a whole name, and only a whole name: no prefix, no first name alone (S1)", async () => {
+    expect(await who("  nadia   OKAFOR ")).toEqual({ ok: true });
+    expect(await who("Okafor, Milo")).toEqual({ ok: true });
+    for (const typed of ["ru", "na", "nadia", "Nadia O", "milo", "wa", "okafor", "Nadia Okafor Hartley"]) {
+      expect(await who(typed), typed).toMatchObject({ ok: false, error: expect.stringContaining("can’t take a reply for that name") });
+    }
+    expect(await who("x")).toMatchObject({ ok: false });
+  });
+
+  it("says nothing about the list: no stored name, no reply, and one sentence for every kind of no (S1)", async () => {
+    const yes = await who("nadia okafor");
+    // "You can reply here", and not one word more.
+    expect(Object.keys(yes).sort()).toEqual(["ok"]);
+    // Not on the list, replied through her own link (Ruth), recorded by the organizer (June, a
+    // child of the host's household), and a first name shared by nobody: the same answer.
+    const answers = await Promise.all(["Ignatius Reilly", "Ruth Hartley", "June Hartley", "Zelda"].map(who));
+    for (const answer of answers) expect(answer).toMatchObject({ ok: false });
+    const sentences = new Set(answers.map((answer) => (answer.ok ? "" : answer.error)));
+    expect(sentences.size).toBe(1);
+    for (const answer of answers) {
+      // (What comes back besides is only what was typed, for the field to keep.)
+      const text = JSON.stringify({ ...answer, values: undefined });
+      for (const leaked of ["\"yes\"", "\"reply\"", "\"first\"", "canReply", "Ruth", "June", "Hartley"]) expect(text, leaked).not.toContain(leaked);
+    }
   });
 
   it("does not let a typed name change a reply that came through a link or from the organizer", async () => {
     // Ruth replied through her own link in the example.
-    const found = await findMyself(null, form({ slug: mine.site!.slug, name: "Ruth Hartley" }));
-    expect(found).toMatchObject({ ok: true, canReply: false, reply: "yes" });
-    expect(await replyByName(null, form({ slug: mine.site!.slug, name: "Ruth Hartley", reply: "no" }))).toMatchObject({ ok: false, error: expect.stringContaining("already replied") });
-    expect((await reload(mine)).people.find((person) => person.name === "Ruth Hartley")?.rsvpStatus).toBe("yes");
+    expect(await sayByName("Ruth Hartley", "no")).toMatchObject({ ok: false, error: expect.stringContaining("can’t take a reply for that name") });
+    expect((await personNow("Ruth Hartley")).rsvpStatus).toBe("yes");
+    expect((await personNow("Ruth Hartley")).needsHostConfirmation).toBe(false);
   });
 
-  it("records a reply for someone who has not answered yet, marked as coming from the page", async () => {
+  it("records a reply for someone who has not answered yet, marked as unconfirmed and as coming from the page (S1)", async () => {
     const [person] = await t.db
       .insert(schema.people)
       .values({ planId: mine.plan.id, partyId: partyOf(mine, "Dana and Chris").id, name: "Tomasz Rivers", rsvpStatus: "invited" })
       .returning();
-    expect(await replyByName(null, form({ slug: mine.site!.slug, name: "tomasz", reply: "yes" }))).toMatchObject({ ok: true, first: "Tomasz", reply: "yes" });
+    expect(await sayByName("tomasz", "yes")).toMatchObject({ ok: false });
+    const result = await sayByName("Tomasz Rivers", "yes");
+    expect(result).toEqual({ ok: true, reply: "yes" });
     const [after] = await t.db.select().from(schema.people).where(eq(schema.people.id, person.id));
-    expect(after).toMatchObject({ rsvpStatus: "yes", rsvpVia: "site_form" });
-    // The same person may change the answer they gave here.
-    expect(await replyByName(null, form({ slug: mine.site!.slug, name: "tomasz rivers", reply: "no" }))).toMatchObject({ ok: true, reply: "no" });
+    expect(after).toMatchObject({ rsvpStatus: "yes", rsvpVia: "site_form", needsHostConfirmation: true });
+    // The same person may change the answer they gave here; it stays unconfirmed.
+    expect(await sayByName("rivers tomasz", "no")).toEqual({ ok: true, reply: "no" });
+    const [again] = await t.db.select().from(schema.people).where(eq(schema.people.id, person.id));
+    expect(again).toMatchObject({ rsvpStatus: "no", needsHostConfirmation: true });
+    // … but not back and forth without end.
+    const flips: boolean[] = [];
+    for (let i = 0; i < 6; i++) flips.push((await sayByName("Tomasz Rivers", i % 2 ? "no" : "yes")).ok);
+    expect(flips.slice(0, 4)).toEqual([true, true, true, true]);
+    expect(flips[5]).toBe(false);
     await t.db.delete(schema.people).where(eq(schema.people.id, person.id));
+  });
+
+  it("answers nobody once replies are closed, or while names are hidden on the page (S1)", async () => {
+    const closed = { ok: false, error: expect.stringContaining("can’t take a reply for that name") };
+    await t.db.update(schema.sites).set({ repliesOpen: false }).where(eq(schema.sites.id, mine.site!.id));
+    expect(await who("Nadia Okafor")).toMatchObject(closed);
+    expect(await sayByName("Nadia Okafor", "yes")).toMatchObject(closed);
+    await t.db.update(schema.sites).set({ repliesOpen: true, whoIsComing: "hidden" }).where(eq(schema.sites.id, mine.site!.id));
+    expect(await who("Nadia Okafor")).toMatchObject(closed);
+    expect(await sayByName("Nadia Okafor", "yes")).toMatchObject(closed);
+    // The Replies part switched off for people with only the address is the same.
+    const sections = mine.site!.sections.map((section) => (section.type === "rsvp" ? { ...section, enabled: false } : section));
+    await t.db.update(schema.sites).set({ whoIsComing: mine.site!.whoIsComing, sections }).where(eq(schema.sites.id, mine.site!.id));
+    expect(await who("Nadia Okafor")).toMatchObject(closed);
+    await t.db.update(schema.sites).set({ sections: mine.site!.sections }).where(eq(schema.sites.id, mine.site!.id));
+    expect((await personNow("Nadia Okafor")).rsvpStatus).toBe("invited");
+    expect(await who("Nadia Okafor")).toEqual({ ok: true });
   });
 
   it("is refused behind a passcode this browser has not entered", async () => {
     expect(await setSitePasscode(mine.plan.id, "lake house")).toEqual({ ok: true });
-    expect(await findMyself(null, form({ slug: mine.site!.slug, name: "Walt" }))).toMatchObject({ ok: false });
+    expect(await who("Nadia Okafor")).toMatchObject({ ok: false });
     expect(await enterPasscode(null, form({ slug: mine.site!.slug, passcode: "wrong one" }))).toMatchObject({ ok: false, fieldErrors: { passcode: [expect.any(String)] } });
     expect(await enterPasscode(null, form({ slug: mine.site!.slug, passcode: "lake house" }))).toEqual({ ok: true });
     // The browser is remembered now.
-    expect(await findMyself(null, form({ slug: mine.site!.slug, name: "Walt" }))).toMatchObject({ ok: true });
+    expect(await who("Nadia Okafor")).toEqual({ ok: true });
     await setSitePasscode(mine.plan.id, null);
   });
 });
@@ -374,9 +435,57 @@ describe("takeBringItem", () => {
 });
 
 describe("limits", () => {
-  it("stops a browser that keeps trying, and says how long to wait", async () => {
+  const rows = async () => (await t.db.select({ key: schema.rateLimits.key }).from(schema.rateLimits)).length;
+
+  it("stops a browser that keeps trying the name form, and says how long to wait", async () => {
     let last: Awaited<ReturnType<typeof findMyself>> | null = null;
     for (let attempt = 0; attempt < 14; attempt++) last = await findMyself(null, form({ slug: mine.site!.slug, name: "Nobody Here" }));
     expect(last).toMatchObject({ ok: false, error: expect.stringMatching(/^Too many tries\. Wait /) });
+  });
+
+  it("bounds the name form per page, whatever addresses the tries come from", async () => {
+    let refused = 0;
+    for (let attempt = 0; attempt < 130; attempt++) {
+      requestHeaders.set("x-forwarded-for", `198.51.100.${attempt + 1}`);
+      const result = await findMyself(null, form({ slug: theirs.site!.slug, name: `Guess Number${attempt}` }));
+      if (!result.ok && /^Too many tries/.test(result.error)) refused++;
+    }
+    expect(refused).toBeGreaterThanOrEqual(1);
+    // A household with its own link is not shut out by that (S9).
+    expect(await replyAsGuest(null, form({ ...link(theirs, "Dana and Chris"), reply: "yes" }))).toMatchObject({ ok: true });
+  });
+
+  it("counts and stores nothing for addresses that are not a page (S9)", async () => {
+    const before = await rows();
+    for (let attempt = 0; attempt < 200; attempt++) {
+      requestHeaders.set("x-forwarded-for", `192.0.2.${(attempt % 250) + 1}`);
+      const slug = `made-up-page-${attempt}`;
+      await findMyself(null, form({ slug, name: "Ruth Hartley" }));
+      await replyByName(null, form({ slug, name: "Ruth Hartley", reply: "no" }));
+      await replyAsGuest(null, form({ slug, token: newToken(), reply: "no" }));
+      await saveGuestDiet(null, form({ slug, token: "junk" }));
+      await enterPasscode(null, form({ slug, passcode: "letmein1" }));
+    }
+    expect(await rows()).toBe(before);
+  });
+
+  it("does not let junk aimed at a real page stop a household with a valid link (S9)", async () => {
+    const before = await rows();
+    for (let attempt = 0; attempt < 500; attempt++) {
+      const result = await replyAsGuest(null, form({ slug: mine.site!.slug, token: attempt % 2 ? newToken() : "junk", reply: "no" }));
+      expect(result.ok).toBe(false);
+    }
+    // Nothing was counted against the page, or stored at all …
+    expect(await rows()).toBe(before);
+    // … and the household's own link still works.
+    expect(await replyAsGuest(null, form({ ...link(mine, "The Seattle Hartleys"), reply: "yes" }))).toMatchObject({ ok: true });
+  });
+
+  it("still stops one link that is pressed without end, and only that link", async () => {
+    const dana = link(mine, "Dana and Chris");
+    let last: Awaited<ReturnType<typeof replyAsGuest>> | null = null;
+    for (let attempt = 0; attempt < 32; attempt++) last = await replyAsGuest(null, form({ ...dana, reply: "yes" }));
+    expect(last).toMatchObject({ ok: false, error: expect.stringMatching(/^Too many tries\. Wait /) });
+    expect(await replyAsGuest(null, form({ ...link(mine, "The Seattle Hartleys"), reply: "yes" }))).toMatchObject({ ok: true });
   });
 });

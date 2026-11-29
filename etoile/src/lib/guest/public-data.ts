@@ -19,9 +19,10 @@
 //
 // And for anyone who has only the address ("everyone"), nothing that sits behind a guests-only
 // section comes out at all: no flights, rides, cars or deliveries (arrivals are guests-only and
-// cannot be made public), no street address or coordinates of a home or a stay, no room lists,
-// no titles the organizer typed for a booking, and the stay itself only when the organizer
-// shows the Stay section to everyone. The list of what to bring follows its own section the same
+// cannot be made public), no street address or coordinates of a home or a stay (the plan's own
+// place, a stop, a schedule item's place and the stay booking's place alike), no street out of
+// a place that was typed by hand, no room lists, no titles the organizer typed for a booking,
+// and the stay itself only when the organizer shows the Stay section to everyone. The list of what to bring follows its own section the same
 // way, and never says who is bringing a thing: that is a guest's name.
 
 import type { Arrival, Booking, ItineraryItem, Party, Person, Plan, Site, Task } from "@/db/schema";
@@ -86,17 +87,54 @@ export function toPublicPlace(place: PlaceRef | null | undefined): PlaceRef | nu
   return rest;
 }
 
+/** A part that ends with a street's word, with or without a compass point after it: "Elm Street", "Lakeshore Dr.", "21st Ave E". */
+const ENDS_LIKE_A_STREET = /\b(street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|court|ct|terrace|parkway|pkwy|highway|hwy|apartment|apt|unit|suite|po box)\.?(\s+(n|s|e|w|ne|nw|se|sw|north|south|east|west))?$/i;
+
 /**
- * A home, a stay or a street address as anyone with only the address may hold it: what it is
- * called and the town it is in. No street, no postal code, no coordinates, no link. Any other
- * kind of place (a city, an airport, a venue) is already public and comes back as it is.
+ * What a place someone typed, or the name of a home, may be called in front of anyone: the
+ * parts between its commas that are not a street, a number or a postal code.
+ *
+ *   "Grandma Ruth's house, 12 Elm Street, Springfield"   "Grandma Ruth's house, Springfield"
+ *   "412 N 21st Ave E, Duluth, MN 55812"                 "Duluth"
+ *   "Lakeside house"                                     "Lakeside house"
+ *   "St. Mary's hall, Elm Street"                        "St. Mary's hall"
+ *   "12 Elm Street"                                      "" (the caller falls back to the town)
+ *
+ * It errs on the side of saying less: a part with any digit in it goes ("Pier 39" too). A guest
+ * with their own link reads the whole line.
+ */
+export function safePlaceName(name: string): string {
+  return name
+    .split(/[,;\n]/)
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter((part) => part && !/\d/.test(part) && !ENDS_LIKE_A_STREET.test(part))
+    .join(", ");
+}
+
+/** True for a place whose name may hold a street address: a home, a stay, an address, or anything typed by hand. */
+function mayHoldAnAddress(place: PlaceRef): boolean {
+  if (place.kind === "home" || place.kind === "lodging" || place.kind === "address") return true;
+  if (place.kind === "city" || place.kind === "airport" || place.kind === "station") return false;
+  // A venue or a meeting point chosen from the list has coordinates and a public name. One
+  // without was typed by hand ("Grandma Ruth's house, 12 Elm Street"): the Where box of a
+  // get-together invites exactly that (finding S2).
+  return place.lat === undefined || place.lon === undefined;
+}
+
+/**
+ * A home, a stay, a street address or a place typed by hand, as anyone with only the address
+ * may hold it: what it is called (never its street, see safePlaceName) and the town it is in.
+ * No street, no postal code, no coordinates, no link. Any other kind of place (a city, an
+ * airport, a venue chosen from the list) is already public and comes back as it is.
  */
 export function toAnyonesPlace(place: PlaceRef): PlaceRef;
 export function toAnyonesPlace(place: PlaceRef | null | undefined): PlaceRef | null;
 export function toAnyonesPlace(place: PlaceRef | null | undefined): PlaceRef | null {
   if (!place) return null;
-  if (place.kind !== "home" && place.kind !== "lodging" && place.kind !== "address") return place;
-  return pick(place, ["kind", "name", "locality", "region", "countryCode", "tz"]) as PlaceRef;
+  if (!mayHoldAnAddress(place)) return place;
+  const kept = pick(place, ["kind", "name", "locality", "region", "countryCode", "tz"]) as PlaceRef;
+  // Nothing of the name is safe to say: the town, or nothing. Callers leave an empty name out.
+  return { ...kept, name: safePlaceName(place.name) || place.locality || "" };
 }
 
 /** The part of a booking's details a page may show, or null for a kind that never appears (shipments). */
@@ -227,7 +265,7 @@ export type PublicPlanData = {
  *
  * For "everyone" (only the address), also left out: every flight, ride, car and delivery, the
  * stay unless its section is shown to everyone, room lists, and the street address and
- * coordinates of any home or stay (see the note at the top of this file).
+ * coordinates of any home, stay or hand-typed place (see the note at the top of this file).
  *
  * Left out entirely: hand-offs, expenses, settlements, shipments, to-dos, and every field not on
  * the lists at the top of this file (guest tokens, the passcode hash, emails, phones, private
@@ -255,7 +293,17 @@ export function toPublicPlanData(data: PlanData, viewer: Viewer): PublicPlanData
     // section is made of, and that is for guests. The stay only when its section is public,
     // and then with no room list, nobody named on it, and the property's name as its title.
     if (details.kind !== "lodging" || !stayForEveryone) continue;
-    bookings.push({ ...pick(booking, BOOKING), title: details.propertyName ?? "Stay", personIds: [], details: { ...details, rooms: [] } });
+    // … and with no street, postal code or coordinates of the place: the object itself must
+    // not hold them, whatever a page does with it today (finding S10).
+    const propertyName = details.propertyName ? safePlaceName(details.propertyName) || undefined : undefined;
+    const { place: stayPlace, propertyName: _typed, ...rest } = details;
+    void _typed;
+    bookings.push({
+      ...pick(booking, BOOKING),
+      title: propertyName ?? "Stay",
+      personIds: [],
+      details: { ...rest, rooms: [], ...(propertyName ? { propertyName } : {}), ...(stayPlace ? { place: toAnyonesPlace(stayPlace) } : {}) },
+    });
   }
 
   // A street address inside the plan's place or a public schedule item is for guests too.

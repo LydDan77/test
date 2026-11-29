@@ -54,16 +54,26 @@ type NoteOwn = {
   next?: boolean;
   /** Instead of the icon circle: a small sky (44px, radius 14) for a note about a place. */
   lead?: ReactNode;
+  /** A note that is only read: it goes nowhere and cannot be pressed (the landing page's three lines). */
+  still?: boolean;
   className?: string;
   /** One sentence. Put what matters in <strong>: "<strong>Book the minivan by Dec 5.</strong> Holiday rentals sell out." */
   children: ReactNode;
 };
 
-export function NoteRow({ icon, next, lead, className, children, ...rest }: NoteOwn & PressableProps) {
-  return (
-    <Pressable {...rest} className={cx("flex min-h-[76px] w-full items-center gap-3.5 py-3.5 text-left", className)}>
+export function NoteRow({ icon, next, lead, still = false, className, children, ...rest }: NoteOwn & PressableProps) {
+  const row = cx("flex min-h-[76px] w-full items-center gap-3.5 py-3.5 text-left", className);
+  const inside = (
+    <>
       {lead ?? <Bubble icon={icon} next={next} />}
       <p className="min-w-0 text-17 leading-[1.38] text-pretty text-ink-2 [&_strong]:text-ink">{tidy(children)}</p>
+    </>
+  );
+  // Nothing to press: a plain row, not a button that does nothing.
+  if (still) return <div className={row}>{inside}</div>;
+  return (
+    <Pressable {...rest} className={row}>
+      {inside}
     </Pressable>
   );
 }

@@ -157,7 +157,8 @@ describe("travel status per attendee", () => {
       ["Omar Haddad", "Product", "Yes", "UA 2210, Tue 12:05 PM", "Hotel Ella, 3 nights", "Not known yet", "Missing", "Missing departure"],
       ["Jules Martin", "Field sales", "No reply", "Missing", "Missing", "", "Missing", "No reply"],
       ["Kenji Sato", "Sales", "No", "", "", "", "", "Not coming"],
-      ["Tess Alvarez", "Austin office", "Yes", "Local", "Lives nearby", "Covered", "Missing", "Missing departure"],
+      // Lives there: nothing to add for the way home either (finding F19).
+      ["Tess Alvarez", "Austin office", "Yes", "Local", "Lives nearby", "Covered", "Local", "Ready"],
       ["Wen Li", "Sales", "Maybe", "Driving", "Missing", "Covered", "Driving", "Missing stay"],
     ]);
   });
@@ -170,7 +171,7 @@ describe("travel status per attendee", () => {
     expect(byName["Kenji Sato"].missing).toEqual([]);
     expect(byName["Priya Nair"]).toMatchObject({ dietary: ["vegetarian", "No mushrooms"], access: null, jobTitle: "Design lead", ride: { needsRide: true } });
     expect(byName["Tess Alvarez"].access).toBe("Step-free access");
-    expect(status.counts).toEqual({ total: 6, ready: 1, missingSomething: 4, missingArrival: 1, missingLodging: 2, missingDeparture: 3, noReply: 1, notComing: 1 });
+    expect(status.counts).toEqual({ total: 6, ready: 2, missingSomething: 3, missingArrival: 1, missingLodging: 2, missingDeparture: 2, noReply: 1, notComing: 1 });
     expect(status.homeLine).toBe("1 arrival still unbooked");
   });
 

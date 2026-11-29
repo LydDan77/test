@@ -11,49 +11,47 @@ import { parseConfirmation } from "@/lib/booking/parse";
 import { validateRsvpAnswers, type PlaceRef, type RsvpAnswers } from "@/lib/domain";
 import { checkSitePasscode, findGuestByToken, visitorFor, type Guest } from "@/lib/guest";
 import { newId } from "@/lib/ids";
-import { firstNameOf } from "@/lib/people/text";
 import { airportByIata, airportPlaceByIata } from "@/lib/places";
 import { describeWait, rateLimit, rateLimitKey } from "@/lib/rate-limit";
 import { UNKNOWN_ADDRESS, clientIp } from "@/lib/request";
-import { addDays, compareDates, isLocalDate, zonedToUtc } from "@/lib/time";
+import { addDays, compareDates, isLocalDate, localDateOf, zonedToUtc } from "@/lib/time";
 import { matchName } from "./names";
 
 // Everything a guest can do on a plan's page. Guests never sign in: each action is told which
 // page (`slug`) and whose link (`token`), and that pair is the whole permission.
 //
-// Every action here
-//   1. counts the try, twice (per page and address, then per page alone) before any work;
-//   2. finds the household the link belongs to with findGuestByToken(): a token of another
+// Every action that carries a link
+//   1. finds the household the link belongs to with findGuestByToken(): a token of another
 //      plan, a page that is not up or has been taken down, and plain junk are all the same
-//      answer, "This link doesn't work any more";
+//      answer, "This link doesn't work any more". Junk never reaches the database, and a miss
+//      stores nothing: a stranger with no link cannot fill a table or use up anybody's tries;
+//   2. counts the try against that household's own link, and nobody else's: one household
+//      pressing too often cannot shut the page for the others (finding S9);
 //   3. trusts no id from the browser: a person must be in that household, a thing to bring
 //      must be on that plan's list;
 //   4. writes, calls refresh(), and returns an ActionResult.
+//
+// The two actions without a link (the name form) are the only ones a stranger can reach. They
+// count every try per page and address and per page, once the page is known to exist, and
+// they never say who is on the list (finding S1): see findMyself.
 
 const MINUTE = 60_000;
 const LINK_GONE = "This link doesn’t work any more. Ask whoever sent it to you for a new one.";
-
-/** Counts one try against a page. Returns the sentence to show when it is one too many. */
-async function tooMany(scope: string, slug: string, limits: { mine: number; page: number } = { mine: 30, page: 400 }): Promise<string | null> {
-  const ip = await clientIp();
-  if (ip !== UNKNOWN_ADDRESS) {
-    const mine = await rateLimit(rateLimitKey(scope, slug, ip), { limit: limits.mine, windowMs: 10 * MINUTE });
-    if (!mine.ok) return `Too many tries. Wait ${describeWait(mine.retryAfterMs)} and try again.`;
-  }
-  const page = await rateLimit(rateLimitKey(`${scope}-page`, slug), { limit: limits.page, windowMs: 10 * MINUTE });
-  if (!page.ok) return `Too many tries. Wait ${describeWait(page.retryAfterMs)} and try again.`;
-  return null;
-}
+const tooManyTries = (retryAfterMs: number) => `Too many tries. Wait ${describeWait(retryAfterMs)} and try again.`;
 
 type Household = { guest: Guest; members: Person[] };
 
 /** The household a form's link belongs to, with its people. A sentence instead when the try is refused. */
-async function householdFor(scope: string, formData: FormData, limits?: { mine: number; page: number }): Promise<Household | string> {
+async function householdFor(scope: string, formData: FormData, limit = 30): Promise<Household | string> {
   const slug = formText(formData, "slug").toLowerCase();
-  const wait = await tooMany(scope, slug, limits);
-  if (wait) return wait;
-  const guest = await findGuestByToken(slug, formText(formData, "token"));
+  const token = formText(formData, "token");
+  // The link first: a slug or a token that is not one is refused on its shape alone, and no
+  // miss is counted or stored anywhere.
+  const guest = await findGuestByToken(slug, token);
   if (!guest) return LINK_GONE;
+  // Then the try, against this household's own link.
+  const tries = await rateLimit(rateLimitKey(scope, slug, token), { limit, windowMs: 10 * MINUTE });
+  if (!tries.ok) return tooManyTries(tries.retryAfterMs);
   const db = await getDb();
   const people = await db
     .select()
@@ -62,6 +60,12 @@ async function householdFor(scope: string, formData: FormData, limits?: { mine: 
   // One person's own link answers for that person alone.
   const members = (guest.person ? people.filter((person) => person.id === guest.person?.id) : people).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return { guest, members };
+}
+
+/** True once the plan's last day has passed where it happens: nothing is asked of anyone any more. */
+function isOver(plan: Pick<Guest["plan"], "startDate" | "endDate" | "tz">, now: Date): boolean {
+  const last = plan.endDate ?? plan.startDate;
+  return Boolean(last && compareDates(localDateOf(now, plan.tz), last) > 0);
 }
 
 const hasSection = (guest: Guest, type: string) => guest.site.sections.some((section) => section.type === type);
@@ -87,7 +91,7 @@ export async function replyAsGuest(_prev: GuestReplyResult | null, formData: For
   const found = await householdFor("guest-reply", formData);
   if (typeof found === "string") return fail(found);
   const { guest, members } = found;
-  if (!guest.site.repliesOpen || !hasSection(guest, "rsvp")) return fail("Replies are closed now. Tell the host yourself.");
+  if (!guest.site.repliesOpen || !hasSection(guest, "rsvp") || isOver(guest.plan, new Date())) return fail("Replies are closed now. Tell the host yourself.");
   if (members.length === 0) return fail(LINK_GONE);
 
   const everyone = formText(formData, "reply");
@@ -151,79 +155,112 @@ export async function replyAsGuest(_prev: GuestReplyResult | null, formData: For
 }
 
 // --- replying without a link ("Which one are you?") -------------------------------------------------
+//
+// Anyone with the page's address can call these two, so neither may be a way to learn who is
+// invited or what they answered (finding S1):
+//
+//   - a name matches only when it is typed whole (./names): no prefixes, no first name alone;
+//   - there are two answers and no others. "You can reply here" (ok, with nothing in it: the
+//     form greets the visitor with what they typed themselves), and one sentence for everything
+//     else: not on the list, more than one person, already replied through a link or to the
+//     host, replies closed, names hidden. Never the stored name, never the reply;
+//   - with names hidden on the page, or replies closed, nothing is matched at all;
+//   - a reply taken this way is marked for the organizer to confirm (needsHostConfirmation):
+//     Who's coming shows it as "Replied on the page, without their link", and it never
+//     overwrites an answer that came through a link or from the organizer.
 
-const NOT_ON_LIST = "We couldn’t find that name on the list. Try the name on your invitation, or ask the host for your own link.";
+/** The one sentence for every try that cannot reply here. It says nothing about why. */
+const NOT_HERE = "We can’t take a reply for that name here. Type your first and last name, as on your invitation. If you have your own link, or you’ve already replied, use your link or tell the host.";
 
 type Listed = Pick<Person, "id" | "name" | "rsvpStatus" | "rsvpVia">;
 
-/** The people of the page at `slug`, for a visitor who may open it. Null when they may not. */
-async function listFor(slug: string): Promise<{ planId: string; open: boolean; allowMaybe: boolean; people: Listed[] } | null> {
+type NameForm = { planId: string; allowMaybe: boolean; people: Listed[] };
+
+/**
+ * The list a typed name is matched against, for a page that takes replies by name right now.
+ * Null, with nothing counted and nothing stored, when the address is not a page that is up
+ * and open to this visitor. A sentence when this page or this address has tried too often.
+ */
+async function nameFormFor(slug: string): Promise<NameForm | string | null> {
   const visitor = await visitorFor(slug);
   if (visitor.state !== "open") return null;
+  // The page exists and this visitor may open it: now the try is counted, for this address
+  // and for the page. The page's ceiling is what bounds guessing names from many addresses.
+  const ip = await clientIp();
+  if (ip !== UNKNOWN_ADDRESS) {
+    const mine = await rateLimit(rateLimitKey("guest-who", slug, ip), { limit: 12, windowMs: 10 * MINUTE });
+    if (!mine.ok) return tooManyTries(mine.retryAfterMs);
+  }
+  const page = await rateLimit(rateLimitKey("guest-who-page", slug), { limit: 120, windowMs: 10 * MINUTE });
+  if (!page.ok) return tooManyTries(page.retryAfterMs);
+
+  const { site, plan } = visitor;
+  const takesReplies = site.repliesOpen && site.sections.some((section) => section.type === "rsvp") && !isOver(plan, new Date());
+  // Names hidden on the page: the form would confirm a guess, so it answers nobody.
+  if (!takesReplies || site.whoIsComing === "hidden") return { planId: plan.id, allowMaybe: site.allowMaybe, people: [] };
   const db = await getDb();
   const people = await db
     .select({ id: schema.people.id, name: schema.people.name, rsvpStatus: schema.people.rsvpStatus, rsvpVia: schema.people.rsvpVia })
     .from(schema.people)
-    .where(eq(schema.people.planId, visitor.plan.id));
-  const open = visitor.site.repliesOpen && visitor.site.sections.some((section) => section.type === "rsvp");
-  return { planId: visitor.plan.id, open, allowMaybe: visitor.site.allowMaybe, people };
+    .where(eq(schema.people.planId, plan.id));
+  return { planId: plan.id, allowMaybe: site.allowMaybe, people };
 }
 
 /** A reply that came through someone's own link, or from the organizer, is theirs: a name typed on the page may not change it. */
 const settledElsewhere = (person: Listed) => (person.rsvpStatus === "yes" || person.rsvpStatus === "no" || person.rsvpStatus === "maybe") && person.rsvpVia !== "site_form";
 
-export type FindMyselfResult = ActionResult<{ first: string; reply: "yes" | "no" | "maybe" | "none"; canReply: boolean }>;
+/** The person a typed name may reply for here, or null: one whole-name match, not settled elsewhere. */
+function whoMayReply(name: string, list: NameForm): Listed | null {
+  const match = matchName(name, list.people);
+  return match.kind === "one" && !settledElsewhere(match.person) ? match.person : null;
+}
+
+/** Ok means only "you can reply here". The form greets the visitor with the name they typed. */
+export type FindMyselfResult = ActionResult;
 
 /**
- * "Which one are you?": a visitor without a link types their name. Says whether it is on the
- * list (matched generously: a first name is enough when only one person has it) and whether
- * they can still reply here. Fields: slug, name.
+ * "Which one are you?": a visitor without a link types their name. Says whether a reply can be
+ * taken for that name here, and nothing else. Fields: slug, name.
  */
 export async function findMyself(_prev: FindMyselfResult | null, formData: FormData): Promise<FindMyselfResult> {
   const slug = formText(formData, "slug").toLowerCase();
   const name = formText(formData, "name").slice(0, 120);
   const values = { name };
-  const wait = await tooMany("guest-who", slug, { mine: 12, page: 120 });
-  if (wait) return fail(wait, { values });
   if (name.length < 2) return fail("Type your name as it would be on the invitation.", { fieldErrors: { name: ["Type your name"] }, values });
-  const list = await listFor(slug);
-  if (!list) return fail("This page isn’t taking replies right now.", { values });
-  const match = matchName(name, list.people);
-  if (match.kind === "none") return fail(NOT_ON_LIST, { fieldErrors: { name: ["That name isn’t on the list"] }, values });
-  if (match.kind === "several") return fail("More than one person has that name. Type your full name.", { fieldErrors: { name: ["Type your full name"] }, values });
-  const person = match.person;
-  const reply = person.rsvpStatus === "yes" || person.rsvpStatus === "no" || person.rsvpStatus === "maybe" ? person.rsvpStatus : "none";
-  return ok({ first: firstNameOf(person.name), reply, canReply: list.open && !settledElsewhere(person) });
+  const list = await nameFormFor(slug);
+  if (typeof list === "string") return fail(list, { values });
+  if (!list || !whoMayReply(name, list)) return fail(NOT_HERE, { fieldErrors: { name: [NOT_HERE] }, values });
+  return ok();
 }
 
-export type ReplyByNameResult = ActionResult<{ first: string; reply: "yes" | "no" | "maybe" }>;
+export type ReplyByNameResult = ActionResult<{ reply: "yes" | "no" | "maybe" }>;
 
 /**
  * A visitor without a link replies for the name they typed. Fields: slug, name, reply.
- * The name is matched again here; nothing the browser kept from findMyself is trusted.
+ * The name is matched again here; nothing the browser kept from findMyself is trusted. The
+ * reply is saved as unconfirmed: the organizer sees that it came from the page, by name.
  */
 export async function replyByName(_prev: ReplyByNameResult | null, formData: FormData): Promise<ReplyByNameResult> {
   const slug = formText(formData, "slug").toLowerCase();
   const name = formText(formData, "name").slice(0, 120);
-  const wait = await tooMany("guest-who", slug, { mine: 12, page: 120 });
-  if (wait) return fail(wait);
   const parsed = replySchema.safeParse(formText(formData, "reply"));
   if (!parsed.success) return invalid(parsed.error);
-  const list = await listFor(slug);
-  if (!list || !list.open) return fail("This page isn’t taking replies right now.");
+  const list = await nameFormFor(slug);
+  if (typeof list === "string") return fail(list);
+  const person = list ? whoMayReply(name, list) : null;
+  if (!list || !person) return fail(NOT_HERE);
   if (parsed.data === "maybe" && !list.allowMaybe) return fail("Choose “I’m coming” or “Can’t make it”.");
-  const match = matchName(name, list.people);
-  if (match.kind !== "one") return fail(match.kind === "several" ? "More than one person has that name. Type your full name." : NOT_ON_LIST);
-  const person = match.person;
-  if (settledElsewhere(person)) return fail(`${firstNameOf(person.name)} has already replied. To change it, use your own link or tell the host.`);
+  // One name's answer cannot be flipped back and forth all day, from however many addresses.
+  const flips = await rateLimit(rateLimitKey("guest-who-person", slug, person.id), { limit: 6, windowMs: 60 * MINUTE });
+  if (!flips.ok) return fail(tooManyTries(flips.retryAfterMs));
 
   const db = await getDb();
   await db
     .update(schema.people)
-    .set({ rsvpStatus: parsed.data, rsvpAt: new Date(), rsvpVia: "site_form" })
+    .set({ rsvpStatus: parsed.data, rsvpAt: new Date(), rsvpVia: "site_form", needsHostConfirmation: true })
     .where(and(eq(schema.people.id, person.id), eq(schema.people.planId, list.planId)));
   refresh();
-  return ok({ first: firstNameOf(person.name), reply: parsed.data });
+  return ok({ reply: parsed.data });
 }
 
 // --- how a household arrives ------------------------------------------------------------------------
@@ -379,7 +416,7 @@ export type ReadConfirmationResult = ActionResult<{ flight: string; date: string
  * Fields: slug, token, text, direction.
  */
 export async function readGuestConfirmation(_prev: ReadConfirmationResult | null, formData: FormData): Promise<ReadConfirmationResult> {
-  const found = await householdFor("guest-paste", formData, { mine: 10, page: 100 });
+  const found = await householdFor("guest-paste", formData, 10);
   if (typeof found === "string") return fail(found);
   const { guest } = found;
   const text = formText(formData, "text");
@@ -505,7 +542,8 @@ export async function enterPasscode(_prev: ActionResult | null, formData: FormDa
     refresh();
     return ok();
   }
-  if (result.reason === "too_many_tries") return fail(`Too many tries. Wait ${describeWait(result.retryAfterMs)} and try again.`);
+  if (result.reason === "too_many_tries") return fail(tooManyTries(result.retryAfterMs));
+  if (result.reason === "locked_today") return fail(`Too many wrong tries today. If you were sent your own link, open that: it never asks for the passcode. Otherwise try again in ${describeWait(result.retryAfterMs)}.`);
   if (result.reason === "busy") return fail("We’re busy for a moment. Try again in a few seconds.");
   return fail("That isn’t the passcode. Check it with whoever sent you the link.", { fieldErrors: { passcode: ["That isn’t the passcode"] } });
 }

@@ -6,6 +6,7 @@ import { starCaption } from "@/lib/constellation";
 import { InvitationDemo } from "../demos";
 import { GalleryNav, Phone } from "../parts";
 import { HOME_TZ, NOW, PLACES, SEEDS, WHEN, christmasThings, reading } from "../samples";
+import { notFound } from "next/navigation";
 
 // /dev/sky/proof-text: the design's proof sheet "Larger text" (design-final/proof-text.png):
 // the same pictures with the person's text size set to 130% (and one at 200%). Type is in rem,
@@ -19,6 +20,9 @@ import { HOME_TZ, NOW, PLACES, SEEDS, WHEN, christmasThings, reading } from "../
 // whole page is at that size; each picture stands in a 390px column.
 
 export default function ProofTextPage({ searchParams }: PageProps<"/dev/sky/proof-text">) {
+  // Not served in production. Each page says so itself: a layout's guard alone answers 404 but
+  // still renders the page beside it, and its content would ship in the response.
+  if (process.env.NODE_ENV === "production") notFound();
   return (
     <main className="min-w-full bg-[#E4E7F0] px-4 pt-6 pb-14 dark:bg-bg rail:px-14 rail:pt-12">
       <Suspense fallback={null}>

@@ -26,7 +26,7 @@ import { airportStatusOf, formatMinuteRange, formatMinutes, type AirportEvent, t
 import { DATA_SOURCES } from "../sources";
 import { isOrganizersFlight } from "./context";
 import { appAction, oneLevelDown, outsideAction, planHref, planSource, SEVERITY_RANK, type FlightLeg, type PlanFacts, type RuleItem } from "./types";
-import { clip, joinWords } from "./words";
+import { joinWords } from "./words";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -177,7 +177,7 @@ export function airportStatusRule(facts: AirportsInput, status: PlanSignals["air
       category: "airport",
       severity,
       bucket: bandOf(lead.event, severity),
-      headline: clip(headlineFor(lead.event, code, moment.tz, facts), 110),
+      headline: headlineFor(lead.event, code, moment.tz, facts),
       detail: [because, ...others].filter(Boolean).join(" ") || null,
       why,
       explain: "The FAA reports this for an airport on a flight of yours that leaves within a day. It is about the airport, not your flight itself.",

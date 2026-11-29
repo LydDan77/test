@@ -130,6 +130,28 @@ describe("the travel day", () => {
     expect(day.leaveBy?.at.tz).toBe(NY);
   });
 
+  it("puts a check-out that closes after she has left for the airport at the leave-by time (T31)", () => {
+    // A solo trip: the flight home leaves at 11:30 AM, and the hotel's check-out is noon.
+    const plan = makePlan({ startDate: "2027-02-01", endDate: "2027-02-04" });
+    const me = makeParty(plan.id, "Me");
+    const lydia = makePerson(me, "Lydia Hartley");
+    const hotel: PlaceRef = { kind: "lodging", name: "Hotel Avenida Palace", tz: NY };
+    const stay = makeBooking(plan.id, "lodging", { propertyName: "Hotel Avenida Palace", place: hotel, checkInDate: "2027-02-01", checkOutDate: "2027-02-04", checkOutTime: "12:00" }, { status: "booked", personIds: [lydia.id] });
+    const home = makeBooking(plan.id, "flight", { tripType: "one_way", segments: [seg("TP 223", "MCO", "2027-02-04T11:30", "SEA", "2027-02-04T14:45")] }, { status: "booked", personIds: [lydia.id] });
+    const data = makePlanData({ plan, parties: [me], people: [lydia], bookings: [stay, home] });
+    const day = travelDay(data, { personId: lydia.id }, "2027-02-04", { driveMinutes: 40 });
+    expect(day.steps.map((s) => [s.kind, s.timeText, s.title])).toEqual([
+      ["check_out", "By 8:45 AM", "Check out of Hotel Avenida Palace"],
+      ["leave", "8:45 AM", "Leave for the airport"],
+      ["takeoff", "11:30 AM", "TP 223 leaves MCO"],
+      ["landing", "2:45 PM", "Land at SEA"],
+    ]);
+    expect(day.steps[0].at).toEqual(day.leaveBy?.at);
+    expect(day.steps[0].detail).toBe("Check-out is until 12:00 PM, after you have left for the airport.");
+    // With no drive time there is no leave-by to go by: the check-out keeps the hotel's own hour.
+    expect(travelDay(data, { personId: lydia.id }, "2027-02-04").steps.find((s) => s.kind === "check_out")?.timeText).toBe("By 12:00 PM");
+  });
+
   it("gives someone who is driving their arrival as a step, with no leave-by", () => {
     const { data, tampa } = family();
     const day = travelDay(data, { partyId: tampa.id }, "2026-12-19", { driveMinutes: 25 });

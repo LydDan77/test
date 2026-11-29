@@ -22,10 +22,11 @@ import { createTestDb, type TestDb } from "@/db/testing";
 import { findPlanData } from "@/features/plans/queries";
 import { seedExamplePlan } from "@/features/plans/seed";
 import { planViewFrom } from "@/features/plans/view";
-import { tasksModel } from "@/features/tasks/model";
+import { settledByTool, tasksModel } from "@/features/tasks/model";
 import type { SessionUser } from "@/lib/auth";
 import { icsForItems } from "@/lib/calendar";
 import { parseBookingDetails } from "@/lib/domain";
+import { utcToZoned } from "@/lib/time";
 import { addScheduleItem } from "./actions";
 import { calendarChoices, calendarFileName, calendarItemsOf } from "./calendar";
 import { itemFormContext, itemNeeds, pickDays, scheduleModel, type DayModel, type ScheduleView } from "./model";
@@ -116,28 +117,27 @@ describe("the example plan's schedule", () => {
     const model = scheduleModel(await viewAt());
     expect(model.blocks.map((block) => (block.kind === "day" ? block.label : `gap: ${block.label}`))).toEqual([
       "Sat Dec 19",
-      "gap: Sun Dec 20 to Mon Dec 21",
+      "gap: Dec 20–21",
       "Tue Dec 22",
-      "Wed Dec 23",
+      "gap: Wed Dec 23",
       "Thu Dec 24",
       "Fri Dec 25",
       "Sat Dec 26",
       "Sun Dec 27",
     ]);
     const days = model.blocks.filter((block): block is DayModel => block.kind === "day");
-    expect(days.map((day) => day.note)).toEqual(["Day 1", "Day 4", "Day 5", "Day 6", "Day 7", "Day 8", "Day 9"]);
+    expect(days.map((day) => day.note)).toEqual(["Day 1", "Day 4", "Day 6", "Day 7", "Day 8", "Day 9"]);
     expect(days.every((day) => !day.today && day.nowAfter === null)).toBe(true);
-    // A single empty day is still a day: it says nothing is planned and offers to add something.
-    expect(days[2]).toMatchObject({ label: "Wed Dec 23", stops: [], addHref: `/plans/${planId}/schedule/add?day=2026-12-23`, anchor: "d-2026-12-23" });
-    const gap = model.blocks[1];
-    expect(gap).toMatchObject({ kind: "gap", days: 2, addHref: `/plans/${planId}/schedule/add` });
+    // A day with nothing on it is one quiet line, alone or in a run (D11): "Add" goes straight to
+    // a single day, and to "Pick a day" for several.
+    expect(model.blocks[3]).toMatchObject({ kind: "gap", days: 1, label: "Wed Dec 23", addHref: `/plans/${planId}/schedule/add?day=2026-12-23` });
+    expect(model.blocks[1]).toMatchObject({ kind: "gap", days: 2, addHref: `/plans/${planId}/schedule/add` });
   });
 
-  it("shows the flights and the stay from the bookings, each opening its booking in its own tool", async () => {
+  it("shows the stay and the food from the bookings, each opening its booking in its own tool", async () => {
     const view = await viewAt();
     const [first] = daysOf(view);
     const titles = first.stops.map((stop) => stop.title);
-    expect(titles.filter((title) => title.startsWith("Flight "))).toHaveLength(4);
     expect(titles).toContain("Check in at Lakeside house");
     expect(titles[titles.length - 1]).toBe("Everyone arrives, pizza night");
 
@@ -146,23 +146,86 @@ describe("the example plan's schedule", () => {
     expect(checkIn).toMatchObject({ own: false, href: `/plans/${planId}/stay/${stay.id}`, status: { shape: "done", label: "Booked" }, detail: "8 nights", who: "Everyone", onPage: false });
     expect(checkIn.time).toMatchObject({ kind: "at", tz: "America/New_York" });
 
-    const flight = first.stops.find((stop) => stop.title.includes("Minneapolis to Orlando"))!;
-    const booking = view.data.bookings.find((row) => row.id === flight.href.split("/").pop())!;
-    expect(booking.kind).toBe("flight");
-    expect(flight.href).toBe(`/plans/${planId}/flights/${booking.id}`);
-    // A flight says when it lands, on the clocks of where it lands; its length is on its own screen.
-    expect(flight.until).toMatchObject({ word: "Lands", tz: "America/New_York", note: "Orlando time" });
-    expect(flight.detail).toBeNull();
-    expect(flight.who).toBe("5 people");
-
     // Something only planned says so.
     expect(first.stops.find((stop) => stop.title.startsWith("Groceries"))?.status).toEqual({ shape: "going", label: "Planned" });
   });
 
-  it("says a change of clocks once, on the first thing that happens on them, never on a flight", async () => {
+  it("says a day’s travel once, as a row that opens to who lands when, on the place’s own clocks (D11)", async () => {
+    const view = await viewAt();
+    const days = daysOf(view);
+    const first = days[0];
+    // Three households fly in from three cities: not four flight legs in three cities' times.
+    expect(first.stops.filter((stop) => stop.title.startsWith("Flight "))).toEqual([]);
+    const travel = first.stops.filter((stop) => stop.inside);
+    expect(travel).toHaveLength(1);
+    const [arriving] = travel;
+    expect(arriving).toMatchObject({ title: "Everyone flies in", detail: "3 flights", status: { shape: "done", label: "All booked" }, href: `/plans/${planId}/flights`, until: { word: "the last lands", tz: "America/New_York" } });
+    const clockThere = (stop: { time: { kind: string; at?: string } }) => utcToZoned(stop.time.at!, "America/New_York").time;
+    // Each household is one row, however many planes it changes, at the time it lands in Orlando and in that order.
+    expect(arriving.inside!.map((stop) => [clockThere(stop), stop.title, stop.detail])).toEqual([
+      ["16:00", "The Minneapolis Hartleys land", "DL 1482 from Minneapolis"],
+      ["18:20", "Dana and Chris land", "UA 1722 and UA 2041 from Portland, changing in Denver"],
+      ["18:50", "Ruth and Walt land", "AS 1054 from Seattle"],
+    ]);
+    // The row is at the first landing, and each landing opens its own booking in Flights.
+    expect(arriving.time).toEqual(arriving.inside![0].time);
+    for (const stop of arriving.inside!) {
+      const booking = view.data.bookings.find((row) => row.id === stop.href.split("/").pop());
+      expect(booking?.kind).toBe("flight");
+      expect(stop.status).toEqual({ shape: "done", label: "Booked" });
+    }
+
+    // The way home, the same: when each household leaves Orlando.
+    const last = days[days.length - 1];
+    const leaving = last.stops.find((stop) => stop.inside)!;
+    expect(leaving).toMatchObject({ title: "Everyone flies home", detail: "3 flights", until: { word: "the last leaves" } });
+    expect(leaving.inside!.map((stop) => [clockThere(stop), stop.title, stop.detail])).toEqual([
+      ["08:15", "Ruth and Walt fly home", "AS 1055 to Seattle"],
+      ["11:05", "The Minneapolis Hartleys fly home", "DL 1483 to Minneapolis"],
+      ["12:10", "Dana and Chris fly home", "UA 1138 and UA 573 to Portland, changing in Denver"],
+    ]);
+    // A change of planes in Denver is not a thing on the family's schedule: no day is made for it, and no row.
+    expect(days.flatMap((day) => day.stops).filter((stop) => /Denver to|to Denver/.test(stop.title))).toEqual([]);
+  });
+
+  it("reads every day top to bottom in one clock: no time is earlier than the one above it (D11)", async () => {
+    for (const day of daysOf(await viewAt())) {
+      const times = day.stops.filter((stop) => stop.time.kind === "at").map((stop) => (stop.time.kind === "at" ? utcToZoned(stop.time.at, stop.time.tz) : null)!);
+      expect(times.map((time) => time.time), day.label).toEqual([...times.map((time) => time.time)].sort());
+      for (const stop of day.stops) {
+        if (!stop.inside) continue;
+        const inside = stop.inside.map((inner) => (inner.time.kind === "at" ? utcToZoned(inner.time.at, inner.time.tz).time : ""));
+        expect(inside, stop.title).toEqual([...inside].sort());
+      }
+    }
+  });
+
+  it("keeps her own flights leg by leg when hers is the day’s only journey, and says anyone else’s as a landing", async () => {
+    const view = await viewAt();
+    const flights = view.data.bookings.filter((booking) => booking.kind === "flight");
+    const mine = flights.find((booking) => booking.personIds.includes(view.data.people.find((person) => person.role === "organizer")!.id))!;
+    // Only her own household flies: she sees each flight she has to catch, with the time it leaves.
+    const alone = planViewFrom({ ...view.data, bookings: view.data.bookings.filter((booking) => booking.kind !== "flight" || booking.id === mine.id) }, lydia, { now: NOW, include: ["schedule"] });
+    const [first] = daysOf(alone);
+    const leg = first.stops.find((stop) => stop.title === "Flight DL 1482, Minneapolis to Orlando")!;
+    expect(leg).toMatchObject({ href: `/plans/${planId}/flights/${mine.id}`, who: "5 people", until: { word: "Lands", tz: "America/New_York", note: "Orlando time" } });
+    expect(first.stops.some((stop) => stop.inside)).toBe(false);
+
+    // Only another household flies that day: one row, said the way the place sees it.
+    const theirs = flights.find((booking) => booking.id !== mine.id && booking.details.kind === "flight" && booking.details.segments.some((segment) => segment.originIata === "SEA"))!;
+    const others = planViewFrom({ ...view.data, bookings: view.data.bookings.filter((booking) => booking.kind !== "flight" || booking.id === theirs.id) }, lydia, { now: NOW, include: ["schedule"] });
+    const landing = daysOf(others)[0].stops.find((stop) => stop.title === "Ruth and Walt land")!;
+    expect(landing).toMatchObject({ detail: "AS 1054 from Seattle", href: `/plans/${planId}/flights/${theirs.id}`, time: { kind: "at", tz: "America/New_York" } });
+    expect(landing.inside).toBeUndefined();
+    expect(daysOf(others).flatMap((day) => day.stops).filter((stop) => stop.title.startsWith("Flight "))).toEqual([]);
+  });
+
+  it("says a change of clocks once, on the first thing that happens on them", async () => {
     const days = daysOf(await viewAt());
     const notes = days.flatMap((day) => day.stops).filter((stop) => stop.zoneNote !== null);
-    expect(notes.map((stop) => [stop.title, stop.zoneNote])).toEqual([["Check in at Lakeside house", "Orlando time from here (1 hour ahead of Minneapolis)"]]);
+    // Landing comes before check-in at the same minute: nobody checks in before they land.
+    expect(notes.map((stop) => [stop.title, stop.zoneNote])).toEqual([["Everyone flies in", "Orlando time from here (1 hour ahead of Minneapolis)"]]);
+    expect(days[0].stops.slice(0, 2).map((stop) => stop.title)).toEqual(["Everyone flies in", "Check in at Lakeside house"]);
   });
 
   it("marks what she added: where it is changed, what it still needs, and whether the page shows it", async () => {
@@ -232,8 +295,46 @@ describe("on a day of the trip", () => {
   it("keeps an empty today as a day of its own, even inside a run of empty days", async () => {
     const model = scheduleModel(await viewAt(new Date("2026-12-20T17:00:00Z")));
     const labels = model.blocks.map((block) => (block.kind === "day" ? `${block.label}${block.today ? " (today)" : ""}` : `gap: ${block.label}`));
-    expect(labels.slice(0, 4)).toEqual(["Sat Dec 19", "Sun Dec 20 (today)", "Mon Dec 21", "Tue Dec 22"]);
+    expect(labels.slice(0, 4)).toEqual(["Sat Dec 19", "Sun Dec 20 (today)", "gap: Mon Dec 21", "Tue Dec 22"]);
     expect(model.sentence.title).toBe("Today is Sun Dec 20.");
+    expect(model.earlier).toBe(1);
+  });
+
+  it("folds away a day that is over even before the trip starts, and shows every day of a trip that is over (D11)", async () => {
+    // Something of hers three weeks before the trip, looked at a week later.
+    await t.db.insert(schema.itineraryItems).values({ planId, type: "event", status: "confirmed", title: "Order the cake", localDate: "2026-11-20", startTz: "America/New_York", allDay: true, visibility: "private" });
+    try {
+      const before = scheduleModel(await viewAt());
+      expect(before.blocks[0]).toMatchObject({ kind: "day", label: "Fri Nov 20" });
+      expect(before.earlier).toBe(1);
+      // After the last day the schedule is the record of how the days went: nothing is folded.
+      const after = scheduleModel(await viewAt(new Date("2027-01-05T17:00:00Z")));
+      expect(after.sentence.title).toBe("Here’s how the days went.");
+      expect(after.earlier).toBe(0);
+    } finally {
+      await t.db.delete(schema.itineraryItems).where(and(eq(schema.itineraryItems.planId, planId), eq(schema.itineraryItems.title, "Order the cake")));
+    }
+  });
+
+  it("puts a check-out that closes after everyone has flown before the flight, in words and not as an hour (T31)", async () => {
+    const view = await viewAt();
+    const stay = view.data.bookings.find((booking) => booking.kind === "lodging")!;
+    if (stay.details.kind !== "lodging") throw new Error("not a stay");
+    // The hotel allows until 1:00 PM; the last of the three flights home leaves at 12:10 PM.
+    const late = parseBookingDetails("lodging", { ...stay.details, checkOutTime: "13:00" });
+    if (!late.ok) throw new Error(late.error);
+    const moved = planViewFrom({ ...view.data, bookings: view.data.bookings.map((booking) => (booking.id === stay.id ? { ...booking, details: late.details } : booking)) }, lydia, { now: NOW, include: ["schedule"] });
+    const lastDay = daysOf(moved).at(-1)!;
+    expect(lastDay.stops.map((stop) => stop.title)).toEqual(["Check out of Lakeside house", "Everyone flies home"]);
+    expect(lastDay.stops[0]).toMatchObject({ time: { kind: "words", words: "Before you fly" }, until: { word: "Check-out is until", tz: "America/New_York", note: "after UA 1138 has left" } });
+    expect(utcToZoned(lastDay.stops[0].until!.at, "America/New_York").time).toBe("13:00");
+
+    // As the example has it (check-out 10:00 AM, two households still there until later), it stays at its own hour.
+    const usual = daysOf(view).at(-1)!;
+    expect(usual.stops.map((stop) => [stop.title, stop.time.kind])).toEqual([
+      ["Everyone flies home", "at"],
+      ["Check out of Lakeside house", "at"],
+    ]);
   });
 });
 
@@ -348,9 +449,39 @@ describe("the things to do", () => {
     expect(tasks.people.find((person) => person.name.startsWith("Lydia"))?.name).toBe("Lydia Hartley (you)");
   });
 
-  it("says a day that has passed plainly", async () => {
+  it("says a day that has passed as what to do, never as a late chore", async () => {
     const late = tasksModel(await viewAt(new Date("2026-12-14T15:00:00Z")));
-    expect(late.todo[0].sub).toBe("Rob · was due Sat Dec 12");
-    expect(late.sentence.lead).toBe("Arrange airport pickups was due Sat Dec 12.");
+    expect(late.todo[0].sub).toBe("Rob · as soon as you can");
+    expect(late.sentence.lead).toBe("Next: Arrange airport pickups, as soon as you can.");
+    expect(JSON.stringify(late)).not.toMatch(/was due/i);
+  });
+
+  it("never leaves a to-do open beside a tool that says the same thing is settled (F37)", async () => {
+    const view = await viewAt();
+    const pickups = view.data.tasks.find((task) => task.ruleKey === "template:airport-pickups")!;
+    // The example's pickup is only planned: the to-do is open, and Rides is the way to do it.
+    expect(tasksModel(view).todo[0]).toMatchObject({ title: "Arrange airport pickups", byTool: null, go: { label: "Open Rides", href: `/plans/${planId}/rides` } });
+
+    // The ride it is tied to is reserved: done, among what is done, with nothing to untick.
+    const reserved = { ...view, data: { ...view.data, bookings: view.data.bookings.map((booking) => (booking.id === pickups.bookingId ? { ...booking, status: "booked" as const } : booking)) } };
+    const settled = tasksModel(reserved);
+    expect(settled.todo.map((task) => task.title)).not.toContain("Arrange airport pickups");
+    expect(settled.done.find((task) => task.title === "Arrange airport pickups")).toMatchObject({ done: true, byTool: "Rides", sub: "Settled in Rides", go: null });
+    expect(settled.open).toBe(tasksModel(view).open - 1);
+
+    // A plan's own starting to-do with no booking behind it: Rides saying everyone is covered settles it.
+    const untied = { ...view, data: { ...view.data, tasks: view.data.tasks.map((task) => (task.id === pickups.id ? { ...task, bookingId: null } : task)) } };
+    expect(settledByTool({ ...pickups, bookingId: null }, untied)).toBeNull();
+    const covered = { ...untied, tools: view.tools.map((tool) => (tool.tool === "rides" ? { ...tool, tone: "done" as const, thing: null } : tool)) };
+    expect(settledByTool({ ...pickups, bookingId: null }, covered)).toBe("rides");
+    expect(tasksModel(covered).done.some((task) => task.title === "Arrange airport pickups" && task.byTool === "Rides")).toBe(true);
+
+    // "Note the project code" is done once the plan has one; until then it leads to where the code is typed.
+    const code = { ...pickups, id: "code", bookingId: null, ruleKey: "template:project-code", title: "Note the project code" };
+    const work = { ...view, data: { ...view.data, tasks: [code] } };
+    expect(tasksModel(work).todo[0]).toMatchObject({ byTool: null, go: { label: "Add the project code", href: `/plans/${planId}/money/project-code` } });
+    expect(tasksModel({ ...work, data: { ...work.data, plan: { ...work.data.plan, projectCode: "ACME-2027" } } }).done[0]).toMatchObject({ title: "Note the project code", byTool: "Money" });
+    // One she ticked herself stays hers to untick.
+    expect(settledByTool({ ...code, done: true }, work)).toBeNull();
   });
 });

@@ -125,7 +125,7 @@ export function NoteControls({
 
       {/* made the first time it is asked for: thirty notes are not thirty dialogs */}
       {mounted ? (
-        <Sheet open={open} onClose={() => setOpen(false)} kicker={kicker} title="Why am I seeing this?" sub={why}>
+        <Sheet open={open} onClose={() => setOpen(false)} focus="first" kicker={kicker} title="Why am I seeing this?" sub={why}>
           <Answer likely icon={Check} title="Got it" sub="Leave this note where it is" onClick={() => setOpen(false)} />
           {putAway ? (
             <form action={put.bind(null, "dismissed")}>

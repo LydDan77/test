@@ -10,17 +10,18 @@ export const metadata: Metadata = { title: "Share the page" };
 // Share page, step 3: the address to copy or share, a QR code, each household's own link, and
 // taking the page down.
 
-export default function ShareThePage({ params }: PageProps<"/plans/[planId]/[tool]/share">) {
+export default function ShareThePage({ params, searchParams }: PageProps<"/plans/[planId]/[tool]/share">) {
   return (
     <Suspense fallback={<SiteLoading label="Loading the links" />}>
-      <Sharing params={params} />
+      <Sharing params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Sharing({ params }: Pick<PageProps<"/plans/[planId]/[tool]/share">, "params">) {
+async function Sharing({ params, searchParams }: Pick<PageProps<"/plans/[planId]/[tool]/share">, "params" | "searchParams">) {
   const { planId, tool: segment } = await params;
   if (segment !== TOOL_SEGMENT) notFound();
   const tool = await loadSiteTool(planId, `/plans/${planId}/page/share`);
-  return <ShareScreen tool={tool} />;
+  // "?up=1": she arrived from "Put the page up", so the page's star is seen coming on.
+  return <ShareScreen tool={tool} justUp={(await searchParams).up === "1"} />;
 }

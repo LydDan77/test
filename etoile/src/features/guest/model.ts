@@ -58,8 +58,15 @@ export type PlateModel = {
 export type ReplyModel = {
   /** True while the page takes replies: they are switched on and the plan is not over. */
   open: boolean;
-  /** "Lydia asked for replies by Sat, Nov 28." Null with no day, or once it has passed. */
+  /** "Lydia asked for replies by Sat Nov 28." Null with no day, or once it has passed. */
   byLine: string | null;
+  /** The same day by itself, for the line under the reply buttons: "Sat Nov 28". Null with no day, or once it has passed. */
+  byDay: string | null;
+  /**
+   * True when a visitor without a link may reply by typing their name ("Which one are you?").
+   * Never with names hidden on the page: the form would confirm a guess at the guest list.
+   */
+  byName: boolean;
   allowMaybe: boolean;
   /** The questions of her own that are asked with a reply (the built-in ones have their own screens). */
   questions: RsvpQuestion[];
@@ -79,10 +86,15 @@ export type ScheduleRow = {
   /** "Dec 19" */
   day: string;
   title: string;
-  /** A time to show as the quiet line, when it has one. */
+  /** When it starts, and when it ends, for something with a time. */
   at: { at: string; tz: string } | null;
   until: { at: string; tz: string } | null;
-  /** The quiet line when there is no time: where it is, or what she wrote about it. */
+  /**
+   * Where it is: the place she gave it, as this visitor may read it (a guest reads the whole
+   * line; anyone else never a street), or the room. Null when she gave none.
+   */
+  where: string | null;
+  /** The line she wrote about it, shown under the name. Null when she wrote none. */
   sub: string | null;
   kind: DayKind;
 };
@@ -182,8 +194,11 @@ export type SharePageModel = {
   host: string | null;
   plate: PlateModel;
   reply: ReplyModel;
-  /** "Right now in Orlando": the place, and whether the weather is shown beside the time. Null with no place. */
-  clock: { place: SkyPlace; weather: boolean; where: Pick<PlaceRef, "lat" | "lon" | "tz"> } | null;
+  /**
+   * "Right now in Orlando": the place, the words over the time, and whether the weather is
+   * shown beside it. Null with no place, or with "The time there" switched off.
+   */
+  clock: { place: SkyPlace; label: string; weather: boolean; where: Pick<PlaceRef, "lat" | "lon" | "tz"> } | null;
   sections: PageSection[];
   yours: YoursModel | null;
   /** The zone the plan's days are counted in. */
@@ -246,12 +261,31 @@ function dayKind(title: string): DayKind {
 
 const shortDay = (date: LocalDate) => formatDate(date, { weekday: true }).replace(",", "");
 
-function firstSentence(text: string | null | undefined, max = 90): string | null {
+/** The most of her line a row carries: past this the row shows the first sentence, or the words up to here. */
+const LINE_MAX = 160;
+
+/**
+ * The line she wrote about something on the plan, as a row shows it: all of it when it is
+ * short, otherwise its first sentence, otherwise as many whole words as fit. Never nothing
+ * when she wrote something: the form says the line "shows under the name" (finding F12).
+ */
+function lineOf(text: string | null | undefined): string | null {
   const clean = text?.replace(/\s+/g, " ").trim();
   if (!clean) return null;
+  if (clean.length <= LINE_MAX) return clean;
   const end = clean.search(/[.!?](\s|$)/);
-  const sentence = end >= 0 ? clean.slice(0, end + 1) : clean;
-  return sentence.length <= max ? sentence : null;
+  if (end >= 0 && end + 1 <= LINE_MAX) return clean.slice(0, end + 1);
+  return `${clean.slice(0, LINE_MAX).replace(/\s+\S*$/, "")}…`;
+}
+
+/** A place in one line, as much of it as this visitor holds: "Grandma June’s house, 412 N 21st Ave E". */
+function placeLine(place: PlaceRef | null | undefined): string | null {
+  if (!place) return null;
+  const name = place.name.trim();
+  // A street that came from the list sits in its own lines; one that was typed is already in the name.
+  const street = (place.addressLines ?? []).map((line) => line.trim()).filter((line) => line && !name.toLowerCase().includes(line.toLowerCase()));
+  const line = [name, ...street].filter(Boolean).join(", ");
+  return line || null;
 }
 
 function scheduleRows(items: readonly PublicItem[]): ScheduleRow[] {
@@ -270,7 +304,8 @@ function scheduleRows(items: readonly PublicItem[]): ScheduleRow[] {
         title: item.title,
         at: timed,
         until,
-        sub: timed ? null : (firstSentence(item.description) ?? (item.room || null)),
+        where: placeLine(item.place) ?? (item.room?.trim() || null),
+        sub: lineOf(item.description),
         kind: dayKind(item.title),
       };
     })
@@ -332,14 +367,26 @@ function howWords(arrival: PublicArrival, facts: { flight: string | null; from: 
   }
 }
 
-function rideWords(arrival: PublicArrival, people: readonly PublicPerson[], who: "you" | "them"): string | null {
+/**
+ * What is arranged for a household's ride, in a few words. `named(person)` says whether this
+ * visitor may read that person's name (finding S5): otherwise it is "Someone".
+ */
+function rideWords(arrival: PublicArrival, data: Pick<PublicPlanData, "people" | "bookings">, who: "you" | "them", named: (person: PublicPerson) => boolean): string | null {
   const them = who === "you" ? "you" : "them";
-  const driver = arrival.driverPersonId ? people.find((person) => person.id === arrival.driverPersonId) : null;
+  // A pickup the organizer planned in Rides is a booking of its own: it says who is driving,
+  // whatever the arrival's own answer still reads (finding F43).
+  const ride = arrival.rideBookingId ? data.bookings.find((booking) => booking.id === arrival.rideBookingId) : null;
+  const planned = ride && ride.details.kind === "ride" ? ride.details : null;
+  const driverId = arrival.driverPersonId ?? (planned?.rideType === "personal_pickup" || planned?.driverPersonId ? (planned.driverPersonId ?? null) : null);
+  const driver = driverId ? data.people.find((person) => person.id === driverId) : null;
   const pickingUp = arrival.direction === "arrival" ? `picking ${them} up` : `taking ${them} to the airport`;
+  const byDriver = driver ? `${named(driver) ? firstNameOf(driver.name) : "Someone"} is ${pickingUp}` : null;
   switch (arrival.rideNeed) {
     case "driver_assigned":
-      return driver ? `${firstNameOf(driver.name)} is ${pickingUp}` : `Someone is ${pickingUp}`;
+      return byDriver ?? `Someone is ${pickingUp}`;
     case "needs_ride":
+      if (byDriver) return byDriver;
+      if (planned && planned.rideType !== "personal_pickup" && (ride?.status === "booked" || ride?.status === "done")) return who === "you" ? "A car is booked for you" : "A car is booked";
       return arrival.rideBookingId ? "A ride is being arranged" : who === "you" ? "You asked for a ride" : "Needs a ride";
     case "rideshare":
       return who === "you" ? "A car is booked for you" : "A car is booked";
@@ -349,7 +396,7 @@ function rideWords(arrival: PublicArrival, people: readonly PublicPerson[], who:
     case "not_needed":
       return "No ride needed";
     default:
-      return null;
+      return byDriver;
   }
 }
 
@@ -369,6 +416,17 @@ function moonLineFor(night: Date, date: LocalDate | null, over: boolean): string
   if (name === "full moon") return `There’ll be a full moon on ${day}.`;
   if (name === "new moon") return `No moon on ${day}: a good night for stars.`;
   return `There’ll be a ${name} on ${day}.`;
+}
+
+/**
+ * The words over the page's clock: "Right now in Orlando" for a town, "Right now at Grandma
+ * Ruth’s house" for a house or a place she typed (its name alone, not the whole address line).
+ */
+function clockLabel(place: PlaceRef): string {
+  if (place.kind === "city" || place.kind === "station") return `Right now in ${place.name}`;
+  if (place.kind === "airport") return `Right now in ${place.locality ?? place.name}`;
+  const name = place.name.split(",")[0].trim() || place.name;
+  return `Right now at ${name}`;
 }
 
 /**
@@ -398,24 +456,30 @@ export function sharePageModel(input: SharePageInput): SharePageModel {
   const namesShown = guest && (site.whoIsComing === "first_names" || site.whoIsComing === "names");
   let stars: ConstellationStar[];
   if (guest) {
-    // One person's own link rings their own star; a household's rings the first of theirs that has not said yes.
-    const waiting = members.find((member) => member.reply !== "yes");
-    const viewerId = waiting?.id ?? members[0]?.id ?? null;
-    stars = planPeopleStars({ seed, people: data.people, viewerId }).stars.map((star) => {
-      const mine = members.some((member) => member.id === star.id);
-      const named = namesShown || mine;
-      return named ? star : { id: star.id, state: star.state, mag: star.mag };
+    // "You" is the first of this link's people who has not answered: that star is ringed, it
+    // is the one waiting. Once everyone has answered it is the first who is coming (lit), and
+    // failing that the first of them. A star whose person said no or maybe is hollow, never
+    // ringed: the ring means "not replied yet" (finding F43).
+    const viewer = members.find((member) => member.reply === "none") ?? members.find((member) => member.reply === "yes") ?? members[0] ?? null;
+    stars = planPeopleStars({ seed, people: data.people, viewerId: viewer?.id ?? null }).stars.map((star) => {
+      const mine = members.find((member) => member.id === star.id);
+      const settled = mine && star.state === "next" && mine.reply !== "none" ? { ...star, state: "hollow" as const } : star;
+      const named = namesShown || Boolean(mine);
+      return named ? settled : { id: settled.id, state: settled.state, mag: settled.mag };
     });
   } else {
     // Only the address: the same figure, with nobody's name and nobody's id.
     stars = (input.shape ?? []).map((slot, index) => ({ id: `s${index}`, state: slot.lit ? "lit" : "hollow", mag: slot.mag }));
   }
+  /** May this visitor read this person's name: names are shown, or it is one of their own, or the host. */
+  const mayName = (person: PublicPerson) => guest && (namesShown || person.role === "organizer" || members.some((member) => member.id === person.id));
   const destination = plan.destination;
   const skyAt: PlaceRef = destination ?? { kind: "city", name: "", tz: plan.tz };
   const nightDate = mainNight(data.items, plan.startDate);
   const place = skyPlace(skyAt, { date: nightDate ?? undefined, ...(family ? { gathering: true, house: 1.3, houseX: 0.42 } : {}) });
   const night = firstNightAt(place, nightDate, now);
-  const whenParts = [plan.startDate ? formatDateRange(plan.startDate, plan.endDate ?? plan.startDate) : null, destination ? placeShortLabel(destination) : null].filter(Boolean);
+  // A place with nothing safe to call it (a bare street address, for someone with only the page's address) is left out.
+  const whenParts = [plan.startDate ? formatDateRange(plan.startDate, plan.endDate ?? plan.startDate) : null, destination?.name ? placeShortLabel(destination) : null].filter(Boolean);
   const total = data.counts.people;
   const coming = data.counts.yes;
   const plate: PlateModel = {
@@ -440,10 +504,13 @@ export function sharePageModel(input: SharePageInput): SharePageModel {
   const deadline = site.replyDeadline ?? plan.replyDeadline ?? null;
   const builtIn = (name: NonNullable<RsvpQuestion["builtIn"]>) => site.rsvpQuestions.some((question) => question.builtIn === name);
   const repliesOpen = site.repliesOpen && rsvpOn && !over;
+  // A day to reply by is only said while this page takes replies: with Replies switched off there is nothing here to answer.
+  const byDay = repliesOpen && deadline && compareDates(deadline, today) >= 0 ? formatDate(deadline, { weekday: true }) : null;
   const reply: ReplyModel = {
     open: repliesOpen,
-    // A day to reply by is only said while this page takes replies: with Replies switched off there is nothing here to answer.
-    byLine: repliesOpen && deadline && compareDates(deadline, today) >= 0 ? `${host ?? "The host"} asked for replies by ${formatDate(deadline, { weekday: true })}.` : null,
+    byLine: byDay ? `${host ?? "The host"} asked for replies by ${byDay}.` : null,
+    byDay,
+    byName: repliesOpen && site.whoIsComing !== "hidden" && total > 0,
     allowMaybe: site.allowMaybe,
     questions: site.rsvpQuestions.filter((question) => !question.builtIn),
     asks: { diet: builtIn("dietary"), arrival: builtIn("arrival"), ride: builtIn("needs_ride") },
@@ -540,7 +607,11 @@ export function sharePageModel(input: SharePageInput): SharePageModel {
             const of = data.parties.find((candidate) => candidate.id === arrival.partyId);
             const people = data.people.filter((person) => person.partyId === arrival.partyId);
             const yours = Boolean(party && arrival.partyId === party.id);
-            return { id: arrival.id, who: people.length > 0 && people.length <= 3 ? listOf(firstNames(people)) : (of?.name ?? "Guests"), at: facts.at, how: howWords(arrival, facts), ride: rideWords(arrival, data.people, yours ? "you" : "them"), yours };
+            // With names hidden, a household's page names its own people and the host, nobody
+            // else: another household is "A household from Seattle" (finding S5).
+            const hosts = people.some((person) => person.role === "organizer");
+            const who = namesShown || yours || hosts ? (people.length > 0 && people.length <= 3 ? listOf(firstNames(people)) : (of?.name ?? "Guests")) : facts.from ? `A household from ${facts.from}` : "Another household";
+            return { id: arrival.id, who, at: facts.at, how: howWords(arrival, facts), ride: rideWords(arrival, data, yours ? "you" : "them", mayName), yours };
           })
           .sort((a, b) => (a.at?.at ?? "9").localeCompare(b.at?.at ?? "9"));
         if (rows.length > 0) sections.push({ type: "arrivals", key, title: titleOf(section, SECTION_TITLES.arrivals!), rows });
@@ -557,7 +628,8 @@ export function sharePageModel(input: SharePageInput): SharePageModel {
             if (!task.claimed) return { id: task.id, title, state: "open", line: "Nobody yet" };
             if (task.claimedByPersonId && mineIds.has(task.claimedByPersonId)) return { id: task.id, title, state: "yours", line: `You’re bringing ${many ? "these" : "this"}` };
             const by = task.claimedByPersonId ? data.people.find((person) => person.id === task.claimedByPersonId) : null;
-            const name = by ? firstNameOf(by.name) : task.claimedByName ? firstNameOf(task.claimedByName) : null;
+            // Who is bringing a thing is a guest's name: said only where names are shown, or when it is the host (finding S5).
+            const name = by ? (mayName(by) ? firstNameOf(by.name) : null) : task.claimedByName && namesShown ? firstNameOf(task.claimedByName) : null;
             return { id: task.id, title, state: "taken", line: name && guest ? `${name}’s bringing ${many ? "these" : "this"}` : `Someone’s bringing ${many ? "these" : "this"}` };
           });
         const packing = data.tasks.filter((task) => task.kind === "packing" && !task.done).map((task) => task.title);
@@ -632,7 +704,7 @@ export function sharePageModel(input: SharePageInput): SharePageModel {
         flight: facts.flight,
         from: facts.from,
         rideNeed: arrival.rideNeed,
-        rideLine: rideWords(arrival, data.people, "you"),
+        rideLine: rideWords(arrival, data, "you", mayName),
       };
     };
     yours = { there: travel(own("arrival")), home: travel(own("departure")), dietAsked: reply.asks.diet, arrivalAsked: reply.asks.arrival, rideAsked: reply.asks.ride };
@@ -652,7 +724,9 @@ export function sharePageModel(input: SharePageInput): SharePageModel {
     host,
     plate,
     reply,
-    clock: destination && (timeOn || weatherOn) && !over ? { place: skyPlace(destination), weather: weatherOn, where: { lat: destination.lat, lon: destination.lon, tz: destination.tz } } : null,
+    // The clock follows its own switch, "The time there", and nothing else (finding F40). The
+    // weather beside the time is the forecast's: it shows only while "What to pack" is on too.
+    clock: destination?.name && timeOn && !over ? { place: skyPlace(destination), label: clockLabel(destination), weather: weatherOn, where: { lat: destination.lat, lon: destination.lon, tz: destination.tz } } : null,
     sections,
     yours,
     tz: plan.tz,
@@ -660,7 +734,7 @@ export function sharePageModel(input: SharePageInput): SharePageModel {
     endDate: plan.endDate,
     today,
     over,
-    forecastPlace: destination && hasPoint ? { lat: destination.lat as number, lon: destination.lon as number, tz: destination.tz, name: destination.name } : null,
+    forecastPlace: destination?.name && hasPoint ? { lat: destination.lat as number, lon: destination.lon as number, tz: destination.tz, name: destination.name } : null,
   };
 }
 

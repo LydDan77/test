@@ -3,7 +3,7 @@ import { EXPENSE_CATEGORIES, type ExpenseCategory } from "@/lib/domain";
 import { airport, at, makeArrival, makeBooking, makeExpense, makeParty, makePerson, makePlan, makePlanData, seg } from "@/lib/people/testing";
 import { hartleyExample } from "@/lib/readiness/hartley-example";
 import { zonedToUtc } from "@/lib/time";
-import { arrivalManifestCsv, EXPENSE_COLUMNS, expensesCsv, MANIFEST_COLUMNS, ROOMING_COLUMNS, roomingListCsv, toCsv } from "./exports";
+import { arrivalManifestCsv, COST_COLUMNS, costsCsv, EXPENSE_COLUMNS, expensesCsv, MANIFEST_COLUMNS, planCostsFile, ROOMING_COLUMNS, roomingListCsv, toCsv } from "./exports";
 import {
   categoryLabel,
   decimalAmount,
@@ -64,8 +64,15 @@ describe("a family plan's money", () => {
 
   it("totals what is spent, what is planned and what is left of the budget", () => {
     expect(money).toMatchObject({ currency: "USD", spent: 428_000, planned: 256_000, total: 684_000, budget: 700_000, remaining: 16_000, overBudget: false, entries: 7 });
-    expect(money.line).toBe("$4,280 so far");
+    // What it has cost so far counts what is booked and still to pay, as the budget does: the
+    // two lines stand side by side on the trip's Money tile and add up to the budget (F50, P13).
+    expect(money.line).toBe("$6,840 so far");
+    expect(money.paidLine).toBe("$4,280 paid, $2,560 still to pay");
     expect(money.budgetLine).toBe("$160 left of $7,000");
+    expect(money.total + money.remaining!).toBe(money.budget);
+    // With nothing waiting to be paid there are no two halves to say.
+    const paidUp = moneySummary({ ...example.data, expenses: example.data.expenses.filter((expense) => expense.status !== "planned") });
+    expect([paidUp.line, paidUp.paidLine]).toEqual(["$4,280 so far", null]);
   });
 
   it("groups by the everyday categories, largest first, with bar widths that add up", () => {
@@ -193,6 +200,55 @@ describe("the expenses file", () => {
 
   it("is just the header for a plan with no expenses", () => {
     expect(expensesCsv(makePlanData())).toBe(`${EXPENSE_COLUMNS.join(",")}\r\n`);
+  });
+});
+
+describe("a family's costs file (F38, T29)", () => {
+  const plan = makePlan({ template: "family_event", title: "Grandma June’s 80th", currency: "USD" });
+  const hartleys = makeParty(plan.id, "The Hartleys", { sortOrder: 0 });
+  const kowalskis = makeParty(plan.id, "The Kowalski household", { sortOrder: 1 });
+  const lydia = makePerson(hartleys, "Lydia Hartley", { role: "organizer" });
+  const rob = makePerson(hartleys, "Rob Hartley");
+  const dan = makePerson(kowalskis, "Dan Kowalski");
+  const everyone = [lydia, rob, dan].map((person) => ({ personId: person.id }));
+  const expenses = [
+    makeExpense(plan.id, "Vrbo", 270_993, { date: "2026-11-02", category: "lodging", description: "Lakeview Retreat", paidByPersonId: lydia.id, split: { method: "by_party", parts: everyone } }),
+    makeExpense(plan.id, "Birthday cake", 6_400, { date: "2026-11-20", category: "meals", paidByPersonId: dan.id, split: { method: "equal", parts: everyone } }),
+    makeExpense(plan.id, "Gas", 10_001, { date: "2026-12-19", category: "rideshare_taxi", paidByPersonId: lydia.id }),
+    makeExpense(plan.id, "Parking", 2_000, { date: "2026-12-19", category: "parking_tolls", description: "parking ", paidByPersonId: rob.id, split: { method: "exact", parts: [{ personId: lydia.id, amount: 500 }, { personId: dan.id, amount: 1_500 }] } }),
+    makeExpense(plan.id, "Va Bene Caffè", 18_600, { date: "2026-12-20", category: "meals", paidByPersonId: null, status: "planned", split: { method: "by_party", parts: everyone } }),
+  ];
+  const data = makePlanData({ plan, parties: [hartleys, kowalskis], people: [lydia, rob, dan], expenses });
+  const lines = costsCsv(data).split("\r\n");
+
+  it("is in a person's own words: what it cost, who paid and who shares it", () => {
+    expect(lines[0]).toBe("Date,What,Note,Kind,Amount,Currency,Who paid,Shared between,Each share,Paid");
+    expect(COST_COLUMNS).toHaveLength(10);
+    // Nothing an expense system asks for is in it.
+    expect(lines[0]).not.toMatch(/reimbursable|billable|project_code|receipt|payment_method|amount_home/);
+    expect(lines[1]).toBe("2026-11-02,Vrbo,Lakeview Retreat,Stay,2709.93,USD,Lydia Hartley,The Hartleys; The Kowalski household,1354.97,yes");
+    // Split by person: three people, and the kinds a family sees ("Food", never "Meals").
+    expect(lines[2]).toBe("2026-11-20,Birthday cake,,Food,64.00,USD,Dan Kowalski,Lydia Hartley; Rob Hartley; Dan Kowalski,21.34,yes");
+  });
+
+  it("files gas and parking under Getting around, says what is not shared, and never repeats a name as its note", () => {
+    expect(lines[3]).toBe("2026-12-19,Gas,,Getting around,100.01,USD,Lydia Hartley,Not shared,,yes");
+    // Different amounts: each household carries its own, and the note that only repeats the name is left out.
+    expect(lines[4]).toBe("2026-12-19,Parking,,Getting around,20.00,USD,Rob Hartley,The Hartleys 5.00; The Kowalski household 15.00,,yes");
+    expect(lines[5]).toBe("2026-12-20,Va Bene Caffè,,Food,186.00,USD,,The Hartleys; The Kowalski household,93.00,not yet");
+  });
+
+  it("is the file a family or a trip gets; a work plan gets the expense report", () => {
+    expect(planCostsFile({ ...data, bookings: [] })).toEqual({ kind: "costs", csv: costsCsv(data) });
+    const work = workTrip().data;
+    expect(planCostsFile(work).kind).toBe("expenses");
+    expect(planCostsFile(work).csv.split("\r\n")[0]).toBe(EXPENSE_COLUMNS.join(","));
+  });
+
+  it("leaves the description empty in the expense report too when it only repeats the merchant", () => {
+    const work = workTrip().data;
+    const twice = { ...work, expenses: [makeExpense(work.plan.id, "Hotel Avenida Palace", 84_900, { date: "2027-01-15", category: "lodging", description: "Hotel Avenida Palace" })] };
+    expect(expensesCsv(twice).split("\r\n")[1]).toMatch(/^2027-01-15,Hotel Avenida Palace,,Lodging,849\.00,/);
   });
 });
 

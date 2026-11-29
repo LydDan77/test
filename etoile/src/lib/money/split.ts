@@ -5,16 +5,20 @@
 // after dividing go one each to the people with the largest remainders, so the parts always add
 // up to the total exactly and nothing drifts however many expenses there are.
 //
+//   bookingSharers()   who a booked thing's cost is shared between unless she says otherwise
 //   splitExpense()     who owes what part of one expense
 //   computeBalances()  each person's and each household's net position, settlements applied
 //   settleUp()         the smallest set of payments that clears a set of balances
 //   settleUpPlan()     the same for a plan, by person or by household, with names
 
-import type { Expense, Person } from "@/db/schema";
+import type { Booking, Expense, Person } from "@/db/schema";
 import type { ExpenseSplit } from "@/lib/domain";
 import { formatMoney } from "@/lib/domain";
 import type { PlanData } from "@/lib/plan-data";
+import { isExpected } from "@/lib/people/shared";
+import { sleepingPlan } from "@/lib/people/sleeping";
 import { templateConfig } from "@/lib/templates";
+import type { InstantInput } from "@/lib/time";
 
 // --- sharing out an amount ------------------------------------------------------------------------
 
@@ -130,6 +134,62 @@ export function splitExpense(
       return { shares: give(sum > 0 ? amounts : parts.map(() => 1)), problem };
     }
   }
+}
+
+// --- the cost of something booked -----------------------------------------------------------------
+
+export type BookingCostInput = Pick<PlanData, "plan" | "parties" | "people" | "arrivals" | "bookings">;
+
+/**
+ * Who shares the cost of something booked, unless she says otherwise: the people it is for,
+ * and never anyone who is not part of it.
+ *
+ *  - A stay: the people sleeping there, as the sleeping plan reads it (someone who lives nearby
+ *    or sleeps somewhere else shares none of it, whoever the booking happens to name).
+ *  - Anything else: the people named on the booking who are still coming; when it names
+ *    nobody, everyone who is still coming.
+ *
+ * The ids of people still on the plan's list, in the list's order.
+ */
+export function bookingSharers(input: BookingCostInput, booking: Pick<Booking, "id" | "kind" | "personIds">, now: InstantInput): string[] {
+  const expected = input.people.filter(isExpected);
+  const everyone = (expected.length > 0 ? expected : input.people).map((person) => person.id);
+  if (booking.kind === "lodging") {
+    const sleeping = sleepingPlan(input, now);
+    const here = new Set(sleeping.people.filter((stay) => stay.nights.some((night) => night.bookingId === booking.id)).map((stay) => stay.personId));
+    if (here.size > 0) return everyone.filter((id) => here.has(id));
+    // No nights are known yet (the plan has no dates): the people it names, less anyone who lives there.
+    const locals = new Set(sleeping.people.filter((stay) => stay.need === "lives_here").map((stay) => stay.personId));
+    const named = new Set([...booking.personIds, ...input.people.filter((person) => person.lodgingBookingId === booking.id).map((person) => person.id)]);
+    const fromNames = everyone.filter((id) => named.has(id) && !locals.has(id));
+    return fromNames.length > 0 ? fromNames : everyone.filter((id) => !locals.has(id));
+  }
+  const named = new Set(booking.personIds);
+  const fromNames = everyone.filter((id) => named.has(id));
+  return fromNames.length > 0 ? fromNames : everyone;
+}
+
+/**
+ * The split a booked thing's cost starts with: shared the way this kind of plan shares (by
+ * household, or by person), among bookingSharers(). When the only ones sharing are the payer's
+ * own household (or the payer alone), nobody owes anybody: it is not shared. A plan that does
+ * not share costs (work) never splits.
+ *
+ *   bookingCostSplit(planData, stay, now, lydia.id)
+ *   // { method: "by_party", parts: [{ personId: lydia }, { personId: rob }, { personId: dan }] }
+ */
+export function bookingCostSplit(input: BookingCostInput, booking: Pick<Booking, "id" | "kind" | "personIds">, now: InstantInput, paidByPersonId?: string | null): ExpenseSplit {
+  const method = templateConfig(input.plan).money.split;
+  if (method !== "by_party" && method !== "equal") return { method: "none", parts: [] };
+  const sharers = bookingSharers(input, booking, now);
+  if (sharers.length === 0) return { method: "none", parts: [] };
+  const byId = new Map(input.people.map((person) => [person.id, person]));
+  const payer = paidByPersonId ? byId.get(paidByPersonId) : undefined;
+  if (payer) {
+    const ownOnly = method === "by_party" ? sharers.every((id) => byId.get(id)?.partyId === payer.partyId) : sharers.every((id) => id === payer.id);
+    if (ownOnly) return { method: "none", parts: [] };
+  }
+  return { method, parts: sharers.map((personId) => ({ personId })) };
 }
 
 // --- balances -------------------------------------------------------------------------------------

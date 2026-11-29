@@ -45,7 +45,10 @@ describe("the level a deadline gets (product spec 10.4)", () => {
     });
     expect(run(data, "2027-02-10T17:00:00Z")[0]).toMatchObject({ severity: "caution", detail: "Book by Feb 23.", bucket: { rank: 2 } });
     expect(run(data, "2027-02-23T17:00:00Z")[0]).toMatchObject({ severity: "alert", detail: "Book today.", bucket: { rank: 3 } });
-    expect(run(data, "2027-02-26T17:00:00Z")[0]).toMatchObject({ severity: "alert", detail: "This was due Feb 23." });
+    expect(run(data, "2027-02-26T17:00:00Z")[0]).toMatchObject({ severity: "alert", detail: "Book as soon as you can. Rental cars get scarce closer in." });
+    // On the day the trip begins it is still listed, as worth a look: never "Important" beside her own flight (finding D8).
+    const firstDay = run(data, `${data.plan.startDate}T17:00:00Z`);
+    expect(firstDay.map((item) => [item.ruleId, item.severity])).toEqual([["D1", "caution"]]);
     // The reason behind the dates is there for "Why am I seeing this?".
     expect(note[0].explain).toContain("Book the car by Jan 31");
   });
@@ -128,9 +131,10 @@ describe("to-dos, the page, searches left open and free cancellation", () => {
     expect(run(data, "2027-02-06T17:00:00Z")).toEqual([]);
     const [due] = run(data, "2027-02-07T17:00:00Z");
     expect(due).toMatchObject({ ruleId: "D14", severity: "caution", headline: "Renew Theo's passport.", detail: "Due Feb 10.", affects: { taskId: task.id }, action: { label: "Mark done", href: `/plans/${plan.id}` } });
-    // Overdue: still "worth a look" far out, "important" inside a week of the plan.
-    expect(run(data, "2027-02-15T17:00:00Z")[0]).toMatchObject({ severity: "caution", detail: "This was due Feb 10." });
-    expect(run(data, "2027-02-24T17:00:00Z")[0].severity).toBe("alert");
+    // Late: "worth a look", however close the plan is. A chore is never "Important", and never "This was due".
+    expect(run(data, "2027-02-15T17:00:00Z")[0]).toMatchObject({ severity: "caution", detail: "Do this soon.", explain: "The day you gave this to-do has gone by." });
+    expect(run(data, "2027-02-24T17:00:00Z")[0].severity).toBe("caution");
+    expect(run(data, "2027-03-01T17:00:00Z")[0].severity).toBe("caution");
     expect(run({ ...data, tasks: [{ ...task, done: true }] }, "2027-02-24T17:00:00Z")).toEqual([]);
   });
 
@@ -164,7 +168,7 @@ describe("to-dos, the page, searches left open and free cancellation", () => {
     const data = makePlanData({ plan, bookings: [car], handoffs: [handoff] });
     expect(run(data, "2026-12-05T17:00:00Z")).toEqual([]);
     const [item] = run(data, "2026-12-09T17:00:00Z");
-    expect(item).toMatchObject({ ruleId: "D2", severity: "info", headline: "Did you book the car you looked at on Dec 1?", action: { label: "Record the booking", href: `/plans/${plan.id}/car` }, subject: `left:car:${car.id}` });
+    expect(item).toMatchObject({ ruleId: "D2", severity: "info", headline: "Did you book the car you looked at on Dec 1?", action: { label: "Add the booking", href: `/plans/${plan.id}/car` }, subject: `left:car:${car.id}` });
     // Answered, or the booking already has a louder item: nothing more.
     expect(run({ ...data, handoffs: [{ ...handoff, outcome: "not_this_one" }] }, "2026-12-09T17:00:00Z")).toEqual([]);
     const late = run(data, "2027-02-10T17:00:00Z");

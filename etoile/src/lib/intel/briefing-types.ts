@@ -182,6 +182,27 @@ export type BriefingItem = {
   reopened: boolean;
   /** False for items that belong on the Heads up page only (an early weather outlook, ordinary headlines). */
   showOnHome: boolean;
+  /**
+   * True when the plan it belongs to is the made-up example ("Hartley Family Christmas"). An
+   * example's notes are never hers (decision 1): they are never under "Needs you", never
+   * counted, and left out of the list altogether once she has a plan of her own. A row that
+   * does show one names the trip (`planTitle`) and says it is the example. buildBriefing always
+   * sets it; left out (an item made elsewhere) means false.
+   */
+  example?: boolean;
+  /**
+   * True when it is about today: a flight, an airport, the weather, the roads or the schedule
+   * of a plan that is under way or starts within a day, happening within the next day. These
+   * are listed first (finding D8): on the day she flies, a delay at her airport stands above
+   * every chore. A screen may put them under a "Today" sub-heading. Left out means false.
+   */
+  today?: boolean;
+  /**
+   * True when it is one of the plan's own things to do (a booking to make, a to-do, a box to
+   * send) and not news from outside. A screen may fold these away on a travel day. Left out
+   * means false.
+   */
+  chore?: boolean;
 };
 
 // --- the list -----------------------------------------------------------------------------------
@@ -250,10 +271,17 @@ export type Briefing = {
   counts: {
     /** Open items in all three groups. */
     open: number;
-    /** Open items in "Needs you": one per plan that has a next thing. The same number as Home's sentence and the badge on the Heads up tab. */
+    /**
+     * Open items in "Needs you": one per plan of her own that has a next thing. The same number
+     * as Home's sentence and the badge on the Heads up tab. The made-up example never counts.
+     */
     needsYou: number;
   };
-  /** Set when "Needs you" is empty: show its one line instead of an empty group. */
+  /**
+   * Set when "Needs you" is empty: show its one line instead of an empty group. When the only
+   * plan is the made-up example this says there is nothing of hers to watch yet ("Make a plan
+   * to switch it on"), and the example's notes, if any, are under "Good to know".
+   */
   allClear: AllClear | null;
   /**
    * Sources that were asked and could not answer, in plain words ("Airport status", "Weather

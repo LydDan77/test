@@ -99,8 +99,9 @@ export type ThingLeft = {
   dueBy: LocalDate | null;
   urgency: Urgency;
   /**
-   * True when there is nothing to do yet: a box on its way, an order window that has not opened.
-   * These are listed last and are not counted in "3 things left".
+   * True when there is nothing to do yet: an order window that has not opened, rides that wait
+   * for flights. These are listed last and are not in `thingsLeftCount`. (A box that is on its
+   * way is not here at all: it is settled, a tick on its tile.)
    */
   waiting: boolean;
   /** Points of the progress ring this would add when done (out of 100). */

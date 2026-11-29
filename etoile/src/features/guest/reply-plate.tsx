@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { useActionState, useState } from "react";
 import { CornerLink, InvitationPlate } from "@/components/sky";
 import { Button, ButtonPair } from "@/components/ui/button";
+import { invitationBand } from "@/components/ui/page-parts";
 import { StarGlyph } from "@/components/ui/star-glyph";
 import { replyAsGuest, type GuestReplyResult } from "./actions";
 import type { PlateModel } from "./model";
@@ -24,6 +25,10 @@ export type ReplyPlateProps = {
   members: readonly Member[];
   /** True while the page takes replies. */
   open: boolean;
+  /** The day replies are wanted by, said under the buttons until they answer: "Thu Dec 10". */
+  byDay?: string | null;
+  /** The page itself on a computer: from 960 the invitation is a band across the window. */
+  wide?: boolean;
   slug: string;
   /** The link's token: with it the two answers are real. Without it there is nothing to answer as. */
   token: string | null;
@@ -35,7 +40,7 @@ export type ReplyPlateProps = {
   askHref?: Route;
 };
 
-export function ReplyPlate({ plate, members, open, slug, token, notYouHref, eachHref, askHref }: ReplyPlateProps) {
+export function ReplyPlate({ plate, members, open, byDay = null, wide = false, slug, token, notYouHref, eachHref, askHref }: ReplyPlateProps) {
   const [state, formAction, pending] = useActionState<GuestReplyResult | null, FormData>(replyAsGuest, null);
   const [pressed, setPressed] = useState<"yes" | "no" | null>(null);
   // "Change reply" brings the two answers back. It is remembered together with the reply it was
@@ -49,7 +54,7 @@ export function ReplyPlate({ plate, members, open, slug, token, notYouHref, each
   const yes = members.filter((member) => member.reply === "yes").length;
   const answered = members.filter((member) => member.reply !== "none").length;
   const several = members.length > 1;
-  const [first, second] = replyNote({ members, coming: plate.coming, total: plate.total, open, identified });
+  const [first, second] = replyNote({ members, coming: plate.coming, total: plate.total, open, identified, byDay, byName: Boolean(askHref) });
 
   let reply: React.ReactNode = null;
   if (identified && open && (answered === 0 || changing)) {
@@ -99,6 +104,7 @@ export function ReplyPlate({ plate, members, open, slug, token, notYouHref, each
 
   return (
     <InvitationPlate
+      className={wide ? invitationBand : undefined}
       place={plate.place}
       night={plate.night}
       seed={plate.seed}

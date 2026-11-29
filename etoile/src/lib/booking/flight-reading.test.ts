@@ -104,7 +104,7 @@ describe("who is on a flight with nobody ticked", () => {
     expect(tool.map((p) => p.status)).toEqual(["open", "open"]);
     expect(resolveArrivals(data, now).arrivals.missingLine).toBe("No arrival yet: Lydia and Rob, Ruth (Seattle)");
     const things = computeReadiness(data, templateConfig(plan), now).thingsLeft.filter((thing) => thing.kind === "flights");
-    expect(things.map((thing) => thing.sentence)).toEqual(["Lydia, Rob and Ruth have no travel on record yet."]);
+    expect(things.map((thing) => thing.sentence)).toEqual(["We don't know how anyone is getting there yet."]);
     // And nobody is counted as landing on it.
     expect(airportRuns(ctxFor(data, now, MINNEAPOLIS)).map((run) => run.personIds)).toEqual([[], []]);
   });

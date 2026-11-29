@@ -155,9 +155,11 @@ export function RadioCards({
 export type SegmentOption = { value: string; label: ReactNode; disabled?: boolean };
 
 /**
- * One of two to four short words, side by side ("One way / Round trip", "Miles / Kilometres").
- * 52 tall; each segment is at least 44. The chosen one is a white pill with a tick and bold
- * ink on a quiet track. Arrow keys move between them.
+ * One of two to four short words, side by side ("One way / Round trip", "I’m coming / Can’t
+ * make it / Not sure yet"). 52 tall; each segment is at least 44. The chosen one is a white
+ * pill with bold ink on a quiet track: the pill is the mark, so no tick is added (a tick
+ * pushed "Can’t make it" onto two lines). Every option stays on one line, chosen or not; when
+ * the text is large the options take a row each. Arrow keys move between them.
  */
 export function Segmented({
   label,
@@ -183,11 +185,11 @@ export function Segmented({
   return (
     <FieldFrame as="legend" label={label} optional={optional} hint={hint} error={error} className={className}>
       {() => (
-        <div className="flex min-h-[52px] gap-1 rounded-pill bg-surface-3 p-1">
+        <div className="flex min-h-[52px] flex-wrap gap-1 rounded-[26px] bg-surface-3 p-1">
           {options.map((option) => (
             <label
               key={option.value}
-              className="relative flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-pill px-1.5 text-center text-15 leading-[1.2] font-semibold text-ink-2 has-checked:bg-surface has-checked:font-bold has-checked:text-ink has-checked:shadow-card has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-focus has-disabled:cursor-not-allowed has-disabled:opacity-60"
+              className="relative flex min-h-11 flex-[1_0_auto] cursor-pointer items-center justify-center rounded-pill px-2 text-center text-15 leading-[1.2] font-semibold whitespace-nowrap text-ink-2 has-checked:bg-surface has-checked:font-bold has-checked:text-ink has-checked:shadow-card has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-focus has-disabled:cursor-not-allowed has-disabled:opacity-60"
             >
               <input
                 type="radio"
@@ -201,8 +203,10 @@ export function Segmented({
                 onChange={onChange ? () => onChange(option.value) : undefined}
                 className="peer sr-only"
               />
-              <Check className="hidden size-4 flex-none peer-checked:block" strokeWidth={3} aria-hidden="true" />
-              <span className="min-w-0">{option.label}</span>
+              {/* data-mark: in a contrast theme the pill's fill is gone, and the chosen words take the highlight instead */}
+              <span data-mark="" className="rounded-pill px-1">
+                {option.label}
+              </span>
             </label>
           ))}
         </div>

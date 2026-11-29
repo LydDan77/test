@@ -148,7 +148,7 @@ export function Steps({ names, step, className }: { names: readonly string[]; /*
             aria-current={now ? "step" : undefined}
             className={cx(
               "flex min-w-0 items-center text-15 whitespace-nowrap",
-              index > 0 && "flex-1",
+              index > 0 && "flex-auto",
               now ? "font-bold text-ink" : done ? "font-semibold text-ink-2" : "font-semibold text-ink-3",
             )}
           >

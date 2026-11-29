@@ -24,7 +24,7 @@ import { dailyForecastInImperial, UNIT_LABELS, type DailyForecast, type Forecast
 import { DATA_SOURCES, weatherSourceCredit } from "../sources";
 import { planPlace } from "./context";
 import { appAction, oneLevelDown, planHref, SEVERITY_RANK, type PlanFacts, type RuleItem } from "./types";
-import { amountText, clip, degrees } from "./words";
+import { amountText, degrees } from "./words";
 
 const HOUR_MS = 3_600_000;
 /** How many days past today a forecast reaches at best. */
@@ -229,7 +229,7 @@ export function weatherRule(facts: WeatherInput, signals: WeatherSignals): RuleI
             category: "weather",
             severity,
             bucket: { rank: SEVERITY_RANK[severity], label: `${finding.ruleId} ${finding.family}` },
-            headline: clip(finding.what(when, signal.label), 110),
+            headline: finding.what(when, signal.label),
             detail: finding.advice,
             why: `For ${isThere ? `your time in ${signal.label}` : `your flight through ${signal.label}`} on ${dayText(day.date)}`,
             explain: "The forecast for a day of your plan crosses a threshold worth knowing about. It is a forecast, not an official warning.",

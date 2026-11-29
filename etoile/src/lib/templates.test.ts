@@ -227,7 +227,7 @@ describe("the share page", () => {
 
   it("switches on the sections of product spec 9.2, in order, with the host note under the cover", () => {
     expect(enabled({ template: "family_event" })).toEqual([
-      "cover", "announcement", "details", "schedule", "rsvp", "stay", "getting_there", "who", "bring", "weather", "faq", "contact",
+      "cover", "announcement", "details", "schedule", "rsvp", "stay", "getting_there", "who", "bring", "weather", "local_time", "faq", "contact",
     ]);
     expect(enabled({ template: "trip", expectedPeople: 2 })).toEqual([
       "cover", "announcement", "details", "schedule", "stay", "getting_there", "who", "bring", "weather", "local_time", "contact",

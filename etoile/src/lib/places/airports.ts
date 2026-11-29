@@ -36,7 +36,36 @@ const byIata = new Map(airports.map((a) => [a.iata, a]));
 
 // Accent-insensitive, case-insensitive: "zurich" finds "Zürich", "sao paulo" finds "São Paulo".
 const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
-const index = airports.map((a) => ({ a, name: fold(a.name), city: fold(a.city) }));
+// And with apostrophes, spaces, full stops and hyphens ignored: "ohare" and "o hare" find
+// "O'Hare", "laguardia" finds "La Guardia", "st louis" finds "St. Louis" (finding F24).
+const squash = (s: string) => fold(s).replace(/[^a-z0-9]/g, "");
+/** The rest of a name from the start of each of its words, run together: "O'Hare International" gives "ohareinternational", "international". */
+const wordStarts = (s: string): string[] => {
+  const words = fold(s).split(/[\s/,()-]+/).filter(Boolean);
+  return words.map((_, i) => squash(words.slice(i).join("")));
+};
+/** The city a name leads with: "Dallas-Fort Worth" and "Dallas/Fort Worth" are Dallas. */
+const leadCity = (city: string) => city.split(/[-/,(]/)[0].trim();
+const index = airports.map((a) => {
+  const city = fold(a.city);
+  return { a, name: fold(a.name), city, lead: leadCity(city), nameTight: squash(a.name), cityTight: squash(a.city), starts: [...wordStarts(a.name), ...wordStarts(a.city)] };
+});
+
+/** How near a large airport must be to count for a city it is not named for. */
+const NEXT_DOOR_KM = 40;
+
+/** What people write short: "ft lauderdale", "st. paul", "mt pleasant". Each is also tried spelled out. */
+const SHORT_WORDS: [RegExp, string][] = [
+  [/\bft\.?(?=\s|$)/g, "fort"],
+  [/\bst\.?(?=\s|$)/g, "saint"],
+  [/\bmt\.?(?=\s|$)/g, "mount"],
+];
+function spellings(query: string): string[] {
+  const typed = fold(query.trim()).replace(/\s+/g, " ");
+  const out = new Set([typed]);
+  for (const [short, long] of SHORT_WORDS) out.add(typed.replace(short, long));
+  return [...out];
+}
 
 /** The line to print wherever the data is shown (CC BY 4.0 asks for attribution). */
 export const airportsSource: string = data.source;
@@ -53,32 +82,73 @@ export function airportByIata(code: string): Airport | undefined {
 
 /**
  * Airports matching what a person typed: a code ("MCO"), a city ("orlando", "new york" also
- * gives Newark through the metro code), or part of a name ("heathrow"). Best first: an exact
- * code, then the city, then names; bigger airports with scheduled service ahead of small ones.
- * Fewer than 2 characters gives nothing.
+ * gives Newark through the metro code), or part of a name ("heathrow", "ohare"). Apostrophes,
+ * spaces, hyphens and full stops in what was typed or in the name make no difference. Best
+ * first: an exact code, then the city, then names; bigger airports with scheduled service
+ * ahead of small ones, the airport most people fly from ahead of a city's second one ("chicago"
+ * gives O'Hare, then Midway), and airfields nobody buys a ticket to (an air base, a naval air
+ * station, a heliport) after both. Fewer than 2 characters gives nothing.
  */
 export function searchAirports(query: string, limit = 8): Airport[] {
-  const q = fold(query.trim());
-  if (q.length < 2) return [];
-  // "new york" should also return Newark: collect the metro codes of exact city matches.
-  const metros = new Set<string>();
-  for (const { a, city } of index) if (a.metro && city === q) metros.add(a.metro);
-
-  const scored: { a: Airport; score: number }[] = [];
-  for (const { a, name, city } of index) {
-    let score = 0;
-    if (a.iata.toLowerCase() === q) score = 1000;
-    else if (a.metro && (a.metro.toLowerCase() === q || metros.has(a.metro))) score = 500;
-    else if (city === q) score = 500;
-    else if (city.startsWith(q)) score = 300;
-    else if (name.startsWith(q)) score = 200;
-    else if (q.length >= 3 && (name.includes(q) || city.includes(q))) score = 100;
-    if (score) scored.push({ a, score: score + a.rank * 10 });
+  if (fold(query.trim()).length < 2) return [];
+  const best = new Map<string, { a: Airport; score: number }>();
+  for (const q of spellings(query)) {
+    for (const found of matchAirports(q)) {
+      const seen = best.get(found.a.iata);
+      if (!seen || found.score > seen.score) best.set(found.a.iata, found);
+    }
   }
-  return scored
+  return [...best.values()]
     .sort((x, y) => y.score - x.score || x.a.iata.localeCompare(y.a.iata))
     .slice(0, Math.max(0, limit))
     .map((s) => s.a);
+}
+
+/** Every airport matching one spelling of what was typed (already folded), with its score. */
+function matchAirports(q: string): { a: Airport; score: number }[] {
+  const tight = squash(q);
+  const isCity = (entry: (typeof index)[number]) => entry.city === q || entry.lead === q || (tight.length >= 2 && entry.cityTight === tight);
+  // "new york" should also return Newark: collect the metro codes of exact city matches.
+  const metros = new Set<string>();
+  const inCity: Airport[] = [];
+  for (const entry of index) {
+    if (!isCity(entry)) continue;
+    inCity.push(entry.a);
+    if (entry.a.metro) metros.add(entry.a.metro);
+  }
+  // The big airport next door: "st paul" names St. Paul's own small field, and the airport
+  // people there fly from is Minneapolis-St. Paul, 12 km away. A large airline airport within
+  // reach of a matched city counts for that city, just behind an airline airport of its own.
+  const nextDoor = new Set<string>();
+  if (inCity.length > 0 && inCity.length <= 12) {
+    for (const { a } of index) {
+      if (a.rank < 7 || NOT_AN_AIRLINE_AIRPORT.test(a.name) || SECOND_AIRPORTS.has(a.iata)) continue;
+      if (inCity.some((own) => own.iata !== a.iata && distanceKm(own.lat, own.lon, a.lat, a.lon) <= NEXT_DOOR_KM)) nextDoor.add(a.iata);
+    }
+  }
+
+  const scored: { a: Airport; score: number }[] = [];
+  for (const entry of index) {
+    const { a, name, city, nameTight, cityTight, starts } = entry;
+    let score = 0;
+    if (a.iata.toLowerCase() === q) score = 1000;
+    else if (a.metro && (a.metro.toLowerCase() === q || metros.has(a.metro))) score = 500;
+    else if (isCity(entry)) score = 500;
+    else if (nextDoor.has(a.iata)) score = 479;
+    else if (city.startsWith(q) || (tight.length >= 2 && cityTight.startsWith(tight))) score = 300;
+    else if (name.startsWith(q) || (tight.length >= 2 && nameTight.startsWith(tight))) score = 200;
+    // From the start of any word, with what was typed run together: "ohare" is "O'Hare",
+    // "st paul" is "Minneapolis-St. Paul". Nearly as good as the start of the name, so the big
+    // airport that carries a city's name second still comes before the small one named for it.
+    else if (tight.length >= 3 && starts.some((rest) => rest.startsWith(tight))) score = 180;
+    else if (q.length >= 3 && (name.includes(q) || city.includes(q))) score = 100;
+    if (!score) continue;
+    // Within a tier: size first (rank), then the main airport before a city's second one, and
+    // an airfield with no tickets to sell after everything of its size.
+    const lesser = NOT_AN_AIRLINE_AIRPORT.test(a.name) ? 45 : SECOND_AIRPORTS.has(a.iata) ? 5 : 0;
+    scored.push({ a, score: score + a.rank * 10 - (score >= 1000 ? 0 : lesser) });
+  }
+  return scored;
 }
 
 // The formula itself lives in ./distance, which has no server-only import, so the pure logic

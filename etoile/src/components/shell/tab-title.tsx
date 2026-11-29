@@ -1,4 +1,5 @@
 import { BRAND } from "@/lib/brand";
+import { TabName } from "./tab-name";
 
 // The browser tab's name (and so the name in history, in a list of windows, and the first
 // thing a screen reader says when a tab is opened): the screen, then the trip, then the app.
@@ -10,12 +11,13 @@ import { BRAND } from "@/lib/brand";
 // Two plans open in two tabs must not both be called "Trip". A screen that knows which plan it
 // is showing says so by rendering <TabTitle> where the plan is known (inside the <Suspense>
 // that loaded it): React lifts a <title> into the document's head from anywhere in the page,
-// and the one rendered last wins over the page's static `metadata` title, which stays as the
-// name shown while the page loads.
+// and a screen's own title wins over the page's static `metadata` title, which stays as the
+// name shown while the page loads (and when the plan cannot be found).
 //
-// <FlowScaffold> and <FlowBar> do it for you from `tool` and `trip`; <Page title trip> does it
-// for a screen with tabs. Use <TabTitle> yourself only on a screen built from neither (a trip's
-// cover, a guest's own screens), and tabTitle() where a string is wanted (generateMetadata).
+// <FlowScaffold> and <FlowBar> do it for you from `tool` and `trip`; <Page tab={[plan.title]}>
+// does it for a screen with tabs. Use <TabTitle> yourself only where the plan is known deeper
+// in the page than those (a trip's cover inside its <Suspense>, a guest's own screens), and
+// tabTitle() where a string is wanted (generateMetadata).
 
 type Part = string | null | undefined | false;
 
@@ -38,5 +40,5 @@ export function tabTitle(...parts: Part[]): string {
  *   <TabTitle parts={["Your reply", plan.title]} />   a guest's screen
  */
 export function TabTitle({ parts }: { parts: readonly Part[] }) {
-  return <title>{tabTitle(...parts)}</title>;
+  return <TabName title={tabTitle(...parts)} />;
 }

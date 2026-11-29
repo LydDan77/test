@@ -23,7 +23,7 @@ import {
 import { pruneCached } from "@/lib/cache";
 import { homePlaceFromTimeZone, localeDefaults } from "@/lib/domain";
 import { newId } from "@/lib/ids";
-import { describeWait, pruneRateLimits, rateLimit, rateLimitKey, resetRateLimit } from "@/lib/rate-limit";
+import { describeWait, pruneRateLimits, rateLimit, rateLimitKey, rateLimitUsed, refundRateLimit, resetRateLimit, type RateLimitResult } from "@/lib/rate-limit";
 import { UNKNOWN_ADDRESS, clientIp, platformTimeZone } from "@/lib/request";
 import { canonicalTimeZone } from "@/lib/time";
 
@@ -44,12 +44,33 @@ function signUpsPerHour(): number {
 // the server as well as the accounts. Hashing itself is also bounded: src/lib/auth/password.ts
 // runs two hashes at a time and turns callers away when its short queue is full.
 //
-// A limit keyed by address only exists when the address is known (clientIp() says "unknown"
-// when no platform or proxy vouches for it). The limits that do not depend on an address are
-// always applied: per account for sign-in, site-wide for sign-up.
+// When the visitor's address is not known (clientIp() says "unknown" when no platform or proxy
+// vouches for it), every visitor is the same "address". What then holds:
+//  - sign-in: the across-accounts limit is applied to that one shared address, so nobody can
+//    try one password against every account without end. A browser that has signed in to the
+//    account before keeps its own small allowance, so the owner still gets in.
+//  - sign-up: the site-wide ceiling. (A per-address allowance shared by everybody would let one
+//    client stop all new accounts, and so would refusing everybody after a few "already
+//    exists" answers; those two are only applied to an address that is known.)
+// The limits that do not depend on an address are always applied: per account for sign-in,
+// site-wide for sign-up.
 const LIMITS = {
-  /** New accounts from one address. */
+  /** New accounts from one address. An attempt that makes no account is given back. */
   signUpPerIp: { limit: 20, windowMs: 60 * MINUTE },
+  /**
+   * New accounts from one address once the whole site has made its hourly number. The ceiling
+   * tightens everyone's allowance instead of refusing everybody, so a stranger who fills it
+   * cannot stop a real person at another address from signing up.
+   */
+  signUpPerIpWhenBusy: { limit: 2, windowMs: 60 * MINUTE },
+  /**
+   * "An account with this email already exists" answers to one address. The form cannot avoid
+   * giving that answer while the app sends no email, so it gives it rarely: it must not be a
+   * way to check a list of addresses.
+   */
+  signUpExistsPerIp: { limit: 3, windowMs: 60 * MINUTE },
+  /** The same answers for the whole site. Past it, each address gets one. */
+  signUpExistsAll: { limit: 30, windowMs: 60 * MINUTE },
   /** Password tries for one account from one address. */
   signInPerEmailAndIp: { limit: 8, windowMs: 15 * MINUTE },
   /** Password tries for one account from anywhere. Counts only tries that reach the password check. */
@@ -114,15 +135,41 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
   if (weak) return fail(`${weak}.`, { fieldErrors: { password: [weak] }, values });
 
   const ip = await clientIp();
-  if (ip !== UNKNOWN_ADDRESS) {
-    const limit = await rateLimit(rateLimitKey("sign-up", ip), LIMITS.signUpPerIp);
+  const addressKnown = ip !== UNKNOWN_ADDRESS;
+  const existsKey = rateLimitKey("sign-up-exists", ip);
+  const existsAllKey = rateLimitKey("sign-up-exists-all");
+  // Every count this attempt takes, so the ones for "new accounts" can be given back if it makes none.
+  const counted: string[] = [];
+  if (addressKnown) {
+    // An address that has already had its "already exists" answers for the hour is refused
+    // before anything is looked up, for every email alike: the form then says nothing about
+    // whether an address has an account.
+    const [mine, everyone] = await Promise.all([
+      rateLimitUsed(existsKey, LIMITS.signUpExistsPerIp),
+      rateLimitUsed(existsAllKey, LIMITS.signUpExistsAll),
+    ]);
+    const allowance = everyone.count >= LIMITS.signUpExistsAll.limit ? 1 : LIMITS.signUpExistsPerIp.limit;
+    if (mine.count >= allowance) return tooManyTries(mine.retryAfterMs, values);
+
+    const perIpKey = rateLimitKey("sign-up", ip);
+    const limit = await rateLimit(perIpKey, LIMITS.signUpPerIp);
     if (!limit.ok) return tooManyTries(limit.retryAfterMs, values);
+    counted.push(perIpKey);
   }
-  // The ceiling for everyone together. It is the one limit on new accounts (and on the hash
-  // each one costs) that many addresses cannot get around.
-  const siteWide = await rateLimit(rateLimitKey("sign-up-all"), { limit: signUpsPerHour(), windowMs: 60 * MINUTE });
+  // The ceiling for everyone together: the one limit on new accounts (and on the hash each one
+  // costs) that many addresses cannot get around. Past it, nobody is shut out for the hour:
+  // each known address keeps a small allowance of its own. With no address to go by there is
+  // nothing to give an allowance to, and the ceiling is a ceiling.
+  const siteWideKey = rateLimitKey("sign-up-all");
+  const siteWide = await rateLimit(siteWideKey, { limit: signUpsPerHour(), windowMs: 60 * MINUTE });
+  counted.push(siteWideKey);
   if (!siteWide.ok) {
-    return fail(`We cannot create new accounts right now. Try again in ${describeWait(siteWide.retryAfterMs)}.`, { values });
+    const closed = fail(`We cannot create new accounts right now. Try again in ${describeWait(siteWide.retryAfterMs)}.`, { values });
+    if (!addressKnown) return closed;
+    const busyKey = rateLimitKey("sign-up-busy", ip);
+    const own = await rateLimit(busyKey, LIMITS.signUpPerIpWhenBusy);
+    if (!own.ok) return closed;
+    counted.push(busyKey);
   }
 
   // The browser sends its time zone and language; the home place and the defaults come from them.
@@ -154,9 +201,21 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
     });
   } catch (error) {
     if (isUniqueViolation(error)) {
+      // No account was made: this attempt does not count toward the limits on new accounts.
+      await Promise.all(counted.map((key) => refundRateLimit(key)));
       // This tells whoever asks that the address has an account. It is deliberate for now:
       // the app cannot send email yet, so there is no "check your inbox" to answer with
-      // instead. The limits above bound how fast addresses can be tried.
+      // instead. So the answer itself is rationed: a few an hour to one address, a few dozen
+      // an hour to everyone, and past that the form only says to wait.
+      const [mine, everyone] = await Promise.all([
+        rateLimit(existsKey, LIMITS.signUpExistsPerIp),
+        rateLimit(existsAllKey, LIMITS.signUpExistsAll),
+      ]);
+      // (With no address to go by, `mine` is everybody's: only this answer is withheld, and
+      // nobody is refused beforehand.)
+      const allowance = everyone.ok ? LIMITS.signUpExistsPerIp.limit : 1;
+      const used = LIMITS.signUpExistsPerIp.limit - mine.remaining;
+      if (!mine.ok || used > allowance) return tooManyTries(mine.retryAfterMs, values);
       return fail("An account with this email already exists. Sign in instead.", {
         fieldErrors: { email: ["An account with this email already exists"] },
         values,
@@ -194,11 +253,23 @@ export async function signIn(_prev: AuthFormState, formData: FormData): Promise<
   // The limits keyed by address come first, one at a time, and a try that one of them refuses
   // stops here. It is never counted against the account: otherwise one address, already being
   // refused, could run the account-wide count past its limit and lock the owner out everywhere.
+  //
+  // With no address to go by, every visitor is the one address "unknown". The across-accounts
+  // limit is still counted against it: otherwise one client could try a common password
+  // against every account as fast as the hashing queue allows. When that shared allowance is
+  // used up, only a browser that has signed in to the account before gets through (below).
+  // The per-account-and-address limit is not applied to the shared address: eight tries by
+  // anyone would lock the owner out, and the account's own limit already holds.
   const ip = await clientIp();
+  const addressKnown = ip !== UNKNOWN_ADDRESS;
   const pairKey = rateLimitKey("sign-in", email, ip);
-  if (ip !== UNKNOWN_ADDRESS) {
-    const byIp = await rateLimit(rateLimitKey("sign-in-ip", ip), LIMITS.signInPerIp);
-    if (!byIp.ok) return tooManyTries(byIp.retryAfterMs, values);
+  const byIp = await rateLimit(rateLimitKey("sign-in-ip", ip), LIMITS.signInPerIp);
+  let sharedUsedUp: RateLimitResult | null = null;
+  if (!byIp.ok) {
+    if (addressKnown) return tooManyTries(byIp.retryAfterMs, values);
+    sharedUsedUp = byIp;
+  }
+  if (addressKnown) {
     const byPair = await rateLimit(pairKey, LIMITS.signInPerEmailAndIp);
     if (!byPair.ok) return tooManyTries(byPair.retryAfterMs, values);
   }
@@ -214,11 +285,17 @@ export async function signIn(_prev: AuthFormState, formData: FormData): Promise<
   // addresses together can still use it up, so a browser that has signed in to this account
   // before keeps a small allowance of its own (src/lib/auth/device.ts).
   const emailKey = rateLimitKey("sign-in-email", email);
+  // A try the shared "unknown" address refuses is not counted against the account, unless the
+  // browser is one the account knows (then it is a real try, and counted like any other).
+  let deviceId: string | null | undefined;
+  const knownDevice = async () => (deviceId === undefined ? (deviceId = user ? await knownDeviceId(user) : null) : deviceId);
+  if (sharedUsedUp && !(await knownDevice())) return tooManyTries(sharedUsedUp.retryAfterMs, values);
   const byEmail = await rateLimit(emailKey, LIMITS.signInPerEmail);
-  if (!byEmail.ok) {
-    const deviceId = user ? await knownDeviceId(user) : null;
-    if (!deviceId) return tooManyTries(byEmail.retryAfterMs, values);
-    const byDevice = await rateLimit(rateLimitKey("sign-in-device", email, deviceId), LIMITS.signInPerKnownDevice);
+  const refused = !byEmail.ok ? byEmail : sharedUsedUp;
+  if (refused) {
+    const device = await knownDevice();
+    if (!device) return tooManyTries(refused.retryAfterMs, values);
+    const byDevice = await rateLimit(rateLimitKey("sign-in-device", email, device), LIMITS.signInPerKnownDevice);
     if (!byDevice.ok) return tooManyTries(byDevice.retryAfterMs, values);
   }
 

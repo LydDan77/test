@@ -9,7 +9,7 @@
 // Pure: no clock, no database. "Today" is an argument.
 
 import type { Money, Parcel, ShipmentDestinationType, ShipmentKind } from "@/lib/domain";
-import { addDays, compareDates, formatDateRange, type LocalDate } from "@/lib/time";
+import { addDays, compareDates, diffDays, formatDateRange, type LocalDate } from "@/lib/time";
 import {
   addTransitDays,
   calendarConfidence,
@@ -18,7 +18,6 @@ import {
   inPeakSeason,
   isDeliveryDay,
   nextDeliveryDay,
-  nextShipDay,
   previousDeliveryDay,
   previousShipDay,
   subtractTransitDays,
@@ -188,6 +187,12 @@ export type ShipByPlan = {
   summary: string;
   /** "Cutting it close: Tue, Dec 15", or null when there is no later date worth showing. */
   cuttingItClose: string | null;
+  /**
+   * Set when it cannot be waiting for her: it lands this many days after she arrives, and the
+   * reason, in sentences that stand on their own ("It will arrive 2 days after you do. …").
+   * Null whenever it lands on the day she arrives or before it.
+   */
+  lateBy: { days: number; text: string } | null;
   /** Each step of the arithmetic as a sentence she can read, in order. */
   steps: ShipByStep[];
   /** Things to know, most serious first. Empty when there is nothing to say. */
@@ -468,7 +473,7 @@ function buildSteps(input: ShipByInput, core: Core): ShipByStep[] {
     targetText =
       core.target === arrival
         ? `${carrier} delivers that day, so that is the day to aim for.`
-        : `The first delivery day on or after that is ${dayAndDate(core.target)}.`;
+        : `The first day ${carrier} delivers on or after ${dayAndDate(arrival)} is ${dayAndDate(core.target)}.`;
   } else if (core.noDeliveryDayInWindow) {
     targetText = `No delivery day falls inside that window. The closest one before it is ${dayAndDate(core.target)}.`;
   } else if (core.target === arrival) {
@@ -825,6 +830,20 @@ export function shipByPlan(input: ShipByInput): ShipByPlan {
       ? input.today
       : fiveDaysBefore;
 
+  // A box that lands after she does is not "waiting when you arrive": say so, with the reason.
+  const daysLate = diffDays(input.arrivalDate, core.target);
+  const words = DESTINATION_WORDS[input.destination];
+  const noun = parcelNoun(input.shipmentKind).one;
+  const lateBy =
+    daysLate > 0
+      ? {
+          days: daysLate,
+          text: core.afterArrival
+            ? `It will arrive ${count(daysLate, "day")} after you do. A rental has nobody to take a ${noun} in before you ${words.arriveVerb}, and ${carrierName(config.provider)} next delivers on ${dayAndDate(core.target)}.`
+            : `It will arrive ${count(daysLate, "day")} after you do: ${dayAndDate(core.target)} is the closest day ${carrierName(config.provider)} delivers.`,
+        }
+      : null;
+
   return {
     service: core.service,
     serviceName: config.name,
@@ -835,6 +854,7 @@ export function shipByPlan(input: ShipByInput): ShipByPlan {
     headline: `Ship by ${dayAndDate(core.shipBy)} so it arrives ${dayAndDate(core.target)}`,
     summary,
     cuttingItClose: compareDates(core.latestRisky, core.shipBy) > 0 ? `Cutting it close: ${dayAndDate(core.latestRisky)}` : null,
+    lateBy,
     steps: buildSteps(input, core),
     warnings: buildWarnings(input, core, fasterOption),
     fee: handlingFeeEstimate(input.destination, input),
@@ -936,7 +956,10 @@ export type ReturnInput = {
 export type ReturnPlan = {
   service: ServiceKey;
   serviceName: string;
-  /** The day to hand it over: check-out day, or the first day after it the carrier collects. */
+  /**
+   * The day to hand it over: the day she leaves when the carrier collects that day, otherwise
+   * the last day before it that the carrier does. Never a day after she has gone.
+   */
   shipOnDate: LocalDate;
   /** When to expect it home, planning for the slow end. */
   arrivesByDate: LocalDate;
@@ -947,8 +970,10 @@ export type ReturnPlan = {
 };
 
 /**
- * The way home: send it on check-out day and say when it should be back (report 5.6: the same
- * transit days and padding as the way out, with no arrival buffer, counted forwards).
+ * The way home: hand it over on the day she leaves, or on the last day before it that the
+ * carrier collects (she cannot hand anything over once she has gone), and say when it should
+ * be back (report 5.6: the same transit days and padding as the way out, with no arrival
+ * buffer, counted forwards).
  *
  *   returnPlan({ checkoutDate: stay.checkOutDate, service: "ups_ground", originPostalCode: "32801", destinationPostalCode: "98101" })
  *
@@ -964,7 +989,8 @@ export function returnPlan(input: ReturnInput): ReturnPlan {
   const unit = dayWord(config);
   const carrier = carrierName(config.provider);
 
-  const shipOn = nextShipDay(input.service, input.checkoutDate);
+  // Counted back from the day she leaves, never forward: a day after it is a day she is not there.
+  const shipOn = previousShipDay(input.service, input.checkoutDate);
   const customsDays = international ? config.customsPadDays || 2 : 0;
   let arrives = addTransitDays(input.service, shipOn, transit.plan + customsDays);
   let peakDays = 0;
@@ -980,14 +1006,14 @@ export function returnPlan(input: ReturnInput): ReturnPlan {
   const special = carrierDay(input.service, input.checkoutDate);
   const shipText =
     shipOn === input.checkoutDate
-      ? `You check out on ${dayAndDate(input.checkoutDate)}, and ${carrier} collects that day.`
-      : `You check out on ${dayAndDate(input.checkoutDate)}${special ? ` (${special.name})` : ""}. The first day ${carrier} collects after that is ${dayAndDate(shipOn)}, so leave the ${noun} labeled and ready.`;
+      ? `You leave on ${dayAndDate(input.checkoutDate)}, and ${carrier} collects that day.`
+      : `You leave on ${dayAndDate(input.checkoutDate)}${special ? ` (${special.name})` : ""}, when ${carrier} doesn't collect. The last day it does before then is ${dayAndDate(shipOn)}, so hand the ${noun} over by that day.`;
   return {
     service: input.service,
     serviceName: config.name,
     shipOnDate: shipOn,
     arrivesByDate: arrives,
-    headline: `Send it home on ${dayAndDate(shipOn)}. Expect it by ${dayAndDate(arrives)}`,
+    headline: `Send it home ${shipOn === input.checkoutDate ? "on" : "by"} ${dayAndDate(shipOn)}. Expect it by ${dayAndDate(arrives)}`,
     steps: [
       { key: "ship_on", text: shipText },
       {

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { computeReadiness, toolStates, type Readiness, type ThingLeft, type ToolState } from "@/lib/readiness";
 import { hartleyConfig, hartleyExample } from "@/lib/readiness/hartley-example";
-import { constellationList, describeConstellation, starCaption } from "./describe";
+import { afterCardLines, constellationList, describeConstellation, starCaption } from "./describe";
 import { figure } from "./figure";
 import { layoutConstellation } from "./layout";
 import { allLit, planPeopleStars, planThingStars, slotMagnitude } from "./plan-stars";
@@ -32,7 +32,8 @@ describe("a plan's things as stars (the Hartley family Christmas, 23 days out)",
       expect(star, tool.tool).toBeDefined();
       expect(star!.state === "lit", `${tool.label}: ${tool.state}`).toBe(tool.tone === "done");
     }
-    expect(stars.filter((s) => s.state === "lit").map((s) => s.name)).toEqual(["Flights", "Stay", "Share page"]);
+    // A box on its way is a tick ("1 box on its way, arrives Dec 21"), so Send ahead is lit.
+    expect(stars.filter((s) => s.state === "lit").map((s) => s.name)).toEqual(["Flights", "Stay", "Send ahead", "Share page"]);
   });
 
   it("rings exactly one star: the plan's next action", () => {
@@ -43,18 +44,27 @@ describe("a plan's things as stars (the Hartley family Christmas, 23 days out)",
     expect(next?.thing?.sentence).toBe("Find the minivan.");
   });
 
-  it("gives each to-do that is left a small star of its own, named by its sentence", () => {
+  it("gives each to-do that is left a star of its own with no name in the picture (decision 2, finding D12)", () => {
     const todos = stars.filter((s) => s.tool === "task");
-    expect(todos.map((s) => s.name).sort()).toEqual(["Arrange airport pickups", "Confirm who cooks what", "Hold the mail"]);
+    // The list under the picture names them, from the thing each star stands for.
+    expect(todos.map((s) => s.thing?.sentence).sort()).toEqual(["Arrange airport pickups.", "Confirm who cooks what.", "Hold the mail."]);
     for (const todo of todos) {
+      expect(todo.name).toBeUndefined();
       expect(todo.state).toBe("hollow");
       expect(todo.href).toBe("/plans/hartley");
+    }
+    // No name in the picture is ever a sentence, at any size: nothing is cut with an ellipsis.
+    for (const preset of [PRESETS.home, PRESETS.cover]) {
+      for (const size of [{ width: 330, height: 188 }, { width: 390, height: 228 }, { width: 1100, height: 420 }]) {
+        const drawn = layoutConstellation({ ...size, seed, stars, ...preset.options });
+        for (const name of drawn.names) expect(name.text).not.toMatch(/…|Arrange|Confirm|Hold/);
+      }
     }
   });
 
   it("counts what is lit and what is left, and every thing readiness lists is a hollow star", () => {
-    expect(lit).toBe(3);
-    expect(left).toBe(stars.length - 3);
+    expect(lit).toBe(4);
+    expect(left).toBe(stars.length - 4);
     const hollowThings = stars.filter((s) => s.state !== "lit").map((s) => s.thing?.key);
     for (const thing of readiness.thingsLeft) expect(hollowThings, thing.key).toContain(thing.key);
   });
@@ -76,10 +86,10 @@ describe("a plan's things as stars (the Hartley family Christmas, 23 days out)",
 
   it("says the same thing in words", () => {
     expect(describeConstellation(stars, { subject: "The trip as a constellation" })).toBe(
-      "The trip as a constellation. Three stars are lit: Flights, Stay and Share page. Nine are still dark: Car, Rides, Food, Send ahead, Who's coming, Schedule, Confirm who cooks what, Hold the mail and Arrange airport pickups.",
+      "The trip as a constellation. Four stars are lit: Flights, Stay, Send ahead and Share page. Eight are still dark: Car, Rides, Food, Who's coming, Schedule and 3 more.",
     );
     expect(constellationList(stars).find((item) => item.name === "Car")).toMatchObject({ words: "needs you", href: "/plans/hartley/car" });
-    expect(starCaption(stars)).toBe("Three stars lit. Nine to go.");
+    expect(starCaption(stars)).toBe("Four stars lit. Eight to go.");
     expect(starCaption(stars, { explain: true })).toBe("Each thing you book lights a star.");
     expect(starCaption(allLit(stars))).toBe("Every star is lit.");
   });
@@ -116,6 +126,42 @@ describe("the rules for things, on made-up plans", () => {
       ["food:b", "Groceries", "hollow"],
     ]);
     expect(count).toBe(2);
+  });
+
+  it("a to-do that is the plan's next thing is ringed, and its tag reads 'To do · needs you'", () => {
+    const chore = thing("task:1", "task", "Arrange airport pickups for everyone landing on Saturday.");
+    const other = thing("task:2", "task", "Confirm who cooks what.");
+    const { stars, next } = planThingStars({ seed: 7, readiness: things([chore, other]), tools: [tool("flights", "done", "Flights"), tool("stay", "done", "Stay"), tool("car", "done", "Car")] });
+    expect(stars.map((s) => [s.id, s.name, s.state])).toEqual([
+      ["flights", "Flights", "lit"],
+      ["stay", "Stay", "lit"],
+      ["car", "Car", "lit"],
+      ["task:1", "To do", "next"],
+      ["task:2", undefined, "hollow"],
+    ]);
+    expect(next?.thing?.sentence).toBe("Arrange airport pickups for everyone landing on Saturday.");
+    const cover = layoutConstellation({ width: 390, height: 228, seed: 7, stars, ...PRESETS.cover.options });
+    expect(cover.names.filter((n) => n.pill).map((n) => n.text)).toEqual(["To do · needs you"]);
+    // In words: the ringed one is named as its tag names it, the other is counted.
+    expect(describeConstellation(stars)).toBe("Three stars are lit: Flights, Stay and Car. Two are still dark: To do and 1 more.");
+    expect(constellationList(stars).map((item) => item.name)).toEqual(["Flights", "Stay", "Car", "To do"]);
+  });
+
+  it("a further thing of a tool has no name unless it is given a short one; ringed, its tag names its tool", () => {
+    const dinner = thing("food:a", "food", "Order dinner for arrival night.", true);
+    const groceries = thing("food:b", "food", "Order the groceries for Sat Dec 19.");
+    const tiles = [tool("flights", "done", "Flights"), tool("food", "needs_you", "Food")];
+    // The tool's own star stands for the first thing; the second is the next thing and has a star of its own.
+    const { stars } = planThingStars({ seed: 3, readiness: { thingsLeft: [groceries, dinner], nextAction: groceries }, tools: tiles });
+    expect(stars.map((s) => [s.id, s.name, s.state])).toEqual([
+      ["flights", "Flights", "lit"],
+      ["food", "Food", "hollow"],
+      ["food:b", "Food", "next"],
+    ]);
+    // Not the next thing, and no short name given: a star with no name.
+    const quiet = planThingStars({ seed: 3, readiness: { thingsLeft: [dinner, groceries], nextAction: null }, tools: tiles });
+    expect(quiet.stars.map((s) => [s.id, s.name])).toEqual([["flights", "Flights"], ["food", "Food"], ["food:b", undefined]]);
+    for (const star of [...stars, ...quiet.stars]) expect(star.name ?? "").not.toMatch(/Order/);
   });
 
   it("with the plan's slots remembered, the tool's star comes on when its own thing is settled and the further one stays hollow", () => {
@@ -239,5 +285,24 @@ describe("a plan's people as stars", () => {
       { id: "b", name: "Chris Okafor", rsvpStatus: "invited" as const },
     ];
     expect(planPeopleStars({ seed: 3, people: two }).stars.map((s) => s.name)).toEqual(["Chris Hartley", "Chris Okafor"]);
+  });
+});
+
+describe("the one pair of lines on an after-card (decision 5, finding D14)", () => {
+  it("is the same two short lines for every tool", () => {
+    expect(afterCardLines("Car", 8)).toEqual({ title: "This lights the car's star.", sub: "8 things left after that." });
+    expect(afterCardLines("Stay", 1)).toEqual({ title: "This lights the stay's star.", sub: "1 thing left after that." });
+    expect(afterCardLines("Food", 0)).toEqual({ title: "This lights the food's star.", sub: "Nothing left after that." });
+    // A name of several words, or a plural one, reads after "for".
+    expect(afterCardLines("Who's coming", 3).title).toBe("This lights the star for Who's coming.");
+    expect(afterCardLines("Send ahead", 3).title).toBe("This lights the star for Send ahead.");
+    expect(afterCardLines("Share page", 3).title).toBe("This lights the star for Share page.");
+    expect(afterCardLines("Flights", 3).title).toBe("This lights the star for Flights.");
+    expect(afterCardLines("Rides", 3).title).toBe("This lights the star for Rides.");
+    for (const tool of ["Flights", "Stay", "Car", "Rides", "Food", "Send ahead", "Who's coming", "Schedule", "Share page"]) {
+      const { title, sub } = afterCardLines(tool, 4);
+      expect(`${title} ${sub}`).not.toMatch(/when |comes on|That leaves|!/i);
+      expect(title.length).toBeLessThanOrEqual(40);
+    }
   });
 });

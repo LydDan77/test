@@ -20,15 +20,15 @@ import { forecastWords, typicalWords, type WeatherWords } from "./weather-words"
 type Where = { lat?: number; lon?: number; tz: string };
 
 /** "Right now in Orlando", with the weather the source reports. Falls back to the clock alone. */
-export async function LiveClock({ place, where, units, now, weather }: { place: SkyPlace; where: Where; units: UnitSystem; now: Date; weather: boolean }) {
-  if (!weather || where.lat === undefined || where.lon === undefined) return <NowClock place={place} now={now.toISOString()} />;
+export async function LiveClock({ place, label, where, units, now, weather }: { place: SkyPlace; /** The words over the time: "Right now in Orlando". */ label?: string; where: Where; units: UnitSystem; now: Date; weather: boolean }) {
+  if (!weather || where.lat === undefined || where.lon === undefined) return <NowClock place={place} label={label} now={now.toISOString()} />;
   const reading = await getCurrentConditions({ lat: where.lat, lon: where.lon, tz: where.tz }, { units, now }).catch(() => null);
-  return <NowClock place={place} now={now.toISOString()} reading={reading} />;
+  return <NowClock place={place} label={label} now={now.toISOString()} reading={reading} />;
 }
 
 /** The same clock before the weather has answered: the sky from the sun alone, the time ticking. */
-export function ClockWaiting({ place, now }: { place: SkyPlace; now: Date }) {
-  return <NowClock place={place} now={now.toISOString()} />;
+export function ClockWaiting({ place, label, now }: { place: SkyPlace; label?: string; now: Date }) {
+  return <NowClock place={place} label={label} now={now.toISOString()} />;
 }
 
 /** The forecast for the plan's dates, in words, and what to pack. Renders nothing when no source has anything to say. */
@@ -50,7 +50,8 @@ export async function PackingCard({ place, startDate, endDate, units, now }: { p
     }
   }
   if (!words) {
-    const typical = await getTypicalWeather(point, { startDate, endDate }, { units, now, years: 5 }).catch(() => null);
+    // The same years as Heads up asks for (the provider's default), so the two say the same numbers (finding P12).
+    const typical = await getTypicalWeather(point, { startDate, endDate }, { units, now }).catch(() => null);
     if (typical?.ok) {
       words = typicalWords(typical.data, place.name);
       credit = { text: DATA_SOURCES.typicalWeather.requiredCredit, url: DATA_SOURCES.typicalWeather.url };

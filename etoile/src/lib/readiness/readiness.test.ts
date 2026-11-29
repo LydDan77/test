@@ -3,7 +3,7 @@ import type { Booking, Party, Person } from "@/db/schema";
 import type { BookingKind, PlaceRef } from "@/lib/domain";
 import type { PlanData } from "@/lib/plan-data";
 import { airport, at, makeArrival, makeBooking, makeExpense, makeItem, makeParty, makePerson, makePlan, makePlanData, makeSite, makeTask, seg, timedItem } from "@/lib/people/testing";
-import { zonedToUtc } from "@/lib/time";
+import { addDays, zonedToUtc } from "@/lib/time";
 import { computeReadiness, toolStates } from "./readiness";
 import { READINESS_COMPONENTS, TOOLS, type ReadinessConfig, type ReadinessWeights } from "./types";
 
@@ -42,7 +42,7 @@ describe("a brand-new family plan: no dates, nobody added, nothing booked", () =
     expect(r.pace).toBe("on_track");
     expect(r.paceReason).toBeNull();
     expect(r.nextAction).toMatchObject({ sentence: "Add your flights.", actionLabel: "Add flights", target: { tool: "flights", href: `/plans/${plan.id}/flights` }, dueBy: null, urgency: 1 });
-    expect(r.nextAction?.detail).toBe("Search with your dates filled in, or record what you already booked.");
+    expect(r.nextAction?.detail).toBe("Search with your dates filled in, or add what you already booked.");
   });
 
   it("lists what there is to do in plain sentences, each with its own button", () => {
@@ -53,15 +53,18 @@ describe("a brand-new family plan: no dates, nobody added, nothing booked", () =
       ["Find the car.", "Find a car", false],
       ["Plan the food.", "Plan food", false],
       ["Add the main moments to the schedule.", "Open the schedule", false],
-      ["Decide what to send ahead.", "Plan what to send", false],
       ["Publish your page.", "Review and publish", false],
-      ["Rides come after arrivals.", "See arrivals", true],
+      ["Rides come after flights.", "See arrivals", true],
     ]);
-    expect(r.headline).toBe("8 things left");
-    // No essential to-dos yet, so that component is left out and the rest are scaled to 100.
-    expect(r.leftOut).toEqual(["tasks"]);
+    // Finding F29: nothing she could not recognise. Send ahead is an offer on its tile until
+    // she names something to send, and the bare ride of a new plan is not "Plan the ride".
+    expect(r.thingsLeft.map((t) => t.kind)).not.toContain("send-ahead");
+    expect(r.thingsLeft.find((t) => t.kind === "rides")).toMatchObject({ waiting: true, detail: "Once flights are in, you'll see who needs picking up.", dueBy: null });
+    expect(r.headline).toBe("7 things left");
+    // No essential to-dos yet and nothing to send, so those are left out and the rest are scaled to 100.
+    expect(r.leftOut).toEqual(["shipAhead", "tasks"]);
     expect(r.breakdown.reduce((sum, row) => sum + row.weight, 0)).toBeCloseTo(100, 1);
-    expect(r.breakdown.find((row) => row.component === "gettingThere")?.weight).toBeCloseTo(16.67, 2);
+    expect(r.breakdown.find((row) => row.component === "gettingThere")?.weight).toBeCloseTo(17.65, 2);
   });
 
   it("gives every tool a line", () => {
@@ -73,7 +76,7 @@ describe("a brand-new family plan: no dates, nobody added, nothing booked", () =
       ["car", "Needs you", "needs_you"],
       ["rides", "Nothing to plan yet", "waiting"],
       ["food", "Needs you", "needs_you"],
-      ["send-ahead", "Needs you", "needs_you"],
+      ["send-ahead", "Nothing yet", "off"],
       ["people", "Add people", "needs_you"],
       ["schedule", "Nothing yet", "needs_you"],
       ["money", "Nothing yet", "off"],
@@ -136,7 +139,8 @@ describe("one person, travelling for work", () => {
       "send-ahead": ["Not planned", "off", "Send ahead"],
       people: ["Just you", "done", "Who's coming"],
       schedule: ["1 thing planned", "done", "Schedule"],
-      page: ["Not started", "needs_you", "Share page"],
+      // A work trip for one has nobody to send a page to (finding D18).
+      page: ["Not needed", "off", "Share page"],
     });
   });
 
@@ -266,6 +270,12 @@ describe("partial credit for a booking (product spec 11.2)", () => {
     expect(credit(box("planned", []), "shipAhead")).toBe(0.25);
     expect(credit(box("booked", [{ status: "packed" }]), "shipAhead")).toBe(0.5);
     expect(credit(box("booked", [{ status: "shipped" }]), "shipAhead")).toBe(0.75);
+    // Sent and not yet due is settled for her: "1 box on its way, arrives Dec 21" is a tick
+    // (DESIGN.md section 7) and nothing is left to do. Only the quiet score waits for it to land.
+    expect(toolStates(box("booked", [{ status: "shipped" }]), tripConfig, early).find((tool) => tool.tool === "send-ahead")).toMatchObject({ state: "1 box on its way, arrives Dec 21", tone: "done" });
+    expect(computeReadiness(box("booked", [{ status: "shipped" }]), tripConfig, early).thingsLeft.filter((thing) => thing.kind === "send-ahead")).toEqual([]);
+    // A day past the day it should have come, with no word: three quarters, and something to check.
+    expect(computeReadiness(box("booked", [{ status: "shipped" }]), tripConfig, on("2026-12-22T09:00")).breakdown.find((row) => row.component === "shipAhead")?.credit).toBe(0.75);
     expect(credit(box("booked", [{ status: "shipped" }, { status: "packed" }]), "shipAhead")).toBe(0.5);
     expect(credit(box("booked", [{ status: "delivered" }, { status: "picked_up" }]), "shipAhead")).toBe(1);
   });
@@ -287,7 +297,7 @@ describe("partial credit for a booking (product spec 11.2)", () => {
     expect(r.thingsLeft.find((x) => x.kind === "flights")).toMatchObject({
       sentence: "Did you book the flights?",
       detail: "You were looking on Kayak. Book by Nov 4.",
-      actionLabel: "Record the booking",
+      actionLabel: "Add the booking",
       dueBy: "2026-11-04",
     });
     expect(tile(t.data({ bookings: [looking] }), tripConfig, early, "flights")).toEqual(["Still looking", null, "needs_you"]);
@@ -330,19 +340,39 @@ describe("pace (product spec 11.3)", () => {
     expect(lastDay).toMatchObject({ pace: "at_risk", paceLabel: "At risk" });
     expect(lastDay.nextAction).toMatchObject({ detail: "Book today.", urgency: 3 });
     const after = computeReadiness(carWith(dates), tripConfig, on("2026-12-15T08:00"));
-    expect(after.nextAction?.detail).toBe("This was due Dec 12.");
+    // Decision 4, finding D6: what to do now, with the reason. Never "This was due Dec 12."
+    expect(after.nextAction?.detail).toBe("Book as soon as you can. Rental cars get scarce closer in.");
     expect(after.pace).toBe("at_risk");
   });
 
-  it("is at risk when an essential to-do is overdue, and not for one that is only due today", () => {
+  it("never says 'this was due', on any day from long before a plan to long after it", () => {
+    const task = makeTask(t.plan.id, "Renew the passports", { essential: true, dueDate: "2026-11-10" });
+    const looking = makeBooking(t.plan.id, "flight", {}, { status: "looking", provider: "kayak", personIds: t.people.map((p) => p.id), actBy: { recommended: "2026-11-04", hard: "2026-12-05" } });
+    const ride = makeBooking(t.plan.id, "ride", { rideType: "rideshare", pickupAt: at("2026-12-19T16:40", NY) }, { status: "planned" });
+    const groceries = makeBooking(t.plan.id, "meal", { mealType: "groceries", windowStart: at("2026-12-19T17:00", NY), orderOpensOn: "2026-12-12" }, { status: "planned" });
+    const data = { ...carWith(dates), tasks: [task] };
+    const withMore = { ...data, bookings: [...data.bookings, looking, ride, groceries] };
+    for (let day = 0; day < 75; day += 1) {
+      const now = on(`${addDays("2026-10-20", day)}T09:00`);
+      for (const plan of [data, withMore]) {
+        for (const thing of computeReadiness(plan, { ...tripConfig, actBy: { flight: { recommended: "2026-11-04", hard: "2026-12-05" }, lodging: { recommended: "2026-11-04", hard: "2026-12-05" } } }, now).thingsLeft) {
+          expect(`${thing.sentence} ${thing.detail ?? ""}`, `${addDays("2026-10-20", day)}: ${thing.key}`).not.toMatch(/was due|were due|overdue|has passed/i);
+        }
+      }
+    }
+  });
+
+  it("needs attention when an essential to-do is late, and not for one that is only due today", () => {
     const task = makeTask(t.plan.id, "Renew the passports", { essential: true, dueDate: "2026-11-10" });
     const base = t.data({ bookings: [t.flightsFor(t.people, 100), t.stay, t.car], tasks: [task] });
     const dueToday = computeReadiness(base, tripConfig, on("2026-11-10T12:00"));
     expect(dueToday.pace).toBe("on_track");
     expect(dueToday.thingsLeft.find((x) => x.kind === "task")).toMatchObject({ detail: "Due today.", dueBy: "2026-11-10", urgency: 1.5 });
+    // A late chore wants a look. It is never "at risk", and never "This was due …" (decision 4).
     const overdue = computeReadiness(base, tripConfig, on("2026-11-11T12:00"));
-    expect(overdue).toMatchObject({ pace: "at_risk", paceReason: "Renew the passports." });
-    expect(overdue.thingsLeft.find((x) => x.kind === "task")).toMatchObject({ detail: "This was due Nov 10.", dueBy: "2026-11-10", urgency: 3 });
+    expect(overdue).toMatchObject({ pace: "needs_attention", paceReason: "Renew the passports." });
+    expect(overdue.thingsLeft.find((x) => x.kind === "task")).toMatchObject({ detail: "Do this soon.", dueBy: "2026-11-10", urgency: 2 });
+    expect(computeReadiness(base, tripConfig, on("2026-12-01T12:00")).pace).toBe("needs_attention");
     // An ordinary to-do that is overdue does not count.
     const ordinary = { ...base, tasks: [{ ...task, essential: false }] };
     expect(computeReadiness(ordinary, tripConfig, on("2026-11-20T12:00")).pace).toBe("on_track");
@@ -389,13 +419,18 @@ describe("the next action (product spec 11.4)", () => {
 
   it("is never something that is only waiting", () => {
     const { data, plan } = soloWorkTrip();
-    const box = makeBooking(plan.id, "shipment", { shipmentKind: "luggage", shipByDate: "2027-01-05", targetDeliveryDate: "2027-01-11", parcels: [{ status: "shipped" }, { status: "shipped" }] });
-    const r = computeReadiness({ ...data, bookings: [...data.bookings, box] }, workTravel, zonedToUtc("2027-01-06T09:00", "America/Chicago"));
+    // Groceries planned, and the shop does not take the order yet: nothing she can do today.
+    const groceries = makeBooking(plan.id, "meal", { mealType: "groceries", windowStart: at("2027-01-12T18:00", "America/Chicago"), orderOpensOn: "2027-01-08" }, { status: "planned" });
+    const r = computeReadiness({ ...data, bookings: [...data.bookings, groceries] }, workTravel, zonedToUtc("2027-01-06T09:00", "America/Chicago"));
     expect(r.nextAction).toBeNull();
-    expect(r.thingsLeft.map((x) => [x.sentence, x.detail, x.waiting])).toEqual([["2 bags are on their way.", "They should arrive Jan 11.", true]]);
+    expect(r.thingsLeft.map((x) => [x.sentence, x.detail, x.waiting])).toEqual([["The groceries can be ordered from Jan 8.", "Planned for Tue Jan 12. The order window is not open yet.", true]]);
     expect(r.headline).toBe("Nothing needs you right now");
-    expect(r.score).toBe(99);
+    expect(r.score).toBe(97);
     expect(r.pace).toBe("on_track");
+    // Bags that are on their way are not even that: sent and on time is settled.
+    const bags = makeBooking(plan.id, "shipment", { shipmentKind: "luggage", shipByDate: "2027-01-05", targetDeliveryDate: "2027-01-11", parcels: [{ status: "shipped" }, { status: "shipped" }] });
+    const sent = computeReadiness({ ...data, bookings: [...data.bookings, bags] }, workTravel, zonedToUtc("2027-01-06T09:00", "America/Chicago"));
+    expect(sent).toMatchObject({ thingsLeft: [], nextAction: null, headline: "All set", score: 99, pace: "on_track" });
   });
 });
 
@@ -431,11 +466,12 @@ describe("getting there", () => {
     const r = computeReadiness(t.data({ bookings: [outOnly, t.stay, t.car] }), tripConfig, early);
     // The larger gap first: four trips home against two trips there.
     expect(r.thingsLeft.filter((x) => x.kind === "flights").map((x) => [x.sentence, x.detail, x.actionLabel, x.target.tool])).toEqual([
-      ["4 travelers have no way home yet.", "Add their flight, or say they are driving.", "Add their travel", "people"],
-      ["Dana and Chris have no way there yet.", "Add their flight, or say they are driving.", "Add their travel", "people"],
+      ["We don't know how anyone is getting home yet.", "Add their flight, or say they are driving.", "Add their travel", "people"],
+      ["We don't know how Dana and Chris are getting there yet.", "Add their flight, or say they are driving.", "Add their travel", "people"],
     ]);
     const nobody = computeReadiness(t.data({ bookings: [t.stay, t.car] }), tripConfig, early);
-    expect(nobody.thingsLeft.find((x) => x.kind === "flights")?.sentence).toBe("4 travelers have no travel on record yet.");
+    // Finding D21: said the way a neighbour would, never "no travel on record".
+    expect(nobody.thingsLeft.find((x) => x.kind === "flights")?.sentence).toBe("We don't know how anyone is getting there yet.");
     expect(tile(t.data({ bookings: [outOnly, t.stay, t.car] }), tripConfig, early, "flights")).toEqual(["2 of 4 booked", "4 trips home to add", "needs_you"]);
   });
 
@@ -502,7 +538,7 @@ describe("rides", () => {
       makeBooking(t.plan.id, "ride", { rideType: "rideshare", toPlace: airport("MCO"), pickupAt: at("2026-12-27T10:30", NY), ...details }, { status: "planned", ...over });
     const things = (booking: Booking) => computeReadiness(t.data({ bookings: [...flights, t.stay, t.car, booking], arrivals: [...t.ownCar(t.seattle), ...t.ownCar(t.portland)] }), tripConfig, early).thingsLeft.filter((x) => x.kind === "rides");
     expect(things(ride({}))[0]).toMatchObject({ sentence: "Reserve the ride to the airport.", detail: "Planned for Sun Dec 27 at 10:30 AM. Reserve by Dec 25.", actionLabel: "Reserve the ride", dueBy: "2026-12-25" });
-    expect(things(ride({ status: "looking" }))[0]).toMatchObject({ sentence: "Did you reserve the ride to the airport?", actionLabel: "Record the booking" });
+    expect(things(ride({ status: "looking" }))[0]).toMatchObject({ sentence: "Did you reserve the ride to the airport?", actionLabel: "Add the booking" });
     expect(things(ride({ status: "needed" }, { pickupAt: undefined }))[0]).toMatchObject({ sentence: "Plan the ride to the airport.", detail: null, actionLabel: "Plan the ride" });
     expect(things(ride({}, { rideType: "personal_pickup", toPlace: undefined }))[0]).toMatchObject({ sentence: "Find a driver for the ride.", actionLabel: "Pick a driver" });
     expect(things(ride({ status: "booked" }))).toEqual([]);
@@ -525,7 +561,7 @@ describe("food and send ahead", () => {
       waiting: false,
       actionLabel: "Place the order",
     });
-    expect(things([groceries({ status: "looking" })], early, "food")[0]).toMatchObject({ sentence: "Did you order the groceries for Sat Dec 19?", actionLabel: "Record the order" });
+    expect(things([groceries({ status: "looking" })], early, "food")[0]).toMatchObject({ sentence: "Did you order the groceries for Sat Dec 19?", actionLabel: "Add the order" });
     const dinner = makeBooking(t.plan.id, "meal", { mealType: "restaurant_delivery", vendorName: "Luigi's Kitchen" }, { status: "needed" });
     expect(things([dinner], early, "food")[0]).toMatchObject({ sentence: "Plan the food from Luigi's Kitchen.", actionLabel: "Plan it" });
     expect(things([], early, "food")[0]).toMatchObject({ sentence: "Plan the food.", detail: "Dinner on the first night, or groceries waiting at the door." });
@@ -552,7 +588,7 @@ describe("food and send ahead", () => {
     expect(things([box("planned", packed)], on("2026-11-20T09:00"), "send-ahead")[0]).toMatchObject({ sentence: "Send the box by Dec 10.", detail: "That gets it there by Dec 21.", actionLabel: "Get it ready", dueBy: "2026-12-10", urgency: 1 });
     // Five days before the send-by day is when to start (asking the property takes time): the week before that is "soon".
     expect(things([box("planned", packed)], on("2026-12-01T09:00"), "send-ahead")[0].urgency).toBe(1.5);
-    expect(things([box("booked", packed)], on("2026-12-07T09:00"), "send-ahead")[0]).toMatchObject({ actionLabel: "Record the tracking", urgency: 2 });
+    expect(things([box("booked", packed)], on("2026-12-07T09:00"), "send-ahead")[0]).toMatchObject({ actionLabel: "Add the tracking number", urgency: 2 });
     expect(things([box("planned", packed)], on("2026-12-10T09:00"), "send-ahead")[0]).toMatchObject({ sentence: "Send the box today.", urgency: 3 });
     expect(things([box("planned", packed)], on("2026-12-12T09:00"), "send-ahead")[0]).toMatchObject({
       sentence: "Send the box as soon as you can.",
@@ -560,14 +596,23 @@ describe("food and send ahead", () => {
     });
     expect(things([box("planned", [], { shipByDate: undefined })], early, "send-ahead")[0]).toMatchObject({ sentence: "Finish planning the box.", dueBy: null });
     const shipped = [{ status: "shipped" as const }];
-    expect(things([box("booked", shipped)], on("2026-12-15T09:00"), "send-ahead")[0]).toMatchObject({ sentence: "1 box is on its way.", waiting: true });
-    expect(things([box("booked", shipped)], on("2026-12-22T09:00"), "send-ahead")[0]).toMatchObject({ sentence: "Check that the box arrived.", detail: "It was due Dec 21.", actionLabel: "Mark it delivered", waiting: false });
+    // Sent, and not due yet: nothing left to do, so nothing in the list (the tile says where it is).
+    expect(things([box("booked", shipped)], on("2026-12-15T09:00"), "send-ahead")).toEqual([]);
+    expect(things([box("booked", shipped)], on("2026-12-22T09:00"), "send-ahead")[0]).toMatchObject({ sentence: "Check that the box arrived.", detail: "It should have arrived Dec 21.", actionLabel: "Mark it delivered", waiting: false });
     expect(things([box("booked", [{ status: "delivered" }])], on("2026-12-22T09:00"), "send-ahead")).toEqual([]);
-    expect(things([], early, "send-ahead")[0]).toMatchObject({ sentence: "Decide what to send ahead.", actionLabel: "Plan what to send" });
+    // Nothing named to send (finding F29): an offer on the tile, never a thing left. The bare
+    // booking a new plan starts with is the same as none at all.
+    expect(things([], early, "send-ahead")).toEqual([]);
+    const bare = makeBooking(t.plan.id, "shipment", {}, { status: "needed" });
+    expect(things([bare], early, "send-ahead")).toEqual([]);
+    expect(computeReadiness(t.data({ bookings: [...settled, bare], arrivals }), tripConfig, early).leftOut).toContain("shipAhead");
 
     const state = (bookings: Booking[], now: Date) => tile(t.data({ bookings: [...settled, ...bookings], arrivals }), tripConfig, now, "send-ahead");
+    expect(state([], early)).toEqual(["Nothing yet", null, "off"]);
+    expect(state([bare], early)).toEqual(["Nothing yet", null, "off"]);
     expect(state([box("planned", packed)], early)).toEqual(["Send by Dec 10", null, "needs_you"]);
-    expect(state([box("booked", shipped)], on("2026-12-22T09:00"))).toEqual(["1 box on its way, was due Dec 21", null, "needs_you"]);
+    expect(state([box("booked", shipped)], on("2026-12-15T09:00"))).toEqual(["1 box on its way, arrives Dec 21", null, "done"]);
+    expect(state([box("booked", shipped)], on("2026-12-22T09:00"))).toEqual(["1 box on its way, expected Dec 21", null, "needs_you"]);
     expect(state([box("booked", [{ status: "delivered" }, { status: "delivered" }])], early)).toEqual(["2 boxes arrived", null, "done"]);
   });
 });
@@ -590,7 +635,7 @@ describe("who's coming, the schedule and the page", () => {
     expect(tile(data, tripConfig, early, "people")).toEqual(["2 of 4", "1 has not replied", "underway"]);
     const late = computeReadiness(data, tripConfig, on("2026-11-25T09:00"));
     expect(late.pace).toBe("needs_attention");
-    expect(late.thingsLeft.find((x) => x.kind === "people")?.detail).toBe("Replies were due Nov 19.");
+    expect(late.thingsLeft.find((x) => x.kind === "people")?.detail).toBe("You asked for replies by Nov 19.");
     // The page's own reply date wins over the plan's.
     const sooner = { ...data, site: makeSite(plan.id, { status: "published", replyDeadline: "2026-11-05" }) };
     expect(computeReadiness(sooner, tripConfig, on("2026-11-01T09:00")).thingsLeft.find((x) => x.kind === "people")?.dueBy).toBe("2026-11-05");
@@ -631,7 +676,7 @@ describe("awkward plans", () => {
     const r = computeReadiness(t.data(), tripConfig, early);
     expect(r.score).toBe(19); // 15 of the 80 points that apply: everyone replied, the page is live, the one key moment is set
     expect(r.pace).toBe("on_track");
-    expect(r.thingsLeft.map((x) => x.sentence)).toEqual(["4 travelers have no travel on record yet.", "Find a place to stay.", "Find the car.", "Rides come after arrivals."]);
+    expect(r.thingsLeft.map((x) => x.sentence)).toEqual(["We don't know how anyone is getting there yet.", "Find a place to stay.", "Find the car.", "Rides come after flights."]);
     expect(r.breakdown.find((row) => row.component === "lodging")?.state).toBe("Nowhere to stay yet");
   });
 
@@ -646,8 +691,9 @@ describe("awkward plans", () => {
     const data = makePlanData({ plan, parties: [me], people: [lydia], bookings: [flights, stay], tasks: [task] });
     // 8 PM on Jan 9 in Los Angeles is already 3 PM on Jan 10 in Sydney: the to-do is overdue there.
     const r = computeReadiness(data, tripConfig, zonedToUtc("2027-01-09T20:00", "America/Los_Angeles"));
-    expect(r.pace).toBe("at_risk");
-    expect(r.thingsLeft.find((x) => x.kind === "task")?.detail).toBe("This was due Jan 9.");
+    expect(r.thingsLeft.find((x) => x.kind === "task")).toMatchObject({ detail: "Do this soon.", urgency: 2 });
+    // The pace is set by the ride from the airport, two days out; a late chore alone never makes a plan "at risk".
+    expect(r).toMatchObject({ pace: "at_risk", paceReason: "Decide how you are getting from the airport." });
     // Eight nights, from the morning they land to the morning they leave.
     expect(r.breakdown.find((row) => row.component === "lodging")?.state).toBe("Harbour hotel, 8 nights, sorted");
     expect(r.breakdown.find((row) => row.component === "gettingThere")?.credit).toBe(1);
@@ -678,12 +724,12 @@ describe("awkward plans", () => {
     const data = makePlanData({ plan, parties, people, bookings });
     const r = computeReadiness(data, event, zonedToUtc("2027-01-02T09:00", "America/Chicago"));
     expect(Date.now() - started).toBeLessThan(1_000);
-    expect(r.leftOut).toEqual(["car", "tasks"]);
+    expect(r.leftOut).toEqual(["car", "shipAhead", "tasks"]);
     expect(r.breakdown.find((row) => row.component === "gettingThere")).toMatchObject({ credit: 0.6, state: "24 of 40 have a way there, 24 of 40 a way home" });
     expect(r.breakdown.find((row) => row.component === "people")).toMatchObject({ credit: 0.7, state: "28 of 40 replied" });
     expect(r.breakdown.find((row) => row.component === "schedule")?.label).toBe("Agenda");
     const said = r.thingsLeft.map((x) => x.sentence);
-    expect(said).toContain("16 attendees have no travel on record yet.");
+    expect(said).toContain("We don't know how 16 attendees are getting there yet.");
     expect(said).toContain("12 attendees have not replied.");
     expect(said).toContain("Ask 6 teams about a ride.");
     expect(said).toContain("Add the main moments to the agenda.");

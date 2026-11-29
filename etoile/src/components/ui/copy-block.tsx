@@ -3,6 +3,7 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, type ButtonKind, type ButtonSize } from "./button";
+import { copyText } from "./copy-text";
 import { cx } from "./cx";
 
 // The copy block: words to carry somewhere else exactly as they are (what to write on a label,
@@ -21,31 +22,6 @@ import { cx } from "./cx";
 // The app sends nothing itself: the words are hers to paste.
 
 const SHOWN_MS = 2000;
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the old way: clipboard access can be refused on a page without focus.
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const done = document.execCommand("copy");
-    area.remove();
-    return done;
-  } catch {
-    return false;
-  }
-}
 
 export function CopyBlock({
   label,

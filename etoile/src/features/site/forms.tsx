@@ -10,7 +10,7 @@ import { DateInput, FieldStack, TextArea, TextInput } from "@/components/ui/fiel
 import { SwitchList } from "@/components/ui/page-parts";
 import { Status } from "@/components/ui/status";
 import type { ActionResult } from "@/lib/action";
-import { sitePublicAddress } from "@/lib/brand";
+import { pageAddress } from "@/lib/guest/address";
 import { slugProblem, slugify } from "@/lib/slugs";
 import { checkPageAddress, savePageAddress, savePageContact, savePagePasscode, savePageWords, saveReplySettings, type AddressResult } from "./actions";
 import { BUILT_IN_QUESTIONS, addressSentence } from "./words";
@@ -138,7 +138,7 @@ export function RepliesForm({
 /** How long she must stop typing before the address is checked against everyone else's. */
 const CHECK_AFTER_MS = 350;
 
-export function AddressForm({ planId, back, slug }: { planId: string; back: Route; slug: string }) {
+export function AddressForm({ planId, back, slug, origin }: { planId: string; back: Route; slug: string; /** Where the app is really served from, so the address reads as it will. */ origin: string }) {
   const [state, formAction, pending] = useActionState<AddressResult | null, FormData>(savePageAddress, null);
   const failed = state && !state.ok ? state : null;
   useBack(state, back);
@@ -153,7 +153,7 @@ export function AddressForm({ planId, back, slug }: { planId: string; back: Rout
   // What can be said at once, with no round trip: the shape of the address, and reserved words.
   const shape = slugProblem(candidate);
   const answer = checked && checked.for === candidate ? checked.result : null;
-  const sentence = shape ? addressSentence(shape, candidate) : answer && !answer.ok ? answer.error : failed && slugify(failed.values?.address ?? "") === candidate ? failed.error : null;
+  const sentence = shape ? addressSentence(shape, candidate, origin) : answer && !answer.ok ? answer.error : failed && slugify(failed.values?.address ?? "") === candidate ? failed.error : null;
   const free = !shape && answer?.ok ? answer : null;
 
   function type(value: string) {
@@ -186,7 +186,7 @@ export function AddressForm({ planId, back, slug }: { planId: string; back: Rout
           autoCorrect="off"
           spellCheck={false}
           maxLength={80}
-          hint={candidate && !sentence ? `It will read ${sitePublicAddress(candidate)}` : "Something short that people can say out loud."}
+          hint={candidate && !sentence ? `It will read ${pageAddress(origin, candidate).shown}` : "Something short that people can say out loud."}
           error={sentence ?? undefined}
         />
         <p className="min-h-6" role="status">
@@ -221,9 +221,10 @@ export function PasscodeSetupForm({ planId, back, on, hasPasscode }: { planId: s
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
+            minLength={6}
             maxLength={64}
             placeholder="lake house"
-            hint={hasPasscode ? "Leave it empty to keep the one you have. A new one asks everybody again." : "A word or two you can say in the group chat. People with their own link never need it."}
+            hint={hasPasscode ? "Leave it empty to keep the one you have. A new one asks everybody again." : "At least 6 letters or numbers: a word or two you can say in the group chat. People with their own link never need it."}
             error={failed?.fieldErrors?.passcode?.[0]}
           />
         ) : null}

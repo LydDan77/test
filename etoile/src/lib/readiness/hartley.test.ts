@@ -67,6 +67,8 @@ describe("the Hartley family Christmas, 23 days out", () => {
       ["meals", 1.67],
       ["shipAhead", 1.25],
     ]);
+    // The box's last quarter is the score's alone: it is on its way, so nothing is left for her to do about it.
+    expect(readiness.thingsLeft.filter((thing) => thing.component === "shipAhead")).toEqual([]);
   });
 
   it("describes each component's state in plain words", () => {
@@ -115,9 +117,9 @@ describe("the Hartley family Christmas, 23 days out", () => {
       ["Dana and Chris have not replied.", "Replies are due Nov 28.", "Send a nudge"],
       ["Reserve the airport pickup.", "Planned for Sat Dec 19 at 2:50 PM. Reserve by Dec 17.", "Reserve the ride"],
       ["The groceries can be ordered from Dec 14.", "Planned for Sat Dec 19. The order window is not open yet.", "See the plan"],
-      ["1 box is on its way.", "It should arrive Dec 21.", "Track it"],
     ]);
-    expect(readiness.thingsLeft.filter((t) => t.waiting).map((t) => t.kind)).toEqual(["food", "send-ahead"]);
+    // A box on its way is settled: a tick on its tile and a lit star, not a thing left (DESIGN.md section 7).
+    expect(readiness.thingsLeft.filter((t) => t.waiting).map((t) => t.kind)).toEqual(["food"]);
     expect(readiness.thingsLeftCount).toBe(7);
     expect(readiness.headline).toBe("7 things left");
   });
@@ -152,7 +154,8 @@ describe("the Hartley family Christmas, 23 days out", () => {
       ["send-ahead", "Send ahead", "1 box on its way, arrives Dec 21"],
       ["people", "Who's coming", "7 of 9"],
       ["schedule", "Schedule", "5 things planned"],
-      ["money", "Money", "$4,280 so far"],
+      // Paid and still to pay together, the amount the budget line counts (src/lib/money/totals.ts).
+      ["money", "Money", "$6,840 so far"],
       ["page", "Share page", "Live"],
     ]);
     expect(tools.map((t) => t.href)[0]).toBe("/plans/hartley/flights");
@@ -162,7 +165,7 @@ describe("the Hartley family Christmas, 23 days out", () => {
       car: "needs_you",
       rides: "underway",
       food: "waiting",
-      "send-ahead": "waiting",
+      "send-ahead": "done",
       page: "done",
     });
     expect(tools.find((t) => t.tool === "food")?.note).toBe("1 more planned");

@@ -5,7 +5,7 @@ import { createTestDb, type TestDb } from "@/db/testing";
 import { peekCached } from "@/lib/cache";
 import { placeRefSchema } from "@/lib/domain";
 import { placeDetail, placeLabel, placeShortLabel } from "./labels";
-import { normalizePlaceQuery, searchPlaces } from "./search";
+import { normalizePlaceQuery, placeQuerySpellings, searchPlaces } from "./search";
 
 // The place service is never called from tests: fetch is replaced by the real responses saved
 // in __fixtures__ (see the README there for the request behind each).
@@ -114,7 +114,7 @@ describe("searchPlaces", () => {
     await searchPlaces("qqqxjzz ");
     await searchPlaces("QQQXJZZ");
     expect(calls).toHaveLength(1);
-    expect((await peekCached("places:v1:qqqxjzz"))?.ok).toBe(true);
+    expect((await peekCached("places:v2:qqqxjzz"))?.ok).toBe(true);
   });
 
   it("does not ask the service about fewer than two characters", async () => {
@@ -160,7 +160,7 @@ describe("searchPlaces", () => {
     await t.db
       .update(schema.signalCache)
       .set({ fetchedAt: new Date(Date.now() - 2 * day), expiresAt: new Date(Date.now() - day) })
-      .where(eq(schema.signalCache.key, "places:v1:lisbon, pt"));
+      .where(eq(schema.signalCache.key, "places:v2:lisbon, pt"));
     serve({ status: 503, body: "down", contentType: "text/plain" });
 
     const later = await searchPlaces("Lisbon, PT");
@@ -198,6 +198,58 @@ describe("searchPlaces", () => {
     expect(offline.ok).toBe(true);
     expect(offline.places.map((place) => place.iata)).toEqual(["MSP"]);
     if (offline.ok) expect(offline.stale).toBe(true);
+  });
+});
+
+describe("what was typed, as a person meant it (finding F24)", () => {
+  it("offers towns for 'Duluth', the biggest first, and no playground or dam", async () => {
+    serve({ body: fixture("open-meteo-geocoding-duluth") });
+    const found = await searchPlaces("Duluth");
+    expect(found.places.slice(0, 2).map((place) => [place.name, place.region])).toEqual([
+      ["Duluth", "Minnesota"],
+      ["Duluth", "Georgia"],
+    ]);
+    expect(found.places.every((place) => place.kind === "city")).toBe(true);
+    expect(found.places.map((place) => place.name).join(" | ")).not.toMatch(/Playground|Dam|Airport/);
+    // The service sent ten: seven towns are kept.
+    expect(found.places).toHaveLength(7);
+  });
+
+  it("asks for 'St. Paul' both as typed and spelled out, and puts Saint Paul, Minnesota first", async () => {
+    serve((url) => ({ body: fixture(url.searchParams.get("name") === "saint paul" ? "open-meteo-geocoding-saint-paul" : "open-meteo-geocoding-st-paul") }));
+    const found = await searchPlaces("St. Paul");
+    expect(calls.map((url) => url.searchParams.get("name")).sort()).toEqual(["saint paul", "st. paul"]);
+    expect(found.places[0]).toMatchObject({ kind: "city", name: "Saint Paul", region: "Minnesota", countryCode: "US", tz: "America/Chicago" });
+    // Towns come before a mountain in Tasmania, and nothing is listed twice.
+    const labels = found.places.map(placeLabel);
+    expect(new Set(labels.map((label, i) => `${label}|${found.places[i].lat}`)).size).toBe(labels.length);
+    expect(found.places.length).toBeLessThanOrEqual(10);
+    const firstVenue = found.places.findIndex((place) => place.kind !== "city");
+    if (firstVenue !== -1) expect(found.places.slice(firstVenue).every((place) => place.kind !== "city")).toBe(true);
+    // Both spellings are remembered, each under its own key: typing it again asks nobody.
+    calls.length = 0;
+    await searchPlaces("st paul");
+    expect(calls.map((url) => url.searchParams.get("name"))).toEqual(["st paul"]);
+  });
+
+  it("when only one spelling can be answered, the other still gives its places", async () => {
+    serve((url) => (url.searchParams.get("name") === "saint helens" ? { body: fixture("open-meteo-geocoding-saint-paul") } : new Error("down")));
+    const found = await searchPlaces("St Helens");
+    expect(found.ok).toBe(true);
+    expect(found.places.length).toBeGreaterThan(0);
+    if (found.ok) expect(found.stale).toBe(true);
+  });
+
+  it("spells out what people write short, and leaves everything else alone", () => {
+    expect(placeQuerySpellings("st. paul")).toEqual(["st. paul", "saint paul"]);
+    expect(placeQuerySpellings("st paul, mn")).toEqual(["st paul, mn", "saint paul, mn"]);
+    expect(placeQuerySpellings("ft lauderdale")).toEqual(["ft lauderdale", "fort lauderdale"]);
+    expect(placeQuerySpellings("mt. pleasant")).toEqual(["mt. pleasant", "mount pleasant"]);
+    expect(placeQuerySpellings("lisbon")).toEqual(["lisbon"]);
+    // Not inside a word: Stockholm, Austin and Fort Worth are asked once, as typed.
+    expect(placeQuerySpellings("stockholm")).toEqual(["stockholm"]);
+    expect(placeQuerySpellings("austin")).toEqual(["austin"]);
+    expect(placeQuerySpellings("fort worth")).toEqual(["fort worth"]);
   });
 });
 

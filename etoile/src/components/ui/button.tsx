@@ -172,10 +172,14 @@ type ChangeOwn = {
 
 /** The pill beside each filled-in answer: 44 tall, at least 76 wide, 15px. It says "Change". */
 export function ChangeButton({ what, className, children = "Change", ...rest }: ChangeOwn & PressableProps) {
+  // The spoken name starts with the word that is shown, then says what it is about, so
+  // someone using voice control can say what they see: "Add it: your calendar", "Guests only:
+  // your welcome" (finding A12). The usual word reads as a phrase: "Change pick up".
+  const word = typeof children === "string" && children.trim() ? children.trim() : "Change";
   return (
     <Pressable
       {...rest}
-      aria-label={`Change ${what}`}
+      aria-label={word === "Change" ? `Change ${what}` : `${word}: ${what}`}
       className={cx(
         "inline-flex min-h-11 min-w-[76px] flex-none items-center justify-center rounded-pill bg-surface-2 px-3 text-15 font-bold text-ink motion:transition-transform motion:duration-[160ms] motion:ease-out motion:active:scale-[0.97]",
         className,

@@ -17,9 +17,10 @@
 // codes, no prices. Rows carry person ids, so an organizer's screen can look those up itself.
 
 import type { Arrival, Booking, Party, Person } from "@/db/schema";
-import type { ArrivalDirection, ArrivalMode, ArrivalSource, ArrivalStatus, FlightSegment, ZonedInstant } from "@/lib/domain";
+import type { ArrivalDirection, ArrivalMode, ArrivalSource, ArrivalStatus, FlightSegment, PlaceRef, ZonedInstant } from "@/lib/domain";
 import { flightDesignator } from "@/lib/domain";
 import { providerName } from "@/lib/booking/providers";
+import { distanceKm } from "@/lib/places/distance";
 import type { PlanData } from "@/lib/plan-data";
 import { compareDates, localDateOf, toEpochMs, type InstantInput, type LocalDate } from "@/lib/time";
 import {
@@ -355,6 +356,26 @@ export function isOnRecord(row: ArrivalRow | null | undefined): row is ArrivalRo
 
 // --- building one side ----------------------------------------------------------------------------
 
+/** How near a home must be to the plan's place to count as living there, when both are on the map. */
+const LIVES_THERE_KM = 40;
+
+/**
+ * True when `home` is the plan's own place: the same town by name, or within 40 km when both
+ * are on the map. A home that is only a guess (a zone's city with no country and no
+ * coordinates, see decision 12) matches by name alone, which is all there is.
+ */
+export function livesAt(home: PlaceRef | null | undefined, place: PlaceRef | null | undefined): boolean {
+  if (!home || !place) return false;
+  if (home.lat !== undefined && home.lon !== undefined && place.lat !== undefined && place.lon !== undefined) {
+    return distanceKm(home.lat, home.lon, place.lat, place.lon) <= LIVES_THERE_KM;
+  }
+  const fold = (text: string | undefined) => (text ?? "").trim().toLowerCase();
+  const town = (ref: PlaceRef) => fold(ref.kind === "city" || ref.kind === "home" ? ref.name : (ref.locality ?? ""));
+  if (!town(home) || town(home) !== town(place)) return false;
+  // "Springfield" at home and "Springfield" two time zones away are not the same town.
+  return home.tz === place.tz && (!home.countryCode || !place.countryCode || home.countryCode === place.countryCode);
+}
+
 function buildSide(ctx: Context, direction: ArrivalDirection): BoardSide {
   const rows: ArrivalRow[] = [];
   const covered = new Set<string>();
@@ -396,6 +417,33 @@ function buildSide(ctx: Context, direction: ArrivalDirection): BoardSide {
           source: booking.guestProvided ? "guest" : "booking",
         }),
       );
+      for (const person of people) covered.add(person.id);
+    }
+  }
+
+  // A household whose home is the plan's own place has no way there and no way home to add:
+  // the host of a work event in her own city is not missing a flight to it (finding T18).
+  // Anything recorded about how they travel wins.
+  for (const party of ctx.input.parties) {
+    if (!livesAt(party.origin, ctx.input.plan.destination)) continue;
+    const people = (ctx.membersByParty.get(party.id) ?? []).filter((person) => isExpected(person) && !covered.has(person.id));
+    if (people.length === 0) continue;
+    rows.push(makeRow(ctx, { key: `home:${direction}:${party.id}`, arrival: null, direction, partyId: party.id, partyName: party.name, people, mode: "local", linked: null, source: "organizer" }));
+    for (const person of people) covered.add(person.id);
+  }
+
+  // Someone who lives there is not going anywhere afterwards: "Already there" answers the way
+  // home too. Without this, a grandmother who lives nearby still owed the plan a trip home
+  // (finding F19). Anything said about their way home in so many words wins.
+  if (direction === "departure") {
+    for (const arrival of ctx.input.arrivals) {
+      if (arrival.direction !== "arrival" || arrival.mode !== "local" || arrival.status === "cancelled") continue;
+      const members = ctx.membersByParty.get(arrival.partyId) ?? [];
+      const listed = arrival.personIds.map((id) => ctx.peopleById.get(id)).filter((p): p is Person => p !== undefined);
+      const people = (listed.length > 0 ? listed : members).filter((person) => isExpected(person) && !covered.has(person.id));
+      if (people.length === 0) continue;
+      const party = ctx.partiesById.get(arrival.partyId);
+      rows.push(makeRow(ctx, { key: `stays:${arrival.id}`, arrival: null, direction, partyId: arrival.partyId, partyName: party?.name ?? listOf(firstNames(people)), people, mode: "local", linked: null, source: arrival.source }));
       for (const person of people) covered.add(person.id);
     }
   }

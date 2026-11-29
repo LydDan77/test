@@ -47,9 +47,10 @@ export function MoreFold({
           "motion:transition-transform motion:duration-[160ms] motion:ease-out motion:active:scale-[0.97] [&::-webkit-details-marker]:hidden",
         )}
       >
-        <span className="group-open:hidden">{tidy(more)}</span>
-        <span className="hidden group-open:inline">{tidy(fewer)}</span>
-        <ChevronDown className="size-[18px] flex-none motion:transition-transform motion:duration-[160ms] group-open:rotate-180" strokeWidth={2} aria-hidden="true" />
+        {/* Its own open state only (details[open] > summary): a fold inside an open fold must not read as open too. */}
+        <span className="[details[open]>summary>&]:hidden">{tidy(more)}</span>
+        <span className="hidden [details[open]>summary>&]:inline">{tidy(fewer)}</span>
+        <ChevronDown className="size-[18px] flex-none motion:transition-transform motion:duration-[160ms] [details[open]>summary>&]:rotate-180" strokeWidth={2} aria-hidden="true" />
       </summary>
       {children}
     </details>

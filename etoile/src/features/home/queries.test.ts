@@ -110,7 +110,8 @@ describe("Home with the example plan, 23 days out", () => {
     // The facts themselves.
     expect(home.next!.plan).toMatchObject({ title: "Hartley Family Christmas", countdown: "23 days to go", datesText: "Dec 19–27" });
     expect(home.next!.progress.score).toBe(68);
-    expect(home.next!.thingsLeft.headline).toBe("9 things left");
+    // The box on its way is settled (a tick on its tile), so eight things are left, not nine.
+    expect(home.next!.thingsLeft.headline).toBe("8 things left");
     expect(home.next!.thingsLeft.next).toBe(home.needsYou.first!.thing);
     expect(home.next!.tools.map((tool) => `${tool.label}: ${tool.state}`)).toEqual([
       "Flights: All 9 booked",
@@ -121,7 +122,7 @@ describe("Home with the example plan, 23 days out", () => {
       "Send ahead: 1 box on its way, arrives Dec 21",
       "Who's coming: 7 of 9",
       "Schedule: 5 things planned",
-      "Money: $4,280 so far",
+      "Money: $4,642 so far",
       "Share page: Live",
     ]);
     expect(home.next!.tools.filter((tool) => tool.isNext).map((tool) => tool.tool)).toEqual(["car"]);

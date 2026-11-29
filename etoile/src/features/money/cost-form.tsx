@@ -154,8 +154,8 @@ export function CostForm({ context, heads }: { context: CostFormContext; /** Add
   // What the choice comes to, said under it once there is an amount to share.
   let comesTo: string | null = null;
   if (total !== null && total > 0) {
-    const among = split === "all" ? everyone.length : split === "some" ? ticked.length : 0;
-    if (among > 1) comesTo = `That’s ${total % among === 0 ? "" : "about "}${said(Math.floor(total / among))} for each ${context.unitWord.one}.`;
+    const among = split === "all" ? everyone.length : split === "some" ? ticked.length : split === "each" ? context.headCount : 0;
+    if (among > 1) comesTo = `That’s ${total % among === 0 ? "" : "about "}${said(Math.floor(total / among))} for each ${split === "each" ? "person" : context.unitWord.one}.`;
     if (split === "exact") {
       const sum = context.units.reduce((so, unit) => so + (parseMoneyInput(exact[unit.id] ?? "", currency)?.amount ?? 0), 0);
       comesTo = sum === total ? "That adds up." : sum < total ? `${said(total - sum)} is still left to share.` : `That’s ${said(sum - total)} more than the cost.`;
@@ -354,6 +354,8 @@ export function CostForm({ context, heads }: { context: CostFormContext; /** Add
       <form ref={formRef} action={formAction} onSubmit={onSubmit} noValidate className={adding ? "mt-6 flex flex-col" : "flex flex-col"}>
         <input type="hidden" name="planId" value={context.planId} readOnly />
         {adding ? null : <input type="hidden" name="expenseId" value={context.expenseId} readOnly />}
+        {/* The price of something booked: the cost is tied to its booking when it is saved. */}
+        {context.bookingId ? <input type="hidden" name="bookingId" value={context.bookingId} readOnly /> : null}
 
         {adding ? (
           <>

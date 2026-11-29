@@ -97,7 +97,7 @@ describe("a parcel on its way", () => {
     const { data } = box("shipped", { tracking: "1Z999AA10123456784" });
     expect(run(data, "2026-12-16T17:00:00Z")[0]).toMatchObject({ severity: "info" });
     const [item] = run(data, "2026-12-17T17:00:00Z");
-    expect(item).toMatchObject({ ruleId: "D10", severity: "caution", headline: "Check that the box arrived.", detail: "It was due Dec 16. Ask the front desk.", action: { label: "Mark as arrived" }, bucket: { rank: 2 } });
+    expect(item).toMatchObject({ ruleId: "D10", severity: "caution", headline: "Check that the box arrived.", detail: "It should have arrived Dec 16. Ask the front desk.", action: { label: "Mark as arrived" }, bucket: { rank: 2 } });
   });
 
   it("goes quiet once it has arrived at the hotel", () => {

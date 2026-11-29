@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/choice-inputs";
 import { AskCard } from "@/components/ui/card";
-import { PageColumn, PreviewFrame, Qa, QaList, QrBlock, SwitchList, WordsCard } from "@/components/ui/page-parts";
+import { PageColumn, PageSpread, PageWords, PreviewFrame, Qa, QaList, QrBlock, ReachBar, SwitchList, WordsCard } from "@/components/ui/page-parts";
 import { Section, SectionHead } from "@/components/ui/section";
 import { Tag } from "@/components/ui/tag";
 import { qrSvg } from "@/features/site/qr";
@@ -108,6 +108,29 @@ export default function KitSharePage() {
               </Section>
             </div>
           </PreviewFrame>
+        </Specimen>
+        <Specimen label="The same page as words" note="PageWords stands under a preview, folded away: a picture that cannot be pressed is nothing to a screen reader, so the page is also given as words.">
+          <PageWords
+            aria-label="The page as a guest reads it"
+            parts={[
+              { title: "The invitation", lines: ["Ruth and Walt, you’re invited", "Hartley Family Christmas", "Dec 19–27 · Orlando, Florida", "7 of 9 are coming so far."] },
+              { title: "The details", lines: ["A week at the lake house, all of us under one roof."] },
+              { title: "Questions?", lines: ["A button: “Text Lydia”."] },
+            ]}
+          />
+        </Specimen>
+        <Specimen label="The page on a computer" note="From 960 wide the page itself is a little website: PageColumn wide takes the whole window, invitationBand lays the invitation out as a band of sky with its words on the left and the figure beside them, and PageSpread puts the paper in two columns (what is read on the left, what is glanced at on the right). Under 960 all three do nothing. See it on any plan’s page in a wide window.">
+          <PageSpread
+            className="rounded-card bg-bg edge rail:!max-w-none rail:!px-4 rail:!pt-4 rail:pb-4"
+            lead={<WordsCard>The clock heads the right-hand column.</WordsCard>}
+            main={<WordsCard>What is read: her part, her words, the plan, the stay.</WordsCard>}
+            aside={<WordsCard className="mt-3">What is glanced at: who is coming, what to bring, who to ask.</WordsCard>}
+          />
+        </Specimen>
+        <Specimen label="The reply, within reach" note="ReachBar: once the invitation has scrolled away on a computer, one line and the one white button at the foot of the window. It is fixed to the window and shows only from 960 wide: here it is at the foot of this one.">
+          <ReachBar label="Your reply" action={<Button kind="light">Reply</Button>}>
+            Are you coming, Tom?
+          </ReachBar>
         </Specimen>
         <Specimen label="The page’s column, padded" note="A gate, a not-found page: one question in the middle of nothing else.">
           <div className="rounded-card bg-bg edge">

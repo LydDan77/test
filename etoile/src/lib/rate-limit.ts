@@ -121,6 +121,44 @@ export async function rateLimit(key: string, options: RateLimitOptions): Promise
   };
 }
 
+/**
+ * How many attempts `key` has counted in its current window, without counting another. For a
+ * limit that is counted only when something specific happens later (an "already exists"
+ * answer): look first, refuse early when it is used up, count when it happens.
+ *
+ *   const used = await rateLimitUsed(key, { windowMs });   // { count: 3, retryAfterMs: 1_800_000 }
+ *   if (used.count >= 3) return tooManyTries(used.retryAfterMs);
+ *
+ * A window that has ended counts as nothing. With limits switched off it is always 0.
+ */
+export async function rateLimitUsed(key: string, options: Pick<RateLimitOptions, "windowMs" | "now">): Promise<{ count: number; retryAfterMs: number }> {
+  const { windowMs } = options;
+  if (!Number.isFinite(windowMs) || windowMs <= 0 || windowMs > MAX_WINDOW_MS) {
+    throw new RangeError(`rateLimitUsed: windowMs must be a number of milliseconds between 1 and ${MAX_WINDOW_MS}, got ${String(windowMs)}`);
+  }
+  if (rateLimitDisabled()) return { count: 0, retryAfterMs: 0 };
+  const t = schema.rateLimits;
+  const now = options.now ? sql`${options.now.toISOString()}::timestamptz` : sql`now()`;
+  const epochMs = (value: SQL) => sql<number>`(extract(epoch from ${value}) * 1000)::double precision`.mapWith(Number);
+  const db = await getDb();
+  const [row] = await db.select({ count: t.count, windowStartMs: epochMs(sql`${t.windowStart}`), nowMs: epochMs(now) }).from(t).where(eq(t.key, key)).limit(1);
+  if (!row) return { count: 0, retryAfterMs: 0 };
+  const left = row.windowStartMs + windowMs - row.nowMs;
+  return left <= 0 ? { count: 0, retryAfterMs: 0 } : { count: row.count, retryAfterMs: Math.min(windowMs, Math.round(left)) };
+}
+
+/**
+ * Gives one counted attempt back to `key`: for an attempt that was counted before the work and
+ * turned out not to be the thing the limit is for (a sign-up that made no account). Never
+ * below zero, and it never reopens or moves a window.
+ */
+export async function refundRateLimit(key: string): Promise<void> {
+  if (rateLimitDisabled()) return;
+  const t = schema.rateLimits;
+  const db = await getDb();
+  await db.update(t).set({ count: sql`greatest(${t.count} - 1, 0)` }).where(eq(t.key, key));
+}
+
 /** Forgets the count for `key`: for example after a successful sign-in. */
 export async function resetRateLimit(key: string): Promise<void> {
   const db = await getDb();

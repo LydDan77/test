@@ -67,10 +67,13 @@ export function forecastWords(days: readonly Pick<DailyForecast, "date" | "high"
 /** Words for dates the forecast cannot reach yet: what those dates usually do there. */
 export function typicalWords(typical: Pick<TypicalWeatherSignal, "high" | "low" | "typicalWetDays" | "days" | "coldestLow" | "units">, place: string): WeatherWords {
   const wet = typical.typicalWetDays;
-  const rain = wet <= 0 ? "It rarely rains then." : `It usually rains on about ${wet} ${wet === 1 ? "day" : "days"} in ${typical.days}.`;
+  const highF = toF(typical.high, typical.units);
   const lowF = toF(typical.low, typical.units);
+  // Below freezing all day it is snow that falls; around freezing it can be either (finding F41).
+  const falls = highF <= 34 ? "snows" : lowF <= 32 ? "rains or snows" : "rains";
+  const rain = wet <= 0 ? `It rarely ${falls} then.` : `It usually ${falls} on about ${wet} ${wet === 1 ? "day" : "days"} in ${typical.days}.`;
   return {
     line: `${place} is usually about ${round(typical.high)}° by day and ${round(typical.low)}° at night on these dates. ${rain}`,
-    pack: packSentence(packingList({ high: toF(typical.high, typical.units), low: lowF, rain: wet / Math.max(1, typical.days) >= 0.3, snow: lowF <= 30 && wet > 0 })),
+    pack: packSentence(packingList({ high: highF, low: lowF, rain: highF > 34 && wet / Math.max(1, typical.days) >= 0.3, snow: lowF <= 32 && wet > 0 })),
   };
 }

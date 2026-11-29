@@ -21,6 +21,8 @@ export function siteRoutes(planId: string) {
     look: (as?: "guest" | "anyone") => (as === "anyone" ? `${tool}/look?as=anyone` : `${tool}/look`) as Route,
     /** Step 3: the address, a QR code and every household's own link. */
     share: `${tool}/share` as Route,
+    /** The same step, arrived at from "Put the page up": the page's star is seen coming on. */
+    justUp: `${tool}/share?up=1` as Route,
     // The small screens behind each "Change".
     words: `${tool}/words` as Route,
     contact: `${tool}/contact` as Route,

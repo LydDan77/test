@@ -78,22 +78,24 @@ test("a fresh account sees the example on Trips, opens it, and every tile goes t
 
   const plan = await openExample(page);
   await expect(page.getByText("A made-up plan, so you can look around.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "9 things left" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "8 things left" })).toBeVisible();
   await expect(page.getByText("23 days to go")).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to Trips" })).toHaveAttribute("href", "/plans");
   await expect(page.getByRole("link", { name: "Share this trip" })).toHaveAttribute("href", `${plan}/page`);
 
   // The one thing that needs her: the gold tag on the cover, its card with its own button, and its tool's tile.
   await expect(page.getByRole("link", { name: "Car, needs you" })).toHaveAttribute("href", `${plan}/car`);
-  const left = page.getByRole("region", { name: "9 things left" });
+  const left = page.getByRole("region", { name: "8 things left" });
   await expect(left.getByText("Car · needs you")).toBeVisible();
   await expect(left.getByRole("heading", { name: "Find the minivan." })).toBeVisible();
   await expect(left.getByRole("link", { name: "Find a minivan" })).toHaveAttribute("href", `${plan}/car`);
   // A long list opens short, and the rest is one press away.
-  await expect(left.getByRole("heading", { name: "1 box is on its way." })).toBeHidden();
-  await left.getByText("See the other 6").click();
-  await expect(left.getByRole("heading", { name: "1 box is on its way." })).toBeVisible();
-  await expect(left.getByRole("link", { name: "Track it" })).toHaveAttribute("href", `${plan}/send-ahead`);
+  // (The box that is on its way is settled: a tick on its tile, not one of the things left.)
+  await expect(left.getByRole("heading", { name: /^The groceries can be ordered from / })).toBeHidden();
+  await left.getByText("See the other 5").click();
+  await expect(left.getByRole("heading", { name: /^The groceries can be ordered from / })).toBeVisible();
+  await expect(left.getByRole("link", { name: "See the plan" })).toHaveAttribute("href", `${plan}/food`);
+  await expect(left.getByRole("heading", { name: /box is on its way/ })).toHaveCount(0);
 
   // All ten tools, each a link to its own address, in the order tools always appear.
   const tiles = page.getByRole("region", { name: "Everything for this trip" }).getByRole("link");
@@ -123,8 +125,8 @@ test("a to-do on the trip is ticked off where it stands", async ({ page }) => {
 
   const card = page.getByRole("listitem").filter({ hasText: "Arrange airport pickups." });
   await card.getByRole("button", { name: "Mark done" }).click();
-  await expect(page.getByRole("heading", { name: "8 things left" })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Done. 8 things left." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "7 things left" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Done. 7 things left." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Arrange airport pickups." })).toHaveCount(0);
 });
 
@@ -409,7 +411,7 @@ test("remove the example with one confirmation, and bring it back from Trips", a
   await page.getByRole("button", { name: "Bring back the example" }).click();
   await expect(page).toHaveURL(/\/plans\/[a-z0-9]+$/);
   await expect(page.getByRole("heading", { level: 1, name: "Hartley Family Christmas" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "9 things left" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "8 things left" })).toBeVisible();
   expect(new URL(page.url()).pathname).not.toBe(plan);
 
   await page.goto("/plans");

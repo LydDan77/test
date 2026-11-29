@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ChangeButton } from "@/components/ui/button";
 import { TimeGap } from "@/components/ui/people-parts";
 import { BringRow, RowList, StopNote, StopRow } from "@/components/ui/rows";
-import { ChangeWord, DayChoice, PrintDay, PrintPaper, PrintStop, StopFoot, TickButton, TodoRow } from "@/components/ui/schedule-parts";
+import { ChangeWord, DayChoice, DayHead, PrintDay, PrintPaper, PrintStop, QuietDays, StopFoot, StopGroup, TickButton, TickMark, TodoRow } from "@/components/ui/schedule-parts";
 import { Status } from "@/components/ui/status";
 import { Tag } from "@/components/ui/tag";
 import { Time } from "@/components/ui/time";
@@ -47,6 +47,49 @@ export default function KitSchedulePage() {
         <Specimen label="A very long name, and no second line" note="Names are shown as typed and never cut: they wrap, and the row grows.">
           <RowList as="ul">
             <DayChoice href={HERE} weekday="Wed" date="Sep 30" title="The Fairweather-Montgomery-Vandersloot family reunion dinner at Grandmother’s and 12 more" />
+          </RowList>
+        </Specimen>
+      </Group>
+
+      <Group
+        id="day"
+        title="A day of the schedule"
+        note="DayHead is a day’s heading with its “Add” link (44 by 44 at least, however short the word). QuietDays is a day, or a run of days, with nothing on it: one quiet line, not a heading and an empty card each. StopGroup is a stop that opens: the travel of a day said once, with each household’s flight inside, on the place’s own clocks."
+      >
+        <Specimen label="A day with its travel folded into one row, closed and open; then days with nothing on them">
+          <div className="flex flex-col gap-[18px]">
+            <div>
+              <DayHead id="kit-day" title="Mon Dec 21" tag={<Tag>Today</Tag>} add={{ href: HERE, label: "Add", "aria-label": "Add something to Mon Dec 21" }} />
+              <RowList>
+                <StopGroup
+                  time={<Time at={LANDS} tz={ET} variant="lockup" size="s" />}
+                  title="Everyone flies in"
+                  sub="3 flights · the last lands 6:50 PM"
+                  tag={
+                    <StopFoot>
+                      <Status kind="done" size="s">
+                        All booked
+                      </Status>
+                    </StopFoot>
+                  }
+                >
+                  <StopRow href={HERE} time={<Time at={LANDS} tz={ET} variant="lockup" size="s" />} title="The Minneapolis Hartleys land" sub="DL 1482 from Minneapolis" />
+                  <StopRow href={HERE} time={<Time at="2026-12-19T23:20:00Z" tz={ET} variant="lockup" size="s" />} title="Dana and Chris land" sub="UA 1722 and UA 2041 from Portland, changing in Denver" />
+                </StopGroup>
+                <StopGroup open time={<Time at="2026-12-27T13:15:00Z" tz={ET} variant="lockup" size="s" />} title="Everyone flies home" sub="2 flights · the last leaves 11:05 AM">
+                  <StopRow href={HERE} time={<Time at="2026-12-27T13:15:00Z" tz={ET} variant="lockup" size="s" />} title="Ruth and Walt fly home" sub="AS 1055 to Seattle" />
+                  <StopRow href={HERE} time={<Time at="2026-12-27T16:05:00Z" tz={ET} variant="lockup" size="s" />} title="The Minneapolis Hartleys fly home" sub="DL 1483 to Minneapolis" />
+                </StopGroup>
+                <StopRow href={HERE} time={<TimeGap>Before you fly</TimeGap>} title="Check out of Hotel Avenida Palace" sub="Check-out is until 12:00 PM, after TP 223 has left" />
+              </RowList>
+            </div>
+            <QuietDays id="kit-quiet-one" title="Fri Dec 25" add={{ href: HERE, label: "Add", "aria-label": "Add something to Fri Dec 25" }} />
+            <QuietDays id="kit-quiet-run" title="Dec 22–23" add={{ href: HERE, label: "Add", "aria-label": "Pick a day to add something: Dec 22–23" }} />
+          </div>
+        </Specimen>
+        <Specimen label="A thing to do that its own tool has done: a tick that cannot be pressed">
+          <RowList as="ul">
+            <TodoRow done tick={<TickMark label="Done in Rides" />} title="Arrange airport pickups" sub="Settled in Rides" />
           </RowList>
         </Specimen>
       </Group>

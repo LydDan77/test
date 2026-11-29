@@ -50,6 +50,7 @@ export function MessageToSend({
   kind,
   who,
   stacked = false,
+  filled = false,
 }: {
   planId: string;
   /** The household the message is for: it is marked as sent once the words have gone. */
@@ -66,6 +67,8 @@ export function MessageToSend({
   who: string;
   /** The household's own screen: a filled Share with Copy under it, both full width. */
   stacked?: boolean;
+  /** The next household to send to on "Send the page": its Share is the screen's one filled button, and names them. */
+  filled?: boolean;
 }) {
   // The wording she was shown is the wording that stays while she is here: sending the
   // invitation marks the household as sent, and the words must not turn into a nudge under
@@ -115,8 +118,8 @@ export function MessageToSend({
       label={`The words to send ${who}`}
       actions={
         <div className={stacked ? "flex w-full flex-col gap-2.5" : "flex flex-wrap gap-2.5"}>
-          <Button kind={stacked ? "primary" : "soft"} size={stacked ? "main" : "mid"} icon={Share} onClick={share} aria-label={`Share the message for ${who}`}>
-            Share
+          <Button kind={stacked || filled ? "primary" : "soft"} size={stacked ? "main" : "mid"} icon={Share} onClick={share} aria-label={filled ? undefined : `Share the message for ${who}`}>
+            {filled ? `Share with ${who}` : "Share"}
           </Button>
           <Button kind={stacked ? "soft" : "outline"} size={stacked ? "main" : "mid"} icon={copied ? Check : Copy} onClick={copy} aria-label={`Copy the message for ${who}`}>
             {/* both labels share one cell, so the button keeps its width when the word changes */}

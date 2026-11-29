@@ -19,7 +19,12 @@ type TileOwn = {
   status: StatusKind;
   /** The words of the status: "All 9 booked", "Needs you". */
   words: ReactNode;
-  /** Just done: a gold inner edge that fades over 1.6 seconds. */
+  /**
+   * Just done: a gold inner edge that fades over 1.6 seconds as the screen arrives. For the
+   * tile of the tool she has just settled, on the trip she comes back to:
+   *
+   *   <ToolTile … status="done" words="Booked" fresh={lit === tool.key} />
+   */
   fresh?: boolean;
   className?: string;
 };

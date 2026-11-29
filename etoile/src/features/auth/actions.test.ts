@@ -289,21 +289,86 @@ describe("signUp", () => {
     expect((await t.db.select().from(schema.users)).filter((u) => u.email.startsWith("many-faces-"))).toEqual([]);
   });
 
-  it("has a ceiling for the whole site that many addresses cannot get around", async () => {
+  it("has a ceiling for the whole site, and filling it does not shut everybody else out (finding S7)", async () => {
+    const CLOSED = "We cannot create new accounts right now. Try again in an hour.";
     vi.stubEnv("SIGN_UP_MAX_PER_HOUR", "3");
-    await t.db.delete(schema.rateLimits).where(eq(schema.rateLimits.key, rateLimitKey("sign-up-all")));
+    await t.db.delete(schema.rateLimits);
+    // A stranger fills the ceiling from several addresses.
     for (let i = 0; i < 3; i++) {
       from(`192.0.2.${10 + i}`);
       expect(await redirectOf(signUp(null, form({ name: "Crowd", email: `crowd-${i}@example.com`, password: PASSWORD })))).toBe("/");
     }
-    from("192.0.2.99"); // an address never seen before
+    // A real person at an address never seen before still gets an account: past the ceiling
+    // each address keeps a small allowance of its own.
+    from("192.0.2.99");
+    expect(await redirectOf(signUp(null, form({ name: "Real Person", email: "real-person@example.com", password: PASSWORD })))).toBe("/");
+    expect(await redirectOf(signUp(null, form({ name: "Real Person", email: "real-person-2@example.com", password: PASSWORD })))).toBe("/");
+    // Two an hour, not twenty: the ceiling still bounds what many addresses can do together.
     const refused = await signUp(null, form({ name: "Crowd", email: "crowd-3@example.com", password: PASSWORD }));
-    expect(refused).toEqual({ ok: false, error: "We cannot create new accounts right now. Try again in an hour.", values: { name: "Crowd", email: "crowd-3@example.com" } });
+    expect(refused).toEqual({ ok: false, error: CLOSED, values: { name: "Crowd", email: "crowd-3@example.com" } });
     expect(await t.db.select().from(schema.users).where(eq(schema.users.email, "crowd-3@example.com"))).toEqual([]);
-    // It also holds when the address is not known at all (no proxy, no platform).
+    // With no address to go by (no proxy, no platform) there is nobody to give an allowance to: the ceiling is a ceiling.
     vi.stubEnv("TRUSTED_PROXY_COUNT", "");
-    expect(await signUp(null, form({ name: "Crowd", email: "crowd-4@example.com", password: PASSWORD }))).toMatchObject({ ok: false, error: "We cannot create new accounts right now. Try again in an hour." });
-    await t.db.delete(schema.rateLimits).where(eq(schema.rateLimits.key, rateLimitKey("sign-up-all")));
+    expect(await signUp(null, form({ name: "Crowd", email: "crowd-4@example.com", password: PASSWORD }))).toMatchObject({ ok: false, error: CLOSED });
+    await t.db.delete(schema.rateLimits);
+  });
+
+  it("does not count an attempt that makes no account toward the limits on new accounts (finding S7)", async () => {
+    await t.db.delete(schema.rateLimits);
+    from("192.0.2.150");
+    expect(await redirectOf(signUp(null, form({ name: "Taken", email: "taken@example.com", password: PASSWORD })))).toBe("/");
+    expect(await counted(rateLimitKey("sign-up-all"))).toBe(1);
+    expect(await counted(rateLimitKey("sign-up", "192.0.2.150"))).toBe(1);
+    from("192.0.2.151");
+    expect(await signUp(null, form({ name: "Again", email: "taken@example.com", password: PASSWORD }))).toMatchObject({ ok: false, error: "An account with this email already exists. Sign in instead." });
+    // Nothing was added to the ceiling or to that address's allowance of new accounts.
+    expect(await counted(rateLimitKey("sign-up-all"))).toBe(1);
+    expect(await counted(rateLimitKey("sign-up", "192.0.2.151"))).toBe(0);
+    await t.db.delete(schema.rateLimits);
+  });
+
+  it("rations the 'already exists' answer, so the form cannot check a list of emails (finding S11)", async () => {
+    const EXISTS = "An account with this email already exists. Sign in instead.";
+    const TOO_MANY = "Too many tries. Wait an hour and try again.";
+    await t.db.delete(schema.rateLimits);
+    from("192.0.2.160");
+    for (const email of ["known-1@example.com", "known-2@example.com", "known-3@example.com", "known-4@example.com"]) {
+      expect(await redirectOf(signUp(null, form({ name: "Known", email, password: PASSWORD })))).toBe("/");
+    }
+    // One address asks about four of them.
+    from("192.0.2.161");
+    const answers: (string | undefined)[] = [];
+    for (const email of ["known-1@example.com", "known-2@example.com", "known-3@example.com", "known-4@example.com"]) {
+      answers.push((await signUp(null, form({ name: "Curious", email, password: PASSWORD })))?.error);
+    }
+    expect(answers).toEqual([EXISTS, EXISTS, EXISTS, TOO_MANY]);
+    // After that it is told nothing for the hour, whatever it asks about: an email with no
+    // account gets the same sentence, and no account is made (and no password is hashed).
+    expect(await signUp(null, form({ name: "Curious", email: "never-seen@example.com", password: PASSWORD }))).toMatchObject({ ok: false, error: TOO_MANY, values: { email: "never-seen@example.com" } });
+    expect(await t.db.select().from(schema.users).where(eq(schema.users.email, "never-seen@example.com"))).toEqual([]);
+    // Someone else, somewhere else, is not affected.
+    from("192.0.2.162");
+    expect(await signUp(null, form({ name: "Forgetful", email: "known-1@example.com", password: PASSWORD }))).toMatchObject({ ok: false, error: EXISTS });
+    expect(await redirectOf(signUp(null, form({ name: "Newcomer", email: "newcomer@example.com", password: PASSWORD })))).toBe("/");
+
+    // Many addresses together: past 30 such answers in an hour, each address gets one, not three.
+    for (let i = 0; i < 30; i++) await rateLimit(rateLimitKey("sign-up-exists-all"), { limit: 30, windowMs: 3_600_000 });
+    from("192.0.2.163");
+    expect((await signUp(null, form({ name: "Crowd", email: "known-1@example.com", password: PASSWORD })))?.error).toBe(EXISTS);
+    expect((await signUp(null, form({ name: "Crowd", email: "known-2@example.com", password: PASSWORD })))?.error).toBe(TOO_MANY);
+    expect((await signUp(null, form({ name: "Crowd", email: "never-seen-2@example.com", password: PASSWORD })))?.error).toBe(TOO_MANY);
+
+    // With no address to go by, the answer is rationed for everyone together, and nobody is
+    // refused beforehand: a new person can still sign up.
+    await t.db.delete(schema.rateLimits);
+    vi.stubEnv("TRUSTED_PROXY_COUNT", "");
+    const shared: (string | undefined)[] = [];
+    for (const email of ["known-1@example.com", "known-2@example.com", "known-3@example.com", "known-4@example.com"]) {
+      shared.push((await signUp(null, form({ name: "Curious", email, password: PASSWORD })))?.error);
+    }
+    expect(shared).toEqual([EXISTS, EXISTS, EXISTS, TOO_MANY]);
+    expect(await redirectOf(signUp(null, form({ name: "Still Welcome", email: "still-welcome@example.com", password: PASSWORD })))).toBe("/");
+    await t.db.delete(schema.rateLimits);
   });
 
   it("marks the browser as one that has signed in to the account", async () => {
@@ -516,12 +581,29 @@ describe("signIn: nobody can lock an account out for its owner", () => {
   it("with no address to go by, the limits that need none still hold", async () => {
     vi.stubEnv("TRUSTED_PROXY_COUNT", "");
     requestHeaders.set("x-real-ip", "10.9.8.1"); // ignored
-    // No per-address limit applies (the address is unknown, for everyone alike) …
+    // The per-account-and-address limit of eight does not apply (the address is unknown, for everyone alike) …
     for (let i = 0; i < 12; i++) expect(await signIn(null, form({ email: VICTIM, password: "wrong wrong wrong" }))).toMatchObject({ error: GENERIC });
     expect(await counted(emailKey)).toBe(12);
     // … but the account's own limit does.
     for (let i = 0; i < 18; i++) await rateLimit(emailKey, { limit: 30, windowMs: 15 * 60_000 });
     expect(await signIn(null, form({ email: VICTIM, password: "wrong wrong wrong" }))).toMatchObject({ error: TOO_MANY });
+  });
+
+  it("with no address to go by, all visitors share one allowance across accounts: stricter, never looser (finding S8)", async () => {
+    vi.stubEnv("TRUSTED_PROXY_COUNT", "");
+    const sharedKey = rateLimitKey("sign-in-ip", "unknown");
+    // One client trying a common password against account after account: every try is counted against the one shared address.
+    for (let i = 0; i < 3; i++) expect(await signIn(null, form({ email: `someone-${i}@example.com`, password: "password123456" }))).toMatchObject({ error: GENERIC });
+    expect(await counted(sharedKey)).toBe(3);
+    for (let i = 3; i < 60; i++) await rateLimit(sharedKey, { limit: 60, windowMs: 15 * 60_000 });
+    // The 61st try in 15 minutes, for yet another email, is refused, and is not counted against that account.
+    expect(await signIn(null, form({ email: "someone-61@example.com", password: "password123456" }))).toMatchObject({ error: TOO_MANY });
+    expect(await counted(rateLimitKey("sign-in-email", "someone-61@example.com"))).toBe(0);
+    // Even the right password is refused from a browser the account does not know …
+    expect(await signIn(null, form({ email: VICTIM, password: PASSWORD }))).toMatchObject({ error: TOO_MANY });
+    // … but the owner's own browser still gets in, so the flood cannot lock her out.
+    jar.set(DEVICE_COOKIE, victimDevice);
+    expect(await redirectOf(signIn(null, form({ email: VICTIM, password: PASSWORD })))).toBe("/");
   });
 });
 

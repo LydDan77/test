@@ -309,6 +309,22 @@ export function travelDay(
     const ms = when.get(step.key);
     if (step.kind === "check_in" && lastArrival !== null && ms !== null && ms !== undefined && ms <= lastArrival) when.set(step.key, lastArrival + 1);
   }
+  // Nobody checks out after they have left for the airport either. When the leave-by time is
+  // known and a check-out closes later than it, the check-out is something to do before
+  // leaving: it moves to the leave-by time ("be out by then"), and its own line says the hour
+  // the place allows. (Without a leave-by time the step stays at the place's own hour.)
+  if (leave) {
+    const leaveMs = toEpochMs(leave.at.at);
+    for (const step of steps) {
+      const ms = when.get(step.key);
+      if (step.kind !== "check_out" || ms === null || ms === undefined || ms <= leaveMs || !step.at || !/^Check out/.test(step.title)) continue;
+      const allowed = clockText(step.at.at, step.at.tz, wording);
+      step.at = leave.at;
+      step.timeText = `By ${leave.timeText}`;
+      step.detail = `Check-out is until ${allowed}, after you have left for the airport.`;
+      when.set(step.key, leaveMs - 1);
+    }
+  }
   const msOf = (step: TravelDayStep) => when.get(step.key) ?? null;
   steps.sort((a, b) => {
     const [x, y] = [msOf(a), msOf(b)];

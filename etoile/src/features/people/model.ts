@@ -9,7 +9,7 @@ import type { PlanView } from "@/features/plans/view-types";
 import type { RsvpStatus } from "@/lib/domain";
 import type { ArrivalRow, TravelStatusRow } from "@/lib/people";
 import { peopleRoutes } from "./routes";
-import { comingSentence, firstName, firstNamesOf, inviteMessage, listNames, nudgeMessage, replyWords, type ReplyShape } from "./words";
+import { comingSentence, firstName, firstNamesOf, inviteMessage, listNames, nudgeMessage, plainName, replyWords, type ReplyShape } from "./words";
 
 /** The view every screen of this tool reads: the hub, the people and the share page's state. */
 export type PeopleView = PlanView<"people" | "sharePage">;
@@ -29,6 +29,11 @@ export type PersonModel = {
   status: { label: string; shape: ReplyShape };
   /** No reply yet: the initial sits in a dashed outline. */
   waiting: boolean;
+  /**
+   * Their reply was typed on the page under their name, without their own link: anyone who has
+   * the page's address could have typed it. It counts, and it is hers to check (finding S1).
+   */
+  unconfirmed: boolean;
   /** One quiet line: "Child", or for a work plan their travel in plain words. */
   sub: string | null;
   href: Route;
@@ -45,6 +50,8 @@ export type HouseholdModel = {
   people: PersonModel[];
   /** One person, and the household is named after them: shown as a person, not as a group. */
   solo: boolean;
+  /** The household of the person planning: nobody in it is sent a link (finding F30). */
+  yours: boolean;
   href: Route;
   send: SendState;
   /** "Not sent yet", "Sent. No reply yet.", "Everyone has replied". */
@@ -89,7 +96,7 @@ const OVERALL_SHAPE: Record<TravelStatusRow["overall"]["value"], ReplyShape> = {
  */
 export function travelWords(row: TravelStatusRow): string | null {
   if (row.overall.value === "not_coming") return null;
-  if (row.arrival.missing && row.departure.missing && row.lodging.missing && row.lodging.label === "Missing") return "No travel or stay on record yet.";
+  if (row.arrival.missing && row.departure.missing && row.lodging.missing && row.lodging.label === "Missing") return "No travel or stay yet.";
   const parts: string[] = [];
   if (row.arrival.missing) parts.push("No arrival yet");
   else if (row.arrival.label === "Local") parts.push("Lives nearby");
@@ -104,8 +111,10 @@ export function travelWords(row: TravelStatusRow): string | null {
   return parts.length ? `${parts.join(". ")}.` : null;
 }
 
-function sendStateOf(replies: readonly RsvpStatus[], hasOthers: boolean): { send: SendState; line: string } {
+function sendStateOf(replies: readonly RsvpStatus[], hasOthers: boolean, yours: boolean): { send: SendState; line: string } {
   if (!hasOthers) return { send: "done", line: "That’s you" };
+  // The people she lives with are told at home: her own household is never sent the page.
+  if (yours) return { send: "done", line: "Your own household" };
   if (replies.some((reply) => reply === "not_invited")) return { send: "invite", line: "Not sent yet" };
   if (replies.some((reply) => reply === "invited")) return { send: "nudge", line: "Sent. No reply yet." };
   return { send: "done", line: replies.length === 1 ? "Has replied" : "Everyone has replied" };
@@ -125,7 +134,13 @@ export function peopleModel(view: PeopleView): PeopleModel {
       const row = rowsById.get(entry.personId);
       const travel = travelById.get(entry.personId);
       const words = replyWords(entry.reply);
-      const status = work && travel ? { label: travel.overall.label, shape: OVERALL_SHAPE[travel.overall.value] } : { label: words.label, shape: words.shape };
+      const unconfirmed = Boolean(row?.needsHostConfirmation) && (entry.reply === "yes" || entry.reply === "no" || entry.reply === "maybe");
+      const status =
+        work && travel && !unconfirmed
+          ? { label: travel.overall.label, shape: OVERALL_SHAPE[travel.overall.value] }
+          : unconfirmed
+            ? { label: `${words.label}, not confirmed`, shape: "going" as const }
+            : { label: words.label, shape: words.shape };
       const person: PersonModel = {
         personId: entry.personId,
         partyId: household.partyId,
@@ -136,7 +151,8 @@ export function peopleModel(view: PeopleView): PeopleModel {
         reply: entry.reply,
         status,
         waiting: words.waiting,
-        sub: work && travel ? travelWords(travel) : entry.isChild ? "Child" : null,
+        unconfirmed,
+        sub: unconfirmed ? "Typed on the page under this name, without their own link." : work && travel ? travelWords(travel) : entry.isChild ? "Child" : null,
         href: routes.person(entry.personId),
       };
       index += 1;
@@ -145,14 +161,17 @@ export function peopleModel(view: PeopleView): PeopleModel {
     // The person planning leads her own household, as the drawn list has it.
     people.sort((a, b) => Number(b.you) - Number(a.you));
     const others = people.filter((person) => !person.you);
-    const solo = people.length === 1 && people[0].name.trim().toLowerCase() === household.name.trim().toLowerCase();
-    const { send, line } = sendStateOf(others.map((person) => person.reply), others.length > 0);
+    // (A picture typed after the name is not part of either: "Grandma June 🎂" is the household "Grandma June".)
+    const solo = people.length === 1 && plainName(people[0].name).toLowerCase() === plainName(household.name).toLowerCase();
+    const yours = people.some((person) => person.you);
+    const { send, line } = sendStateOf(others.map((person) => person.reply), others.length > 0, yours);
     return {
       partyId: household.partyId,
       name: household.name,
       sub: [household.from ? `From ${household.from}` : null, household.line].filter(Boolean).join(" · "),
       people,
       solo,
+      yours,
       // Someone on their own is their own household: their person screen has the link and the rest.
       href: solo ? people[0].href : routes.household(household.partyId),
       send,
@@ -166,8 +185,10 @@ export function peopleModel(view: PeopleView): PeopleModel {
   const justOne = view.plan.people <= 1;
   const sentence = comingSentence(people, view.words, { justOne });
 
-  const toInvite = guests.filter((person) => person.reply === "not_invited");
-  const toNudge = guests.filter((person) => person.reply === "invited");
+  // Who is still to be sent the page, or nudged: never the people of her own household.
+  const hers = new Set(households.filter((household) => household.yours).map((household) => household.partyId));
+  const toInvite = guests.filter((person) => person.reply === "not_invited" && !hers.has(person.partyId));
+  const toNudge = guests.filter((person) => person.reply === "invited" && !hers.has(person.partyId));
   // Her own way there is the Flights tool's to ask about; here it is other people's that needs her.
   const missing = view.people.board.arrivals.missing.filter((entry) => !entry.personIds.every((id) => people.find((person) => person.personId === id)?.you));
   const over = view.plan.status === "past" || view.plan.status === "archived";

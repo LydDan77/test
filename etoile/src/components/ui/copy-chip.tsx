@@ -3,6 +3,7 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cx } from "./cx";
+import { copyText } from "./copy-text";
 
 // The copy chip: one value the person may need to paste somewhere else (a confirmation code,
 // an address, a flight number), with what it is. Tap it and it is copied; the chip says
@@ -15,31 +16,6 @@ import { cx } from "./cx";
 //   <CopyChip label="Pick-up time" value="4:30 PM" />
 
 const SHOWN_MS = 2000;
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the old way: clipboard access can be refused on a page without focus.
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const done = document.execCommand("copy");
-    area.remove();
-    return done;
-  } catch {
-    return false;
-  }
-}
 
 export function CopyChip({
   label,

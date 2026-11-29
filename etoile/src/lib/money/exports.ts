@@ -1,4 +1,5 @@
-// Files a person takes out of a plan: the expenses as CSV, and for work plans the rooming list
+// Files a person takes out of a plan: the costs as CSV (a family's or a trip's in plain words;
+// a work plan's as an expense report with fixed columns), and for work plans the rooming list
 // and the arrival manifest (product spec 13.1 and 13.2). Each function returns the text of the
 // file; a route handler adds the headers.
 //
@@ -13,8 +14,10 @@ import type { PlanData } from "@/lib/plan-data";
 import { resolveArrivals, type ArrivalRow } from "@/lib/people/arrivals";
 import { isExpected } from "@/lib/people/shared";
 import { sleepingPlan } from "@/lib/people/sleeping";
+import { templateConfig } from "@/lib/templates";
 import { addDays, utcToZoned, type InstantInput, type LocalDate } from "@/lib/time";
-import { decimalAmount, EXPORT_CATEGORY_NAMES, paymentMethodLabel } from "./totals";
+import { isSpent, splitExpense } from "./split";
+import { categoryLabel, decimalAmount, EXPORT_CATEGORY_NAMES, paymentMethodLabel } from "./totals";
 
 /** A cell: text is escaped and guarded; a number is written as it is. Null and undefined are empty. */
 export type CsvCell = string | number | null | undefined;
@@ -70,7 +73,8 @@ export function expensesCsv(input: Pick<PlanData, "plan" | "people" | "expenses"
     .map((expense) => [
       expense.date,
       expense.merchant,
-      expense.description,
+      // A booking's cost is often named twice (the hotel as merchant and as description): once is enough.
+      sameWords(expense.description, expense.merchant) ? "" : expense.description,
       EXPORT_CATEGORY_NAMES[expense.category],
       decimal(expense.amount, expense.currency),
       expense.currency,
@@ -88,6 +92,84 @@ export function expensesCsv(input: Pick<PlanData, "plan" | "people" | "expenses"
       expense.status === "paid" ? "" : expense.status,
     ]);
   return toCsv(EXPENSE_COLUMNS, rows);
+}
+
+/** True when two pieces of text say the same thing but for case and spacing ("Hotel Avenida Palace", "hotel avenida palace "). */
+function sameWords(a: string | null | undefined, b: string | null | undefined): boolean {
+  const flat = (text: string | null | undefined) => (text ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  return flat(a) !== "" && flat(a) === flat(b);
+}
+
+// --- a family's or a trip's costs -------------------------------------------------------------------
+
+/** The columns of a family's or a trip's costs file, in a person's own words. */
+export const COST_COLUMNS = ["Date", "What", "Note", "Kind", "Amount", "Currency", "Who paid", "Shared between", "Each share", "Paid"] as const;
+
+/**
+ * Every cost of a family get-together or a trip as CSV, one row each, oldest first: what it
+ * was, what it cost, who paid and who shares it. Nothing an expense system asks for (payment
+ * method, reimbursable, billable, project code, receipt) is in it: that is expensesCsv().
+ *
+ *  - `Kind` is the short list a family sees ("Food", "Stay", "Getting around").
+ *  - `Shared between` names the households (on a plan that shares by household) or the people
+ *    who share it, or says "Not shared". When each owes the same, `Each share` is that amount;
+ *    when they owe different amounts, each name carries its own.
+ *  - `Paid` is "yes", or "not yet" for something booked and still to pay.
+ */
+export function costsCsv(input: Pick<PlanData, "plan" | "parties" | "people" | "expenses">): string {
+  const { plan, people, parties } = input;
+  const byParty = templateConfig(plan).money.split === "by_party";
+  const personName = new Map(people.map((person) => [person.id, person.name]));
+  const partyOf = new Map(people.map((person) => [person.id, person.partyId]));
+  const partyName = new Map(parties.map((party) => [party.id, party.name]));
+
+  const shared = (expense: (typeof input.expenses)[number]): [string, Decimal | ""] => {
+    const { shares } = splitExpense(expense, people);
+    if (shares.length === 0) return ["Not shared", ""];
+    // Who shares it: households where the plan shares by household and the cost was split that way, people otherwise.
+    const households = byParty && expense.split.method !== "equal";
+    const units = new Map<string, { name: string; amount: number }>();
+    for (const share of shares) {
+      const key = households ? (partyOf.get(share.personId) ?? share.personId) : share.personId;
+      const name = (households ? partyName.get(key) : personName.get(key)) ?? "Someone";
+      const unit = units.get(key) ?? { name, amount: 0 };
+      unit.amount += share.amount;
+      units.set(key, unit);
+    }
+    const list = [...units.values()];
+    const amounts = list.map((unit) => unit.amount);
+    // The same but for the odd cent left over after dividing: one amount says it.
+    const even = Math.max(...amounts) - Math.min(...amounts) <= 1;
+    if (even) return [list.map((unit) => unit.name).join("; "), decimal(Math.max(...amounts), expense.currency)];
+    return [list.map((unit) => `${unit.name} ${decimalAmount(unit.amount, expense.currency)}`).join("; "), ""];
+  };
+
+  const rows = [...input.expenses]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+    .map((expense) => {
+      const [between, each] = shared(expense);
+      return [
+        expense.date,
+        expense.merchant,
+        sameWords(expense.description, expense.merchant) ? "" : expense.description,
+        categoryLabel(expense.category, "everyday"),
+        decimal(expense.amount, expense.currency),
+        expense.currency,
+        expense.paidByPersonId ? (personName.get(expense.paidByPersonId) ?? "") : "",
+        between,
+        each,
+        isSpent(expense) ? "yes" : "not yet",
+      ];
+    });
+  return toCsv(COST_COLUMNS, rows);
+}
+
+/**
+ * The costs file a plan gives out: an expense report for work (expensesCsv), a plain list of
+ * what it cost and who shares it for everything else (costsCsv). `kind` names the file.
+ */
+export function planCostsFile(input: Pick<PlanData, "plan" | "parties" | "people" | "expenses" | "bookings">): { kind: "expenses" | "costs"; csv: string } {
+  return templateConfig(input.plan).money.mode === "expense_report" ? { kind: "expenses", csv: expensesCsv(input) } : { kind: "costs", csv: costsCsv(input) };
 }
 
 // --- rooming list -----------------------------------------------------------------------------------

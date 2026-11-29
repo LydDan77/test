@@ -1,13 +1,13 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Plus, Trash2 } from "lucide-react";
 import { useActionState, useState, useTransition } from "react";
 import { Problem } from "@/components/ui/asides";
 import { Button, ChangeButton } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/choice-inputs";
 import { DateInput, FieldStack, Select, TextInput } from "@/components/ui/field";
 import { BringRow } from "@/components/ui/rows";
-import { TickButton, TodoRow } from "@/components/ui/schedule-parts";
+import { TickButton, TickMark, TodoRow } from "@/components/ui/schedule-parts";
 import { Sheet } from "@/components/ui/sheet";
 import { Status } from "@/components/ui/status";
 import { useToast } from "@/components/ui/toast";
@@ -41,6 +41,8 @@ export function TaskRow({ planId, task, people, said, change = true }: { planId:
     return result;
   }, null);
   const failed = state && !state.ok ? state : null;
+  // Its own tool has done the job: shown ticked, with no tick to press and nothing to change here.
+  if (task.byTool) return <TodoRow done tick={<TickMark label={`Done in ${task.byTool}`} />} title={task.title} sub={task.sub ?? undefined} />;
   return (
     <TodoRow
       done={task.done}
@@ -54,7 +56,21 @@ export function TaskRow({ planId, task, people, said, change = true }: { planId:
       }
       title={task.title}
       sub={task.sub ?? undefined}
-      note={failed ? <Problem>{failed.error}</Problem> : (task.note ?? undefined)}
+      note={
+        failed ? (
+          <Problem>{failed.error}</Problem>
+        ) : task.go && !task.done ? (
+          // A tool is where this one gets done: the way there, under the words.
+          <span className="flex flex-col items-start gap-2">
+            {task.note}
+            <Button href={task.go.href} iconEnd={ArrowRight}>
+              {task.go.label}
+            </Button>
+          </span>
+        ) : (
+          (task.note ?? undefined)
+        )
+      }
       end={change ? <TaskChange planId={planId} task={task} people={people} /> : undefined}
     />
   );

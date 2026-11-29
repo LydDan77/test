@@ -47,4 +47,16 @@ describe("typicalWords", () => {
     expect(words.pack).toBe("Pack short sleeves for the day and a layer for the evenings.");
     expect(typicalWords({ high: 95, low: 80, typicalWetDays: 0, days: 5, coldestLow: 75, units: "imperial" }, "Phoenix").line).toContain("It rarely rains then.");
   });
+
+  it("says snow when it is too cold to rain (finding F41)", () => {
+    // Duluth at Christmas: below freezing all day. What falls is snow, and the suitcase says so.
+    const frozen = typicalWords({ high: 22, low: 6, typicalWetDays: 1, days: 6, coldestLow: -4, units: "imperial" }, "Duluth");
+    expect(frozen.line).toBe("Duluth is usually about 22° by day and 6° at night on these dates. It usually snows on about 1 day in 6.");
+    expect(frozen.pack).toBe("Pack your warmest coat, a hat, gloves and boots.");
+    expect(frozen.pack).not.toContain("umbrella");
+    // Around freezing it can be either.
+    expect(typicalWords({ high: 41, low: 29, typicalWetDays: 3, days: 6, coldestLow: 20, units: "imperial" }, "Denver").line).toContain("It usually rains or snows on about 3 days in 6.");
+    // The same in Celsius: the rule is about the weather, not the unit.
+    expect(typicalWords({ high: -5, low: -14, typicalWetDays: 0, days: 6, coldestLow: -20, units: "metric" }, "Duluth").line).toContain("It rarely snows then.");
+  });
 });

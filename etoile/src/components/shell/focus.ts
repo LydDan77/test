@@ -72,10 +72,14 @@ export function isEntry(element: Element | null | undefined): boolean {
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** The first thing inside `root` the keyboard can be put on. */
-export function firstFocusable(root: ParentNode | null | undefined): HTMLElement | null {
+/**
+ * The first thing inside `root` the keyboard can be put on. `drawn: false` when `root` is not
+ * on screen yet (a sheet about to open): the first in the document's order, seen or not.
+ */
+export function firstFocusable(root: ParentNode | null | undefined, { drawn = true }: { drawn?: boolean } = {}): HTMLElement | null {
   if (!root) return null;
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).find(isShown) ?? null;
+  const all = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
+  return (drawn ? all.find(isShown) : all[0]) ?? null;
 }
 
 /**

@@ -49,11 +49,22 @@ describe("the product spec's example: a box of gifts to a rental house", () => {
     expect(plan.cuttingItClose).toBe("Cutting it close: Tue Dec 15");
   });
 
+  it("says plainly that it lands two days after she does, and why (F16)", () => {
+    expect(plan.lateBy).toEqual({
+      days: 2,
+      text: "It will arrive 2 days after you do. A rental has nobody to take a box in before you check in, and UPS next delivers on Mon Dec 21.",
+    });
+    // A hotel holds a box: there it is waiting, and nothing is said about being late.
+    expect(shipByPlan({ ...input, destination: "hotel" }).lateBy).toBeNull();
+    // A rental with a weekday check-in gets it the day she arrives.
+    expect(shipByPlan({ ...input, arrivalDate: "2026-12-18" }).lateBy).toBeNull();
+  });
+
   it("shows every step of the arithmetic", () => {
     expect(plan.steps).toEqual([
       { key: "arrival", text: "You check in on Sat Dec 19." },
       { key: "window", text: "A rental has nobody to take in a box before you check in, so it should arrive on or after Sat Dec 19." },
-      { key: "target", text: "The first delivery day on or after that is Mon Dec 21." },
+      { key: "target", text: "The first day UPS delivers on or after Sat Dec 19 is Mon Dec 21." },
       { key: "transit", text: "UPS Ground takes about 5 business days from Washington to northern and central Florida. That is an estimate, not a promise." },
       { key: "padding", text: "Add 2 business days for peak season, when the holidays slow every carrier down." },
       { key: "count_back", text: "Counting back 7 business days from Mon Dec 21 gives Thu Dec 10." },
@@ -347,7 +358,7 @@ describe("around the holidays, in words", () => {
   it("Independence Day 2027 falls on a Sunday: USPS skips Monday July 5", () => {
     const plan = shipByPlan({ destination: "vacation_rental", arrivalDate: "2027-07-04", service: "usps_priority_mail", zone: 5 });
     expect(plan.targetDeliveryDate).toBe("2027-07-06");
-    expect(step(plan, "target")).toBe("The first delivery day on or after that is Tue Jul 6.");
+    expect(step(plan, "target")).toBe("The first day USPS delivers on or after Sun Jul 4 is Tue Jul 6.");
     expect(step(plan, "count_back")).toBe(
       "Counting back 3 delivery days from Tue Jul 6 gives Thu Jul 1. That skips the Independence Day holiday, when USPS is closed.",
     );
@@ -972,31 +983,34 @@ describe("the way home", () => {
       arrivesByDate: "2027-03-23",
       headline: "Send it home on Fri Mar 19. Expect it by Tue Mar 23",
       steps: [
-        { key: "ship_on", text: "You check out on Fri Mar 19, and UPS collects that day." },
+        { key: "ship_on", text: "You leave on Fri Mar 19, and UPS collects that day." },
         { key: "transit", text: "UPS 2nd Day Air takes about 2 business days." },
         { key: "arrives", text: "Counting forward from Fri Mar 19, it should be home by Tue Mar 23." },
       ],
     });
   });
 
-  it("after Christmas, waits for the first pickup day and counts across New Year", () => {
-    // Check out Sat Dec 26, Orlando back to Seattle by UPS Ground: 5 days + 2 for peak season.
+  it("after Christmas, counts back to the last pickup day before she leaves (F14)", () => {
+    // Leaving Sat Dec 26, Orlando back to Seattle by UPS Ground: UPS does not collect on a
+    // Saturday, on Christmas Day or on Christmas Eve, so the last day it does is Wed Dec 23.
     const plan = returnPlan({ checkoutDate: "2026-12-26", service: "ups_ground", originPostalCode: "32801", destinationPostalCode: "98101", shipmentKind: "gift" });
-    expect(plan.shipOnDate).toBe("2026-12-28");
-    // Dec 29, 30, then Dec 31 (air only) and Jan 1 (closed) are skipped: Jan 4, 5, 6, 7, 8.
-    expect(plan.arrivesByDate).toBe("2027-01-08");
+    expect(plan.shipOnDate).toBe("2026-12-23");
+    // 5 days + 2 for peak season from Wed Dec 23: Dec 24 delivers, Dec 25 is closed, then
+    // Dec 28, 29, 30, Dec 31 (air only) and Jan 1 (closed) are skipped, Jan 4, 5, 6.
+    expect(plan.arrivesByDate).toBe("2027-01-06");
+    expect(plan.headline).toBe("Send it home by Wed Dec 23. Expect it by Wed Jan 6");
     expect(plan.steps.map((s) => s.text)).toEqual([
-      "You check out on Sat Dec 26. The first day UPS collects after that is Mon Dec 28, so leave the box labeled and ready.",
+      "You leave on Sat Dec 26, when UPS doesn't collect. The last day it does before then is Wed Dec 23, so hand the box over by that day.",
       "UPS Ground takes about 5 business days, plus 2 for peak season.",
-      "Counting forward from Mon Dec 28, it should be home by Fri Jan 8.",
+      "Counting forward from Wed Dec 23, it should be home by Wed Jan 6.",
     ]);
   });
 
-  it("knows UPS will not pick up on Christmas Eve", () => {
+  it("never names a day after she has gone: Christmas Eve, when UPS does not pick up (F14)", () => {
     const plan = returnPlan({ checkoutDate: "2026-12-24", service: "ups_ground", zone: 2 });
-    expect(plan.shipOnDate).toBe("2026-12-28");
+    expect(plan.shipOnDate).toBe("2026-12-23");
     expect(plan.steps[0].text).toBe(
-      "You check out on Thu Dec 24 (Christmas Eve). The first day UPS collects after that is Mon Dec 28, so leave the box labeled and ready.",
+      "You leave on Thu Dec 24 (Christmas Eve), when UPS doesn't collect. The last day it does before then is Wed Dec 23, so hand the box over by that day.",
     );
   });
 
@@ -1022,7 +1036,8 @@ describe("the way home", () => {
         const plan = returnPlan({ checkoutDate, service });
         expect(isShipDay(service, plan.shipOnDate), `${service} ${checkoutDate}`).toBe(true);
         expect(isDeliveryDay(service, plan.arrivesByDate), `${service} ${checkoutDate}`).toBe(true);
-        expect(compareDates(plan.shipOnDate, checkoutDate)).toBeGreaterThanOrEqual(0);
+        // Handed over while she is still there: never a day after the one she leaves.
+        expect(compareDates(plan.shipOnDate, checkoutDate), `${service} ${checkoutDate}`).toBeLessThanOrEqual(0);
         expect(compareDates(plan.arrivesByDate, plan.shipOnDate)).toBe(1);
         for (const sentence of plan.steps) {
           expect(copyProblems(sentence.text), sentence.text).toEqual([]);

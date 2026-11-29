@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { createElement as h, type ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HOME_TZ, KEPT, NOW, PLACES, SEEDS, WHEN, christmasPeople, christmasThings, kickoffThings, reading } from "@/app/dev/sky/samples";
+import { HOME_TZ, KEPT, NOW, PLACES, SEEDS, WHEN, christmasPeople, christmasThings, kickoffThings, proofThings, reading } from "@/app/dev/sky/samples";
 import { PRESETS, pendingStars } from "@/lib/constellation";
 import { SKY_PRESETS, drawSky } from "@/lib/sky";
 import {
@@ -26,6 +26,7 @@ import {
   ClockPane,
   Constellation,
   ConstellationFigure,
+  FigurePlate,
   FirstRunPlate,
   HomePlate,
   InvitationPlate,
@@ -42,6 +43,7 @@ import {
   YourSky,
   YourSkyEmpty,
   YourSkyStrip,
+  afterCardLine,
 } from "./index";
 import { KEEPSAKE_SIZE, keepsakeSvg } from "./keepsake-image";
 
@@ -256,11 +258,21 @@ describe("a constellation", () => {
     expect(html).toContain("Car · needs you");
     expect(html).toContain('href="#car"');
     expect(html).toContain('href="/trip"');
-    // and a screen reader gets a sentence and a list
+    // and a screen reader gets one sentence that names every star
     expect(html).toContain("Seven stars are lit: Flights, Stay, Rides, Food, Send ahead, Schedule and Share page. Three are still dark: Car, Groceries and Who’s coming.");
     // something in it can be pressed, so it is a group, not one image
     expect(html).toMatch(/<svg[^>]*role="group"/);
-    expect(count(html, "<li>")).toBe(things.length);
+    // …and is not told the same thing a second time as a list (finding A22)
+    expect(count(html, "<li>")).toBe(0);
+  });
+
+  it("adds the plain list only when the sentence could not name every star", () => {
+    const many = proofThings(11, 20, 14); // twenty things, fourteen still to do: more than a sentence names
+    const html = renderToString(h(Constellation, { seed: 11, stars: many, ...PRESETS.cover }));
+    expect(html).toContain("14 are still dark.");
+    expect(count(html, "<li>")).toBe(20);
+    // and never when the screen says the same list is right under the picture
+    expect(count(renderToString(h(Constellation, { seed: 11, stars: many, ...PRESETS.cover, list: false })), "<li>")).toBe(0);
   });
 
   it("a guest's picture names people and has nothing to press", () => {
@@ -308,7 +320,92 @@ describe("every plate", () => {
     expect(same(EVERY.FirstRunPlate)).toContain("Every plan starts as a few stars.");
     expect(same(EVERY.KeepsakeCard)).toContain("Orlando, Florida · Dec 19–27, 2026");
     expect(same(EVERY.YourSkyStrip)).toContain("Six trips so far.");
-    expect(same(EVERY.YourSkyEmpty)).toContain("Nothing here yet. It’s waiting.");
+    // a headline of two sentences stands on two lines (it used to break as "Nothing here / yet. It’s waiting.")
+    expect(same(EVERY.YourSkyEmpty)).toContain('<h1><span class="sk-line">Nothing here yet. </span><span class="sk-line">It’s waiting. </span></h1>');
+  });
+
+  it("the after-card says one fixed line, and makes no promise about the count", () => {
+    const card = (props: Record<string, unknown>, second?: string) => renderToString(h(AfterCard, { place: PLACES.orlando, night: WHEN.christmasFirstNight, seed: SEEDS.christmas, stars: things, href: "/trip" as Route, ...props }, second));
+    // before the act: the line, and nothing after it
+    const before = card({ tool: "Car" });
+    expect(before).toContain("<b>This lights the car’s star.</b>");
+    expect(before).not.toMatch(/things? left/);
+    expect(before).not.toContain("is-fresh");
+    // the link is named by its own words unless a label is given
+    expect(before).not.toMatch(/<a[^>]*aria-label/);
+    // a name of several words reads after "for", as afterCardLines() of the constellation library has it
+    expect(afterCardLine({ tool: "Who’s coming" }, false)).toBe("This lights the star for Who’s coming.");
+    expect(afterCardLine({ tool: "Who’s coming" }, true)).toBe("The star for Who’s coming is lit.");
+    expect(afterCardLine({ whose: "your page’s" }, false)).toBe("This lights your page’s star.");
+    expect(afterCardLine({ whose: "your page’s" }, true)).toBe("Your page’s star is lit.");
+    expect(afterCardLine({}, false)).toBeUndefined();
+  });
+
+  it("after the act the same card shows it done: the line changes, the count is said, the star blooms", () => {
+    const booked = christmasThings(["lit", "lit", "lit", "lit", "lit", "hollow", "lit", "next", "lit", "lit"]);
+    const after = renderToString(h(AfterCard, { place: PLACES.orlando, night: WHEN.christmasFirstNight, seed: SEEDS.christmas, stars: booked, href: "/trip" as Route, tool: "Car", fresh: "car" }, "2 things left."));
+    expect(after).toContain("<b>The car’s star is lit.</b>");
+    expect(after).toContain("2 things left.");
+    // the car's own star carries the bloom, and no other does
+    expect(after).toMatch(/class="cs-star is-lit is-fresh" data-star="car"/);
+    expect(count(after, "cs-star is-lit is-fresh")).toBe(1);
+    expect(after).toContain("is-arriving");
+  });
+});
+
+describe("a star lit just before the screen opened (fresh)", () => {
+  const booked = christmasThings(["lit", "lit", "lit", "lit", "lit", "hollow", "lit", "next", "lit", "lit"]);
+  const cover = (props: Record<string, unknown>) => renderToString(h(TripCover, { place: PLACES.orlando, night: WHEN.christmasFirstNight, seed: SEEDS.christmas, stars: booked, name: "Hartley Family Christmas", where: "Orlando, Florida · Dec 19–27", ...props }));
+
+  it("a cover stands complete and blooms that one star: it does not also draw itself in", () => {
+    const html = cover({ fresh: "car" });
+    expect(html).toMatch(/class="cs-star is-lit is-fresh" data-star="car"/);
+    expect(count(html, "cs-star is-lit is-fresh")).toBe(1);
+    expect(html).toMatch(/class="sk-stars[^"]*is-arriving/);
+    expect(html).not.toContain("cs-draw");
+    // its lines draw in with it
+    expect(html).toContain("cs-line is-fresh");
+    // without it, the figure draws itself as it always has
+    const plain = cover({});
+    expect(plain).toContain("cs-draw");
+    expect(plain).not.toContain("is-fresh");
+  });
+
+  it("is ignored unless that star is there and lit: nothing blooms for a thing that is not booked", () => {
+    for (const id of ["groceries", "people", "no-such-thing"]) {
+      const html = cover({ fresh: id });
+      expect(html, id).not.toContain("is-fresh");
+      expect(html, id).not.toContain("is-arriving");
+      expect(html, id).toContain("cs-draw");
+    }
+    expect(renderToString(h(ConstellationFigure, { seed: SEEDS.christmas, stars: booked, ...PRESETS.after, fresh: "groceries" }))).not.toContain("is-fresh");
+  });
+
+  it("Home's plate passes it on, and a still figure blooms with no script", () => {
+    const plate = renderToString(h(HomePlate, { place: PLACES.orlando, night: WHEN.christmasFirstNight, seed: SEEDS.christmas, stars: booked, href: "/trip" as Route, name: "Christmas", where: "Orlando", fresh: "car" }));
+    expect(plate).toMatch(/class="cs-star is-lit is-fresh" data-star="car"/);
+    const still = renderToString(h(ConstellationFigure, { seed: SEEDS.christmas, stars: booked, ...PRESETS.after, fresh: "car" }));
+    expect(still).toMatch(/class="sk-stars is-seen is-arriving/);
+    expect(still).toContain("cs-burst is-fresh");
+  });
+
+  it("waits to be seen, a beat after the picture arrives (the stylesheet holds it)", () => {
+    const sheet = readFileSync(fileURLToPath(new URL("./sky.css", import.meta.url)), "utf8");
+    expect(sheet).toMatch(/\.motion \.sk-stars\.is-arriving:not\(\.is-seen\) :is\(\.cs-star, \.cs-burst, \.cs-line\)\.is-fresh \{\s*animation-play-state: paused;/);
+    expect(sheet).toMatch(/\.motion \.sk-stars\.is-arriving \.cs-star\.is-fresh,\s*\.motion \.sk-stars\.is-arriving \.cs-burst\.is-fresh \{\s*animation-delay: 450ms;/);
+  });
+});
+
+describe("a plate that only shows a figure (the landing page)", () => {
+  it("names everyone, joins the ones who said yes, and has nothing to press", () => {
+    const html = renderToString(h(FigurePlate, { seed: SEEDS.christmas, stars: christmasPeople(), subject: "A family get-together as a constellation", title: "Every yes lights a star." }));
+    for (const name of ["Lydia", "Nora", "Elsie", "June", "Ruth", "Dale", "Megan", "Tom", "Ben"]) expect(html).toContain(`>${name}<`);
+    expect(html).toContain("<b>Every yes lights a star.</b>");
+    expect(html).toContain("A family get-together as a constellation. Seven stars are lit");
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain("<button");
+    // a figure with lines and names: never the lone brand sparkle
+    expect(count(html, "cs-line")).toBeGreaterThan(4);
   });
 
   it("'Leave home by' is a time that does not tick: 9:30 AM at home, with 0930 beneath", () => {

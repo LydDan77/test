@@ -185,7 +185,7 @@ describe("the example plan", () => {
       "send-ahead": "1 box on its way, arrives Dec 21",
       people: "7 of 9",
       schedule: "5 things planned",
-      money: "$4,280 so far",
+      money: "$4,642 so far",
       page: "Live",
     });
   });
@@ -368,7 +368,7 @@ describe("the example plan", () => {
     expect(data.site!.publishedAt!.getTime()).toBeLessThan(NOW.getTime());
     expect(data.site!.unpublishOn).toBe(addDays(data.plan.endDate!, 30));
     expect(data.site!.sections.filter((section) => section.enabled).map((section) => section.type)).toEqual([
-      "cover", "announcement", "details", "schedule", "rsvp", "stay", "getting_there", "who", "bring", "weather", "faq", "contact",
+      "cover", "announcement", "details", "schedule", "rsvp", "stay", "getting_there", "who", "bring", "weather", "local_time", "faq", "contact",
     ]);
   });
 

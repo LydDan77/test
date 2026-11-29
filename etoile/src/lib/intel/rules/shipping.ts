@@ -129,9 +129,9 @@ function tell(shipment: ShipmentFacts, today: LocalDate): Told | null {
         severity: "caution",
         bucket: { rank: 2, label: "past its day, not marked as arrived" },
         headline: `Check that ${what} arrived.`,
-        detail: [`${it} ${n === 1 ? "was" : "were"} due ${formatDate(target)}.`, status.nudge?.replace(/^Did it arrive\?\s*/, "")].filter(Boolean).join(" "),
+        detail: [`${it} should have arrived ${formatDate(target)}.`, status.nudge?.replace(/^Did it arrive\?\s*/, "")].filter(Boolean).join(" "),
         when: addDays(target, 1),
-        explain: "A parcel was due and has not been marked as arrived.",
+        explain: "The day this parcel should have arrived has gone by, and it has not been marked as arrived.",
       };
     }
     return {

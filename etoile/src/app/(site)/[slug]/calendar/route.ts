@@ -1,4 +1,4 @@
-import { requestOrigin } from "@/features/people/load";
+import { requestOrigin } from "@/lib/guest";
 import { loadSharePage } from "@/features/guest/load";
 import { calendarFile } from "@/features/guest/screens";
 

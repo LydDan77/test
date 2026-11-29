@@ -151,11 +151,17 @@ export function TextArea({
   );
 }
 
+// A date or time field has several stops for the keyboard inside it: its parts (month, day,
+// year) and then the browser's own calendar or clock button. On that last stop the field is
+// no longer `:focus-visible` to the browser, and its ring and heavy edge used to go out,
+// leaving a thin box round a 16px icon. `:focus-within` holds through every stop.
+const PICKER_FIELD = "appearance-none focus-within:edge-strong focus-within:outline-3 focus-within:outline-offset-3 focus-within:outline-focus";
+
 /** A calendar date. The value is a local date, YYYY-MM-DD, as the time library expects. */
 export function DateInput({ label, optional, hint, error, id, className, ...rest }: FieldProps & Omit<InputRest, "type"> & { className?: string }) {
   return (
     <FieldFrame label={label} optional={optional} hint={hint} error={error} id={id} className={className}>
-      {(wire) => <input {...rest} type="date" id={wire.id} aria-describedby={wire.describedBy} aria-invalid={wire.invalid} className={fieldBox(Boolean(error), "appearance-none")} />}
+      {(wire) => <input {...rest} type="date" id={wire.id} aria-describedby={wire.describedBy} aria-invalid={wire.invalid} className={fieldBox(Boolean(error), PICKER_FIELD)} />}
     </FieldFrame>
   );
 }
@@ -167,7 +173,7 @@ export function DateInput({ label, optional, hint, error, id, className, ...rest
 export function TimeInput({ label, optional, hint, error, id, className, ...rest }: FieldProps & Omit<InputRest, "type"> & { className?: string }) {
   return (
     <FieldFrame label={label} optional={optional} hint={hint} error={error} id={id} className={className}>
-      {(wire) => <input {...rest} type="time" id={wire.id} aria-describedby={wire.describedBy} aria-invalid={wire.invalid} className={fieldBox(Boolean(error), "appearance-none")} />}
+      {(wire) => <input {...rest} type="time" id={wire.id} aria-describedby={wire.describedBy} aria-invalid={wire.invalid} className={fieldBox(Boolean(error), PICKER_FIELD)} />}
     </FieldFrame>
   );
 }

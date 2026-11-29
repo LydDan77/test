@@ -23,7 +23,10 @@ function replyDetail(person: Person, tz: string): string {
   const when = person.rsvpAt ? ` on ${formatDate(localDateOf(person.rsvpAt, tz))}` : "";
   if (person.rsvpVia === "organizer") return `You recorded this${when}.`;
   if (person.rsvpVia === "personal_link") return `Replied from their own link${when}.`;
-  if (person.rsvpVia === "site_form") return `Replied on the page${when}.`;
+  if (person.rsvpVia === "site_form") {
+    // Anyone with the page's address could have typed this name: it is hers to check.
+    return person.needsHostConfirmation ? `Typed on the page under this name${when}, without their own link. If it’s really them, record the same reply yourself and it’s confirmed.` : `Replied on the page${when}.`;
+  }
   return when ? `Replied${when}.` : "";
 }
 
@@ -145,7 +148,7 @@ export function PersonScreen({ screen, personId }: { screen: PeopleScreen; perso
           <FactRow
             icon={Utensils}
             label="Can’t eat"
-            value={diet?.value ?? "Nothing on record"}
+            value={diet?.value ?? "Nothing we know of"}
             sub={diet?.note ?? undefined}
             end={
               <FactChange
@@ -161,7 +164,7 @@ export function PersonScreen({ screen, personId }: { screen: PeopleScreen; perso
           <FactRow
             icon={Accessibility}
             label="Good to plan around"
-            value={row.accessNote ?? "Nothing on record"}
+            value={row.accessNote ?? "Nothing we know of"}
             long={Boolean(row.accessNote)}
             end={
               <FactChange
@@ -234,15 +237,15 @@ export function PersonScreen({ screen, personId }: { screen: PeopleScreen; perso
             <LookRow
               icon={PlaneLanding}
               label="Getting there"
-              value={travel.arrival.missing ? "Not on record yet" : travel.arrival.label === "Local" ? "Lives nearby" : travel.arrival.label}
+              value={travel.arrival.missing ? "Not known yet" : travel.arrival.label === "Local" ? "Lives nearby" : travel.arrival.label}
               sub={travel.ride.label ? `Ride from the airport: ${travel.ride.label.toLowerCase()}` : undefined}
               change={{ href: routes.arrive(household.partyId) }}
             />
-            <LookRow icon={BedDouble} label="Staying" value={travel.lodging.missing ? (travel.lodging.label === "Missing" ? "Nowhere yet" : travel.lodging.label) : travel.lodging.label || "Not on record yet"} change={{ href: routes.stay }} />
+            <LookRow icon={BedDouble} label="Staying" value={travel.lodging.missing ? (travel.lodging.label === "Missing" ? "Nowhere yet" : travel.lodging.label) : travel.lodging.label || "Not known yet"} change={{ href: routes.stay }} />
             <LookRow
               icon={PlaneTakeoff}
               label="Getting home"
-              value={travel.departure.missing ? "Not on record yet" : travel.departure.label === "Local" ? "Lives nearby" : travel.departure.label}
+              value={travel.departure.missing ? "Not known yet" : travel.departure.label === "Local" ? "Lives nearby" : travel.departure.label}
               change={{ href: routes.arrive(household.partyId, "home") }}
             />
           </LookList>

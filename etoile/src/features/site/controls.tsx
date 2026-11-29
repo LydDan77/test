@@ -3,7 +3,7 @@
 import { ArrowDownToLine, ArrowUpFromLine, Check, Undo2 } from "lucide-react";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useOptimistic, useState, useTransition } from "react";
+import { useActionState, useOptimistic, useState, useTransition } from "react";
 import { Problem } from "@/components/ui/asides";
 import { Button, ChangeButton } from "@/components/ui/button";
 import { Segmented, Switch } from "@/components/ui/choice-inputs";
@@ -59,7 +59,9 @@ export function AudienceButton({ planId, type, name, visibility }: { planId: str
   return (
     <span className="flex flex-none flex-col items-end">
       <ChangeButton
-        what={`who sees ${name.toLowerCase()}`}
+        // The spoken name starts with the word on the button, then says what it is about:
+        // "Guests only: your welcome" (finding A12).
+        what={name.toLowerCase()}
         aria-disabled={pending || undefined}
         onClick={() =>
           startTransition(async () => {
@@ -108,11 +110,14 @@ export function WhoShowsChoice({ planId, level }: { planId: string; level: "hidd
 /** "Put the page up": the step's one main button. Up, it goes on to the Share step. */
 export function PutUpButton({ planId, next, passcodeHref }: { planId: string; next: Route; /** Where a passcode is chosen, when the page asks for one and has none. */ passcodeHref: Route }) {
   const router = useRouter();
-  const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(putPageUp, null);
+  // The way on is taken in the same breath as the answer: once the page is up the screen under
+  // this button is drawn again without it, and an effect of a button that is gone never runs.
+  const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(async (prev, formData) => {
+    const result = await putPageUp(prev, formData);
+    if (result.ok) router.push(next);
+    return result;
+  }, null);
   const failed = state && !state.ok ? state : null;
-  useEffect(() => {
-    if (state?.ok) router.push(next);
-  }, [state, router, next]);
   return (
     <form action={formAction} className="flex flex-col gap-2.5">
       <input type="hidden" name="planId" value={planId} />

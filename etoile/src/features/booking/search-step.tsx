@@ -269,7 +269,7 @@ export function SearchStep({ planId, kind, target, rows, underRows, sellers, rea
         {changing ? <ChangeForm key={changing.key} planId={planId} kind={kind} target={target} row={changing} onDone={() => setChanging(null)} /> : null}
       </Sheet>
 
-      <Sheet open={question && visit !== null} onClose={() => setQuestion(false)} kicker={visit ? `Welcome back from ${visit.name}` : undefined} title={asked?.title ?? "Did you book it?"} sub="Tell us how it went and we’ll take it from here.">
+      <Sheet open={question && visit !== null} onClose={() => setQuestion(false)} focus="first" kicker={visit ? `Welcome back from ${visit.name}` : undefined} title={asked?.title ?? "Did you book it?"} sub="Tell us how it went and we’ll take it from here.">
         <Answer likely icon={Check} title={asked?.yes ?? "Yes, I booked it"} sub={asked?.yesSub ?? "Next: paste the confirmation"} aria-disabled={answering || undefined} onClick={() => answer("booked")} />
         <Answer icon={Search} title="Still looking" sub="We’ll keep your search ready" aria-disabled={answering || undefined} onClick={() => answer("still_looking")} />
         <Answer icon={Undo2} title="Not this one" sub={others.length > 0 ? `Try ${listOr(others.slice(0, 2))} instead` : "Back to your search"} aria-disabled={answering || undefined} onClick={() => answer("not_this_one")} />

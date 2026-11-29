@@ -54,6 +54,12 @@ export type SkyProps = {
   height: number;
   /** Where the horizon is measured from, when it follows the words. */
   measure?: SkyMeasure;
+  /**
+   * Used instead once the box is at least `minWidth` wide. The land and the stars are drawn in
+   * proportion to the box, which suits a card; a sky that fills a whole window (Your sky on a
+   * computer) would get trees as tall as a house and stars like snow, so it asks for less.
+   */
+  wide?: { minWidth: number; options: Partial<SkyProps["options"]> };
   className?: string;
 };
 
@@ -68,7 +74,7 @@ function settle(options: SkyProps["options"], measure: SkyMeasure | undefined, m
   return out;
 }
 
-export function Sky({ options, width, height, measure, className }: SkyProps) {
+export function Sky({ options, width, height, measure, wide, className }: SkyProps) {
   const id = "s" + useId().replace(/[^a-zA-Z0-9]/g, "");
   const ref = useRef<HTMLDivElement>(null);
   const [measured, setMeasured] = useState<Measured>({ w: width, h: height });
@@ -124,7 +130,7 @@ export function Sky({ options, width, height, measure, className }: SkyProps) {
     return watchOnScreen(el, (on) => el?.toggleAttribute("data-away", !on));
   }, []);
 
-  const optionsKey = JSON.stringify(options);
+  const optionsKey = JSON.stringify(wide && measured.w >= wide.minWidth ? { ...options, ...wide.options } : options);
   const html = useMemo(() => {
     const sky = drawSky({ ...settle(JSON.parse(optionsKey), JSON.parse(measureKey) ?? undefined, measured), id });
     return sky.svg + (sky.falling ? `<div class="sk-wx sk-wx-${sky.falling.kind}" aria-hidden="true"><div class="sk-wx-fall">${sky.falling.tile}${sky.falling.tile}</div></div>` : "");

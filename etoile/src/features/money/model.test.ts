@@ -74,9 +74,17 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe("the example plan", () => {
-  it("says where things stand in one sentence, and how much that is each", () => {
-    const model = moneyModel(viewOf(data));
-    expect(model.sentence).toEqual({ title: "$4,280 so far.", lead: "About $476 each. $1,858 left of $6,500." });
+  it("says where things stand in sums that add up, and what each household's share really is (P13, F50)", () => {
+    const view = viewOf(data);
+    const model = moneyModel(view);
+    // 4,280 paid + 362 still to pay = 4,642; 4,642 + 1,858 left = the 6,500 budget.
+    expect(model.sentence).toEqual({ title: "$4,642 so far.", lead: "$4,280 paid, $362 still to pay. About $1,410 a household. $1,858 left of $6,500." });
+    const { summary } = view.money;
+    expect(summary.spent + summary.planned + summary.remaining!).toBe(summary.budget);
+    // The trip's Money tile says the same two figures: "$4,642 so far", "$1,858 left of $6,500".
+    expect([summary.line, summary.paidLine, summary.budgetLine]).toEqual(["$4,642 so far", "$4,280 paid, $362 still to pay", "$1,858 left of $6,500"]);
+    // "A household" is what each of the two other households really owes, not the total over a head count.
+    expect(model.settle!.groups[0].lines.map((line) => line.sentence)).toEqual([expect.stringContaining("$1,410.4"), expect.stringContaining("$1,410.4")]);
     expect(model.mode).toBe("shared");
     expect(model.empty).toBe(false);
     expect(model.work).toBeNull();
@@ -116,6 +124,9 @@ describe("the example plan", () => {
     expect(portland.sentence).toMatch(/^Dana and Chris owe you \$1,410\.4\d\.$/);
     // The household's name already says who is in it.
     expect(portland.who).toBeNull();
+    // What the amount is made of, so she can check it, and what is said once she marks it paid (D35).
+    expect(seattle.what).toBe("Their share of Vrbo, Heron & Oak Catering and 1 more.");
+    expect(seattle.paidWords).toMatch(/^Paid: \$1,410\.4\d from the Seattle Hartleys\.$/);
     // The same payments the view worked out: nothing is counted again here.
     expect(settle!.groups[0].lines.map((line) => `${line.fromId}>${line.toId}`).sort()).toEqual(view.money.settleUp.payments.map((payment) => `${payment.fromId}>${payment.toId}`).sort());
     expect(settle!.paid).toEqual([]);
@@ -150,7 +161,10 @@ describe("the example plan", () => {
     // Its cost was removed: the database clears the booking's link, and the price is offered again.
     const without = { ...data, expenses: data.expenses.filter((row) => row.id !== pizza.id), bookings: data.bookings.map((row) => (row.id === booking.id ? { ...row, expenseId: null } : row)) };
     const model = moneyModel(viewOf(without));
-    expect(model.offers).toEqual([{ bookingId: booking.id, title: "Dockside Pizza Co.", sub: "Food · booked", amount: "$141.40", kind: "meal" }]);
+    // The card says how it will be shared before anything is saved, and offers another way (F11).
+    expect(model.offers).toEqual([
+      { bookingId: booking.id, title: "Dockside Pizza Co.", sub: "Food · booked", sharing: "Split by household, between everyone coming.", amount: "$141.40", kind: "meal", changeHref: `/plans/${data.plan.id}/money/add?booking=${booking.id}&step=2` },
+    ]);
     expect(isOfferable(booking, data.expenses)).toBe(false);
     expect(isOfferable({ ...booking, expenseId: null }, without.expenses)).toBe(true);
     expect(isOfferable({ ...booking, expenseId: null, priceAmount: null }, without.expenses)).toBe(false);
@@ -161,6 +175,30 @@ describe("the example plan", () => {
     expect(moneyModel(viewOf(data)).wrapUp).toBe(false);
     const after = planViewFrom(data, lydia, { now: new Date("2027-01-05T15:00:00Z"), include: ["money"] });
     expect(moneyModel(after).wrapUp).toBe(true);
+  });
+});
+
+describe("what each one sharing comes to (T27)", () => {
+  const each = (rows: PlanData) => moneyModel(viewOf(rows)).sentence.lead ?? "";
+
+  it("says nothing when the parts differ, or when nobody else is sharing", () => {
+    const trip = { ...data, plan: { ...data.plan, template: "trip" as const, budgetTotal: null } };
+    const three = [person("Lydia Hartley"), person("Ruth Hartley"), person("Walt Hartley")];
+    const everyone = three.map((row) => ({ personId: row.id }));
+    const dinner = cost({ merchant: "Dinner", amount: 30_000, split: { method: "equal", parts: everyone } });
+    const hers = cost({ merchant: "Massage", amount: 41_154, split: { method: "equal", parts: [{ personId: three[1].id }] } });
+    // Shared evenly by the three of them: one figure says it, and it is each one's real share.
+    expect(each({ ...trip, people: three, expenses: [dinner] })).toBe("About $100 each.");
+    // One cost is all for Ruth: her share is not the others', so no "each" is claimed.
+    expect(each({ ...trip, people: three, expenses: [dinner, hers] })).toBe("");
+    // A plan "for two" with only her on the list: there is nobody to divide by.
+    expect(each({ ...trip, plan: { ...trip.plan, expectedPeople: 2 }, people: [three[0]], expenses: [cost({ merchant: "Flights", amount: 143_870, split: { method: "equal", parts: [{ personId: three[0].id }] } })] })).toBe("");
+  });
+
+  it("says how many are sharing when it is not everyone", () => {
+    const two = [...data.people.filter((row) => row.partyId === partyOf("The Seattle Hartleys").id), ...data.people.filter((row) => row.partyId === partyOf("The Minneapolis Hartleys").id)];
+    const house = cost({ merchant: "Cabin", amount: 200_000, split: { method: "by_party", parts: two.map((row) => ({ personId: row.id })) } });
+    expect(each({ ...data, plan: { ...data.plan, budgetTotal: null }, expenses: [house] })).toBe("About $1,000 for each of the 2 households sharing.");
   });
 });
 
@@ -177,8 +215,8 @@ describe("other states", () => {
     const euros = cost({ merchant: "Pastelaria", amount: 12_000, currency: "EUR", split: { method: "by_party", parts: everyone } });
     const view = viewOf({ ...data, expenses: [...data.expenses, euros] });
     const model = moneyModel(view);
-    // No "each": dollars and euros are never added together.
-    expect(model.sentence).toEqual({ title: "$4,280 and €120 so far.", lead: "$1,858 left of $6,500." });
+    // No "a household": dollars and euros are never added together.
+    expect(model.sentence).toEqual({ title: "$4,642 and €120 so far.", lead: "$4,280 and €120 paid, $362 still to pay. $1,858 left of $6,500." });
     expect(model.costs.find((row) => row.what === "Pastelaria")).toMatchObject({ amount: "€120", currency: "EUR" });
     expect(view.money.settleUps.map((group) => group.currency)).toEqual(["USD", "EUR"]);
     expect(model.settle!.groups.map((group) => group.label)).toEqual(["US Dollar (USD)", "Euro (EUR)"]);
@@ -276,8 +314,11 @@ describe("the cost form", () => {
     ]);
     expect(context.values.sharers).toEqual(context.units.map((unit) => unit.id));
     expect(context.unitWord).toEqual({ one: "household", many: "households" });
-    expect(context.splitChoices.map((choice) => choice.value)).toEqual(["all", "some", "exact", "none"]);
+    // By household is the usual way; by person is there too, so one person need not pay what a household of five does (F11).
+    expect(context.splitChoices.map((choice) => choice.value)).toEqual(["all", "each", "some", "exact", "none"]);
     expect(context.splitChoices[0]).toMatchObject({ title: "Evenly, by household", sub: "Each of the 3 households pays the same" });
+    expect(context.splitChoices[1]).toMatchObject({ title: "Evenly, by person", sub: "Each of the 9 people pays the same, so a bigger household pays more" });
+    expect(context.headCount).toBe(9);
     expect(context.payers[0]).toEqual({ id: person("Lydia Hartley").id, name: "You" });
     expect(context.payers).toHaveLength(9);
     expect(context.expenseId).toBeUndefined();
@@ -301,11 +342,27 @@ describe("the cost form", () => {
     const exact = cost({ amount: 10_000, split: { method: "exact", parts: [{ personId: person("Ruth Hartley").id, amount: 2_500 }, { personId: person("Walt Hartley").id, amount: 2_500 }, { personId: person("Lydia Hartley").id, amount: 5_000 }] } });
     expect(costFormContext(view, exact).values).toMatchObject({ split: "exact", exact: { [seattle]: "50.00", [partyOf("The Minneapolis Hartleys").id]: "50.00" } });
 
-    // By person on a plan that shares by household: the form cannot say it, so it offers to leave it.
+    // By person, everyone: the form says it as "Evenly, by person".
     const byPerson = cost({ split: { method: "equal", parts: data.people.map((row) => ({ personId: row.id })) } });
-    const kept = costFormContext(view, byPerson);
+    expect(costFormContext(view, byPerson).values.split).toBe("each");
+    // By person among only some: the form cannot say it, so it offers to leave it.
+    const few = cost({ split: { method: "equal", parts: [{ personId: person("Ruth Hartley").id }, { personId: person("Lydia Hartley").id }] } });
+    const kept = costFormContext(view, few);
     expect(kept.values.split).toBe("keep");
-    expect(kept.splitChoices[0]).toEqual({ value: "keep", title: "Leave it as it is", sub: "Split evenly by person" });
+    expect(kept.splitChoices[0]).toEqual({ value: "keep", title: "Leave it as it is", sub: "Split between you and Ruth" });
+  });
+
+  it("fills the form in from a booking's price, shared among the people it is for, dated her own today (F11, T28)", () => {
+    const pizza = data.expenses.find((row) => row.merchant === "Dockside Pizza Co.")!;
+    const booking = data.bookings.find((row) => row.id === pizza.bookingId)!;
+    const without = { ...data, expenses: data.expenses.filter((row) => row.id !== pizza.id), bookings: data.bookings.map((row) => (row.id === booking.id ? { ...row, expenseId: null } : row)) };
+    const view = viewOf(without);
+    const context = costFormContext(view, undefined, { today: "2026-11-25", booking: { ...booking, expenseId: null } });
+    expect(context.bookingId).toBe(booking.id);
+    expect(context.values).toMatchObject({ amount: "141.40", currency: "USD", what: "Dockside Pizza Co.", paidBy: person("Lydia Hartley").id, date: "2026-11-25", category: "meals", split: "all", notPaid: false });
+    expect(context.hrefs).toMatchObject({ step1: `/plans/${data.plan.id}/money/add?booking=${booking.id}`, step2: `/plans/${data.plan.id}/money/add?booking=${booking.id}&step=2` });
+    // A booking that is in Money already is not added a second time: the form is an ordinary new cost.
+    expect(costFormContext(viewOf(data), undefined, { booking }).bookingId).toBeUndefined();
   });
 
   it("shares by person on a trip and starts with the company at work", () => {

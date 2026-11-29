@@ -455,22 +455,11 @@ function fromBooking(booking: Booking, input: ItineraryInput, options: DeriveOpt
       const d = booking.details;
       if (!d.windowStart) return [];
       const people = unique(booking.personIds, known);
-      const vendor = d.vendorName ?? booking.vendorName;
-      // A night settled without a delivery (a table, someone cooking, a guest bringing it) has
-      // no kind of order: what it is, is its own title ("Table at Luigi's", "We're cooking").
-      const own = !d.mealType && (booking.status === "booked" || booking.status === "done") ? booking.title.trim() : "";
-      const title = own
-        ? own
-        : d.mealType === "groceries"
-          ? vendor ? `Groceries from ${vendor}` : "Groceries delivered"
-          : d.mealType === "catering"
-            ? vendor ? `Catering from ${vendor}` : "Catering arrives"
-            : vendor ? `Food from ${vendor}` : "Food delivery";
       return [
         derived(booking, people, {
           key: `booking:${booking.id}:meal`,
           type: "meal",
-          title,
+          title: mealTitle(booking),
           detail: d.headcount ? `For ${count(d.headcount, "person", "people")}.` : null,
           start: d.windowStart,
           end: d.windowEnd ?? null,
@@ -492,8 +481,15 @@ function fromBooking(booking: Booking, input: ItineraryInput, options: DeriveOpt
         derived(booking, unique(booking.personIds, known), {
           key: `booking:${booking.id}:ship_by`,
           type: "shipment_due",
-          title: home ? `Send ${what} home by today` : `Send ${what} by today`,
-          detail: d.targetDeliveryDate ? `So it arrives by ${formatDate(d.targetDeliveryDate, { weekday: true })}.` : null,
+          // The row sits under its own day's heading, whatever day it is read on: never "by today".
+          title: home ? `Send ${what} home` : `Send ${what}`,
+          detail: d.targetDeliveryDate
+            ? home
+              ? `It should be home by ${formatDate(d.targetDeliveryDate, { weekday: true })}.`
+              : `The last safe day, so it arrives by ${formatDate(d.targetDeliveryDate, { weekday: true })}.`
+            : home
+              ? null
+              : "The last safe day to send it.",
           localDate: d.shipByDate,
           // Sent from home on the way out, from the plan's place on the way back.
           tz: home ? planTz : input.plan.origin.tz,
@@ -502,6 +498,23 @@ function fromBooking(booking: Booking, input: ItineraryInput, options: DeriveOpt
       ];
     }
   }
+}
+
+/**
+ * What a night's food is called, on the schedule and in a calendar alike: "Groceries from
+ * Publix", "Catering from Heron & Oak", "Food from Dockside Pizza Co.". A night settled without
+ * a delivery (a table, someone cooking, a guest bringing it) has no kind of order: what it is,
+ * is its own title ("Table at Va Bene Caffè", "We're cooking", "Dan brings dinner"), never
+ * "Food delivered: Dan".
+ */
+export function mealTitle(booking: Pick<Booking, "title" | "status" | "vendorName" | "details">): string {
+  const d = booking.details.kind === "meal" ? booking.details : null;
+  const vendor = d?.vendorName ?? booking.vendorName;
+  const own = !d?.mealType && (booking.status === "booked" || booking.status === "done") ? booking.title.trim() : "";
+  if (own) return own;
+  if (d?.mealType === "groceries") return vendor ? `Groceries from ${vendor}` : "Groceries delivered";
+  if (d?.mealType === "catering") return vendor ? `Catering from ${vendor}` : "Catering arrives";
+  return vendor ? `Food from ${vendor}` : "Food delivery";
 }
 
 function airportPlace(iata: string, tz: string, options: DeriveOptions): PlaceRef {

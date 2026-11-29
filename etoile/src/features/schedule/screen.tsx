@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ItemCard } from "@/components/ui/card";
 import { Assure } from "@/components/ui/flow";
 import { NowLine, RowList } from "@/components/ui/rows";
+import { DayHead, QuietDays } from "@/components/ui/schedule-parts";
 import { Section, SectionHead, SectionSub } from "@/components/ui/section";
 import { Tag } from "@/components/ui/tag";
 import { Time } from "@/components/ui/time";
@@ -13,7 +14,7 @@ import { tasksModel } from "@/features/tasks/model";
 import { calendarChoices } from "./calendar";
 import type { ScheduleScreen as Screen } from "./load";
 import type { ConflictModel, DayModel, GapModel, ScheduleBlock } from "./model";
-import { ScheduleFlow, scheduleAfter } from "./parts";
+import { ScheduleFlow } from "./parts";
 import { ScrollToDay } from "./scroll-to-day";
 import { Stop } from "./stops";
 import { pageInSentence } from "./words";
@@ -53,16 +54,7 @@ function Day({ day, screen, page }: { day: DayModel; screen: Screen; page: strin
   if (nowLine && day.nowAfter !== null) rows.splice(day.nowAfter, 0, nowLine);
   return (
     <Section id={day.anchor} aria-labelledby={`h-${day.anchor}`} className="scroll-mt-3">
-      <SectionHead
-        id={`h-${day.anchor}`}
-        title={
-          <>
-            {day.label}
-            {day.today ? <Tag className="ml-2 align-[0.2em]">Today</Tag> : null}
-          </>
-        }
-        link={{ href: day.addHref, label: "Add", "aria-label": `Add something to ${day.label}` }}
-      />
+      <DayHead id={`h-${day.anchor}`} title={day.label} tag={day.today ? <Tag>Today</Tag> : undefined} add={{ href: day.addHref, label: "Add", "aria-label": `Add something to ${day.label}` }} />
       {rows.length > 0 ? <RowList>{rows}</RowList> : <SectionSub>{day.today ? "Nothing planned today." : "Nothing planned yet."}</SectionSub>}
       {day.conflicts.map((conflict) => (
         <Conflict key={conflict.key} conflict={conflict} />
@@ -71,12 +63,12 @@ function Day({ day, screen, page }: { day: DayModel; screen: Screen; page: strin
   );
 }
 
+/** A day with nothing on it, or several in a row: one quiet line, not a heading and an empty card each. */
 function Gap({ gap }: { gap: GapModel }) {
   const id = `g-${gap.from}`;
   return (
-    <Section aria-labelledby={id}>
-      <SectionHead id={id} title={gap.label} link={{ href: gap.addHref, label: "Add", "aria-label": `Pick a day to add something: ${gap.label}` }} />
-      <SectionSub>Nothing planned on these {gap.days} days yet.</SectionSub>
+    <Section gap="tight" aria-labelledby={id}>
+      <QuietDays id={id} title={gap.label} add={{ href: gap.addHref, label: "Add", "aria-label": gap.days === 1 ? `Add something to ${gap.label}` : `Pick a day to add something: ${gap.label}` }} />
     </Section>
   );
 }
@@ -117,7 +109,6 @@ export function ScheduleScreen({ screen }: { screen: Screen }) {
       back="trip"
       title={model.sentence.title}
       lead={lead}
-      after={scheduleAfter(screen)}
       action={
         <Button kind="primary" size="main" href={model.action.href} icon={model.action.icon === "add" ? Plus : undefined} iconEnd={model.action.icon === "finish" ? ArrowRight : undefined}>
           {model.action.label}
@@ -137,7 +128,7 @@ export function ScheduleScreen({ screen }: { screen: Screen }) {
 
       {earlier.length > 0 ? (
         <Section>
-          <MoreFold more={earlier.length === 1 ? "See what came before today" : `See the ${earlier.length} days before today`} fewer="Hide what came before today">
+          <MoreFold more="See what came before today" fewer="Hide what came before today">
             <Blocks blocks={earlier} screen={screen} page={page} />
           </MoreFold>
         </Section>
@@ -170,50 +161,56 @@ export function ScheduleScreen({ screen }: { screen: Screen }) {
         )}
       </Section>
 
-      {single.length > 0 ? (
-        <Section aria-labelledby="h-calendar">
-          <SectionHead id="h-calendar" title="In your calendar" />
-          {/* `download`: the file is saved (or handed to the calendar) and no empty tab is left behind. */}
-          <Button href={routes.calendarFile()} external download block icon={CalendarPlus}>
-            Add the whole trip to my calendar
-          </Button>
-          <FinePrint>
-            A calendar file with {single.length} {single.length === 1 ? "thing" : "things"}: what is booked, and what you added. It opens in Apple Calendar, Google Calendar or Outlook. Get it again after a change and it updates what is there.
-          </FinePrint>
-          <MoreFold className="mt-3" more="Or add one thing at a time" fewer="Hide these">
-            <ul className="mt-2.5 flex flex-col gap-2.5">
-              {single.slice(0, MOST_SINGLE).map((choice) => (
-                <ItemCard
-                  key={choice.id}
-                  as="li"
-                  icon={CalendarPlus}
-                  title={choice.title}
-                  sub={choice.when || undefined}
-                  action={
-                    <div className="flex flex-wrap gap-2">
-                      {choice.links.map((link) => (
-                        <Button key={link.provider} href={link.url} external iconEnd={ArrowUpRight} aria-label={`${link.actionLabel}: ${choice.title}`}>
-                          {link.name}
-                        </Button>
-                      ))}
-                      <Button href={routes.calendarFile(choice.id)} external download aria-label={`A calendar file for ${choice.title}`}>
-                        Apple Calendar
-                      </Button>
-                    </div>
-                  }
-                />
-              ))}
-            </ul>
-            {single.length > MOST_SINGLE ? <FinePrint>The file above has all {single.length}.</FinePrint> : null}
+      {single.length > 0 || !model.empty ? (
+        // The calendar and the printed page are for once in a while: one quiet button at the foot keeps them out of the day-by-day.
+        <Section>
+          <MoreFold more="Calendar and print" fewer="Hide calendar and print">
+            {single.length > 0 ? (
+              <div className="mt-[18px]" role="group" aria-labelledby="h-calendar">
+                <SectionHead id="h-calendar" as="h3" title="In your calendar" />
+                {/* `download`: the file is saved (or handed to the calendar) and no empty tab is left behind. */}
+                <Button href={routes.calendarFile()} external download block icon={CalendarPlus}>
+                  Add the whole trip to my calendar
+                </Button>
+                <FinePrint>
+                  A calendar file with {single.length} {single.length === 1 ? "thing" : "things"}: what is booked, and what you added. It opens in Apple Calendar, Google Calendar or Outlook. Get it again after a change and it updates what is there.
+                </FinePrint>
+                <MoreFold className="mt-3" more="Or add one thing at a time" fewer="Hide these">
+                  <ul className="mt-2.5 flex flex-col gap-2.5">
+                    {single.slice(0, MOST_SINGLE).map((choice) => (
+                      <ItemCard
+                        key={choice.id}
+                        as="li"
+                        icon={CalendarPlus}
+                        title={choice.title}
+                        sub={choice.when || undefined}
+                        action={
+                          <div className="flex flex-wrap gap-2">
+                            {choice.links.map((link) => (
+                              <Button key={link.provider} href={link.url} external iconEnd={ArrowUpRight} aria-label={`${link.actionLabel}: ${choice.title}`}>
+                                {link.name}
+                              </Button>
+                            ))}
+                            <Button href={routes.calendarFile(choice.id)} external download aria-label={`A calendar file for ${choice.title}`}>
+                              Apple Calendar
+                            </Button>
+                          </div>
+                        }
+                      />
+                    ))}
+                  </ul>
+                  {single.length > MOST_SINGLE ? <FinePrint>The file above has all {single.length}.</FinePrint> : null}
+                </MoreFold>
+              </div>
+            ) : null}
+            {!model.empty ? (
+              <div className="mt-[18px]">
+                <Button href={routes.print} icon={Printer} block>
+                  Print the {name}
+                </Button>
+              </div>
+            ) : null}
           </MoreFold>
-        </Section>
-      ) : null}
-
-      {!model.empty ? (
-        <Section gap="tight">
-          <Button href={routes.print} icon={Printer} block>
-            Print the {name}
-          </Button>
         </Section>
       ) : null}
     </ScheduleFlow>

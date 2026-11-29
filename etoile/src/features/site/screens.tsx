@@ -10,21 +10,21 @@ import { Button } from "@/components/ui/button";
 import { PageCard } from "@/components/ui/card";
 import { CopyChip } from "@/components/ui/copy-chip";
 import { Assure, FlowScaffold } from "@/components/ui/flow";
-import { PreviewFrame, QrBlock } from "@/components/ui/page-parts";
+import { PageWords, PreviewFrame, QrBlock } from "@/components/ui/page-parts";
 import { BringRow, LookList, LookRow, RowList } from "@/components/ui/rows";
 import { Section, SectionHead, SectionSub } from "@/components/ui/section";
 import { ShareOrCopyButton } from "@/components/ui/share-or-copy";
 import { EmptyState, Loading, SkeletonRows, SkeletonTitle } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
 import { Mono } from "@/components/ui/tag";
-import { countWord } from "@/components/ui/text";
 import { toolMeta } from "@/components/ui/tools";
 import { PageColumn } from "@/components/ui/page-parts";
 import { previewSharePage } from "@/features/guest/load";
 import { sectionLabel } from "@/features/guest/model";
+import { pageOutline } from "@/features/guest/outline";
 import { SharePage } from "@/features/guest/page-view";
 import { pageName } from "@/features/plans/words";
-import { sitePublicAddress } from "@/lib/brand";
+import { pageAddress } from "@/lib/guest";
 import { planPeopleStars, seedFromId } from "@/lib/constellation";
 import { readSectionContent, sectionIsVisibleTo, sectionVisibility, GUESTS_ONLY_SECTION_TYPES, type SiteSection } from "@/lib/domain";
 import { firstNightAt, skyPlace } from "@/lib/sky";
@@ -100,17 +100,20 @@ function NoPage({ tool }: { tool: SiteTool }) {
   );
 }
 
-/** What this tool changes, as the trip's own small constellation, while the page is still a thing left. */
-function pageAfter(tool: SiteTool): ReactNode {
+/**
+ * The trip's own small constellation, on the one step where she is about to act: "This lights
+ * the page’s star." It makes no promise about how many things will be left (decision 5). With
+ * `lit` it is the same card just after the act: the star blooms and the count is said, now
+ * that it is known.
+ */
+function pageAfter(tool: SiteTool, lit = false): ReactNode {
   const { view, user, now, routes } = tool;
-  const thing = view.thingsLeft.items.find((item) => item.kind === "page");
-  if (!thing) return null;
+  if (!lit && !view.thingsLeft.items.some((item) => item.kind === "page")) return null;
   const place = skyPlace(view.plan.destination ?? user.home, { date: view.plan.startDate ?? undefined });
-  const left = view.thingsLeft.count - 1;
-  const title = `When the page is up, the star for ${PAGE.name} comes on.`;
+  const left = view.thingsLeft.count;
   return (
-    <AfterCard place={place} night={firstNightAt(place, view.plan.startDate, now)} seed={seedFromId(view.plan.id)} stars={view.figure.stars} href={routes.hub} label={`${view.plan.title}. ${title}`} title={title}>
-      {left > 0 ? `That leaves ${countWord(left).toLowerCase()} ${left === 1 ? "thing" : "things"} for ${view.plan.title}.` : `Then ${view.plan.title} is all set.`}
+    <AfterCard place={place} night={firstNightAt(place, view.plan.startDate, now)} seed={seedFromId(view.plan.id)} stars={view.figure.stars} href={routes.hub} whose="the page’s" fresh={lit ? "page" : null}>
+      {lit ? (left > 0 ? `${left} ${left === 1 ? "thing" : "things"} left.` : `${view.plan.title} is all set.`) : null}
     </AfterCard>
   );
 }
@@ -119,6 +122,9 @@ function pageAfter(tool: SiteTool): ReactNode {
 
 /** The parts she can switch, in the page's own order. A part she has nothing to put in is not offered. */
 const ALWAYS_OFFERED = new Set(["details", "schedule", "rsvp", "stay", "getting_there", "who", "arrivals", "bring", "weather", "local_time", "contact"]);
+
+/** The parts that are about other people coming: not offered on a plan for one. */
+const FOR_SEVERAL = new Set(["rsvp", "who", "arrivals", "bring"]);
 
 function hasWords(section: SiteSection): boolean {
   switch (section.type) {
@@ -151,9 +157,13 @@ export function ChooseScreen({ tool }: { tool: SiteTool }) {
   const site = view.data.site!;
   const audience = audienceOf(tool);
 
+  // A plan for one has nobody to reply, nobody to list and nobody to meet: those parts are not
+  // offered, and the screen does not talk about "everyone" (finding T20).
+  const justOne = view.plan.people <= 1 && view.data.people.length <= 1;
   const rows: PartRow[] = [];
   for (const section of site.sections) {
     if (!ALWAYS_OFFERED.has(section.type) && !hasWords(section)) continue;
+    if (justOne && FOR_SEVERAL.has(section.type) && !section.enabled) continue;
     const label = sectionLabel(section.type, view.words, view.plan.template);
     if (!label) continue;
     rows.push({ type: section.type, name: label.name, sub: label.from, enabled: section.enabled });
@@ -174,9 +184,8 @@ export function ChooseScreen({ tool }: { tool: SiteTool }) {
       back="trip"
       steps={SITE_STEPS}
       step={1}
-      title={`What should ${audience} see?`}
-      lead="Each part fills itself in from your plan. Switch off anything you’d rather keep to yourselves."
-      after={pageAfter(tool)}
+      title={justOne ? "What should the page show?" : `What should ${audience} see?`}
+      lead={justOne ? "A page to send to whoever should know where you’ll be. Each part fills itself in from your plan; switch off anything you’d rather keep to yourself." : "Each part fills itself in from your plan. Switch off anything you’d rather keep to yourselves."}
       action={
         <Button kind="primary" size="main" href={routes.look()} iconEnd={ArrowRight}>
           Look it over
@@ -186,16 +195,19 @@ export function ChooseScreen({ tool }: { tool: SiteTool }) {
       <Section gap="tight" aria-labelledby="h-parts">
         <SectionHead id="h-parts" title="On the page" />
         <PartSwitches planId={view.plan.id} rows={rows} labelledBy="h-parts" />
-        <Assure icon={KeyRound}>Never on the page, whatever is switched on: prices, confirmation codes, door codes, private notes, and anyone’s phone number or email.</Assure>
+        {/* Exactly true: her own number does reach invited guests, as a "Text" button, when she adds it under Who to ask (findings D27, P23). */}
+        <Assure icon={KeyRound}>Never on the page: prices, confirmation codes, door codes, private notes or anyone’s email. The only phone number is the one you choose under Who to ask, and only invited guests can use it.</Assure>
       </Section>
 
       <Section aria-labelledby="h-yours">
         <SectionHead id="h-yours" title="Yours to decide" />
         <LookList aria-labelledby="h-yours">
           <LookRow icon={PenLine} label="Your words" value={firstWords(welcome) ?? "Nothing written yet"} sub={site.announcement?.text ? `Pinned: ${firstWords(site.announcement.text, 48)}` : undefined} change={{ href: routes.words, children: welcome ? "Change" : "Write" }} />
-          <LookRow icon={CircleHelp} label="Who to ask" value={asker?.name ?? "Nobody named yet"} sub={asker?.phone ? `${asker.phone}, for guests only` : asker ? "No number: the page says “Ask”" : undefined} change={{ href: routes.contact, children: asker ? "Change" : "Add" }} />
-          <LookRow icon={MessageCircleReply} label="When they reply" value={page.replyDeadline ? `Reply by ${formatDate(page.replyDeadline, { weekday: true })}` : "No reply-by day"} sub={`${askedLine}.`} change={{ href: routes.replies }} />
-          <LookRow icon={Link2} label="The page’s address" value={<Mono>{sitePublicAddress(page.slug)}</Mono>} change={{ href: routes.address }} />
+          <LookRow icon={CircleHelp} label="Who to ask" value={asker?.name ?? "Nobody named yet"} sub={asker?.phone ? `${asker.phone}, as a “Text” button for invited guests only` : asker ? "No number: the page says “Ask”" : undefined} change={{ href: routes.contact, children: asker ? "Change" : "Add" }} />
+          {justOne && !page.repliesOpen ? null : (
+            <LookRow icon={MessageCircleReply} label="When they reply" value={page.replyDeadline ? `Reply by ${formatDate(page.replyDeadline, { weekday: true })}` : "No reply-by day"} sub={`${askedLine}.`} change={{ href: routes.replies }} />
+          )}
+          <LookRow icon={Link2} label="The page’s address" value={<Mono>{pageAddress(tool.origin, page.slug).shown}</Mono>} change={{ href: routes.address }} />
           <LookRow
             icon={KeyRound}
             label="Passcode"
@@ -228,13 +240,14 @@ export function LookScreen({ tool, as }: { tool: SiteTool; as: "guest" | "anyone
       step={2}
       title="Here’s the page."
       lead={`Exactly what they’ll see. ${page.isLive ? "It’s up now." : "Nobody can open it until you put it up."}`}
+      after={page.isLive ? undefined : pageAfter(tool)}
       action={
         page.isLive ? (
           <Button kind="primary" size="main" href={routes.share} iconEnd={ArrowRight}>
             Share it
           </Button>
         ) : (
-          <PutUpButton planId={view.plan.id} next={routes.share} passcodeHref={routes.passcode} />
+          <PutUpButton planId={view.plan.id} next={routes.justUp} passcodeHref={routes.passcode} />
         )
       }
     >
@@ -279,6 +292,12 @@ export function LookScreen({ tool, as }: { tool: SiteTool; as: "guest" | "anyone
             <SharePage page={model} token={as === "guest" && model.household ? "preview" : null} units={user.units} extras={null} now={now} preview />
           </PreviewFrame>
         ) : null}
+        {/* The picture above is nothing to a screen reader: the same page, as words (finding A18). */}
+        {model ? (
+          <MoreFold className="mt-3" more="Read the page as words" fewer="Hide the words">
+            <PageWords className="mt-3" aria-label={as === "guest" ? "The page as a guest reads it" : "The page as anyone with the address reads it"} parts={pageOutline(model)} />
+          </MoreFold>
+        ) : null}
       </Section>
 
     </SiteFlow>
@@ -287,14 +306,14 @@ export function LookScreen({ tool, as }: { tool: SiteTool; as: "guest" | "anyone
 
 // --- step 3: share ----------------------------------------------------------------------------------
 
-export function ShareScreen({ tool }: { tool: SiteTool }) {
+export function ShareScreen({ tool, justUp = false }: { tool: SiteTool; /** She has this moment put the page up: its star is seen coming on. */ justUp?: boolean }) {
   const { view, page, routes, origin, now, user } = tool;
   if (!page) return <NoPage tool={tool} />;
   const name = pageWords(tool);
 
   if (!page.isLive) {
     return (
-      <SiteFlow tool={tool} back={routes.look()} steps={SITE_STEPS} step={3} title={page.status === "draft" ? "The page isn’t up yet." : "The page is down."} lead={`Put it up and you get its address, a code to scan, and a link for each ${view.words.party}.`} action={<PutUpButton planId={view.plan.id} next={routes.share} passcodeHref={routes.passcode} />}>
+      <SiteFlow tool={tool} back={routes.look()} steps={SITE_STEPS} step={3} title={page.status === "draft" ? "The page isn’t up yet." : "The page is down."} lead={`Put it up and you get its address, a code to scan, and a link for each ${view.words.party}.`} after={pageAfter(tool)} action={<PutUpButton planId={view.plan.id} next={routes.justUp} passcodeHref={routes.passcode} />}>
         <Section gap="tight">
           <Assure icon={KeyRound}>{page.status === "draft" ? "Nothing has been shared. Until you put it up, the address shows “This page isn’t available”." : "Replies and everything people told the page are kept. Put it up and the same links work again."}</Assure>
         </Section>
@@ -302,8 +321,8 @@ export function ShareScreen({ tool }: { tool: SiteTool }) {
     );
   }
 
-  const url = `${origin}${page.path}`;
-  const address = sitePublicAddress(page.slug);
+  // One address, written from where the app is really being served: the link, the scan code and the printed words agree (P22).
+  const { url, shown: address } = pageAddress(origin, page.slug);
   const qr = qrSvg(url);
   const place = skyPlace(view.plan.destination ?? user.home, { date: view.plan.startDate ?? undefined, gathering: view.plan.template === "family_event" });
   const seed = seedFromId(view.plan.id);
@@ -312,7 +331,15 @@ export function ShareScreen({ tool }: { tool: SiteTool }) {
   const party = view.words.party;
 
   return (
-    <SiteFlow tool={tool} back={routes.look()} steps={SITE_STEPS} step={3} title="The page is up." lead={`Post the address in the group chat, or send each ${party} its own link so the page knows who they are.`}>
+    <SiteFlow
+      tool={tool}
+      back={routes.look()}
+      steps={SITE_STEPS}
+      step={3}
+      title="The page is up."
+      lead={households.length > 0 ? `Post the address in the group chat, or send each ${party} its own link so the page knows who they are.` : "Send the address to whoever should have it."}
+      after={justUp ? pageAfter(tool, true) : undefined}
+    >
       <Section gap="tight" aria-labelledby="h-address">
         <SectionHead id="h-address" title="The address" />
         <PageCard
@@ -465,7 +492,7 @@ export function AddressScreen({ tool }: { tool: SiteTool }) {
   const sent = view.data.people.some((person) => person.role !== "organizer" && person.rsvpStatus !== "not_invited");
   return (
     <SiteFlow tool={tool} title="Where should the page live?" lead="Letters, numbers and hyphens. We’ll tell you as you type whether it’s free.">
-      <AddressForm planId={view.plan.id} back={routes.tool} slug={page.slug} />
+      <AddressForm planId={view.plan.id} back={routes.tool} slug={page.slug} origin={tool.origin} />
       {page.isLive || sent ? (
         <Section gap="tight">
           <Assure icon={Link2}>Every link you’ve already sent starts with the old address. Change it and you’ll need to send them again.</Assure>

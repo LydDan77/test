@@ -47,7 +47,7 @@ import {
   startSending,
   whoCarries,
 } from "./actions";
-import { carriersOf, findThing, labelOf, noteOf, thingsOf, type Thing } from "./model";
+import { carriersOf, findThing, labelOf, mailFor, noteOf, otherStaysOf, thingsOf, type Thing } from "./model";
 
 const HOME = { kind: "home" as const, name: "Minneapolis", region: "Minnesota", postalCode: "55401", countryCode: "US", lat: 44.97997, lon: -93.26384, tz: "America/Chicago" };
 const HOTEL = { kind: "lodging" as const, name: "Hotel Aurora", addressLines: ["200 Harbor Street"], locality: "Portland", region: "ME", postalCode: "04101", countryCode: "US", lat: 43.66, lon: -70.25, tz: "America/New_York" };
@@ -138,7 +138,9 @@ describe("the example plan's box, as the screens read it", () => {
     expect(thing).toMatchObject({ stage: "on_its_way", kind: "gift", count: 1, the: "the box", returning: false });
     expect(thing.destination).toMatchObject({ type: "vacation_rental", name: "Lakeside house" });
     expect(thing.item.tracking).toEqual([expect.objectContaining({ label: "Track on UPS", number: "1Z999AA10123456784" })]);
-    expect(thing.left?.sentence).toBe("1 box is on its way.");
+    // Sent and on time is settled: there is nothing left for her to do, so it is not a thing left.
+    expect(thing.left).toBeNull();
+    expect(thing.item.status.line).toMatch(/^1 box on its way/);
     const label = labelOf(view.data, thing.details, lydia);
     expect(label?.lines.slice(0, 2)).toEqual(["Lydia Hartley", "c/o Marisol Vega"]);
     expect(carriersOf(thing).carriers.map((carrier) => carrier.name).slice(0, 3)).toEqual(["UPS", "FedEx", "USPS"]);
@@ -405,9 +407,53 @@ describe("where it waits", () => {
     expect(await saveAddress(null, form({ planId, box, type: "castle", name: "X", address: "Y" }))).toMatchObject({ ok: false, fieldErrors: { type: ["Choose what kind of place it is."] } });
     expect(await saveAddress(null, form({ planId, box, type: "hotel", name: "", address: "1 Main St" }))).toMatchObject({ ok: false, fieldErrors: { name: [expect.any(String)] }, values: { address: "1 Main St" } });
     expect(await saveAddress(null, form({ planId, box, type: "hotel", name: "Hotel", address: "" }))).toMatchObject({ ok: false, fieldErrors: { address: [expect.any(String)] } });
-    // No `type`, and the thing is not at a pickup point: there is nothing to name.
-    expect(await saveAddress(null, form({ planId, box, type: "", name: "The UPS Store", address: "1 Main St" }))).toMatchObject({ ok: false });
+    // No `type`, and the thing is not at a pickup point: it is a place of her own, and its kind is what is missing.
+    expect(await saveAddress(null, form({ planId, box, type: "", name: "The UPS Store", address: "1 Main St" }))).toMatchObject({ ok: false, fieldErrors: { type: ["Choose what kind of place it is."] } });
     expect((await thingOf(box)).details.destinationType).toBe("vacation_rental");
+  });
+
+  it("says what an empty form lacks, field by field, and never that the thing is gone (F39)", async () => {
+    const box = await send();
+    // "Where is it going?" with nothing filled in, as the screen sends it.
+    const empty = await saveAddress(null, form({ planId, box, own: "1", type: "", name: "", address: "" }));
+    expect(empty).toMatchObject({
+      ok: false,
+      error: "Choose what kind of place it is.",
+      fieldErrors: { type: ["Choose what kind of place it is."], name: [expect.stringMatching(/^Add the name of the place/)], address: [expect.stringMatching(/^Add the address/)] },
+    });
+    expect(JSON.stringify(empty)).not.toMatch(/no longer on this trip/);
+    // The same form for a thing that is at a pickup point: still a place of her own, still its kind that is missing.
+    await expect(choosePlace(null, form({ planId, box, to: "ups_access_point" }))).rejects.toThrow(redirected(/step=where$/));
+    expect(await saveAddress(null, form({ planId, box, own: "1", type: "", name: "", address: "" }))).toMatchObject({ ok: false, fieldErrors: { type: [expect.any(String)], name: [expect.any(String)], address: [expect.any(String)] } });
+    // Naming the pickup point itself asks only for its name and its address.
+    const counter = await saveAddress(null, form({ planId, box, type: "", name: "", address: "" }));
+    expect(counter).toMatchObject({ ok: false, fieldErrors: { name: [expect.stringMatching(/as the carrier lists it/)], address: [expect.any(String)] } });
+    expect((counter as { fieldErrors?: Record<string, string[]> }).fieldErrors?.type).toBeUndefined();
+  });
+
+  it("sends it to another place she saved under Stay, and only to a stay of this plan (F16)", async () => {
+    const box = await send();
+    const june = parseBookingDetails("lodging", { lodgingType: "family_home", propertyName: "Grandma June’s house", place: { kind: "lodging", name: "Grandma June’s house", addressLines: ["12 Elm Street"], locality: "Orlando", region: "FL", postalCode: "32801", countryCode: "US", tz: "America/New_York" } });
+    if (!june.ok) throw new Error(june.error);
+    const [stay] = await t.db.insert(schema.bookings).values({ planId, kind: "lodging", status: "booked", title: "Grandma June’s house", details: june.details }).returning();
+    expect(otherStaysOf(await load())).toEqual([{ bookingId: stay.id, name: "Grandma June’s house", type: "relative_home", line: "12 Elm Street, Orlando, FL 32801" }]);
+
+    const before = await thingOf(box);
+    await expect(choosePlace(null, form({ planId, box, to: `stay:${stay.id}` }))).rejects.toThrow(redirected(/step=where$/));
+    const thing = await thingOf(box);
+    // The day she arrives is the trip's own; the box goes to the house, where someone can take it in.
+    expect(thing.details).toMatchObject({ destinationType: "relative_home", lodgingBookingId: stay.id, propertyName: "Grandma June’s house", destinationPostal: "32801", arrivalDate: before.details.arrivalDate });
+    expect(thing.destination).toMatchObject({ name: "Grandma June’s house", lines: ["12 Elm Street", "Orlando, FL 32801"] });
+    // It is waiting before she arrives, where the rental's box landed after her.
+    expect(compareDates(thing.item.targetDeliveryDate!, thing.details.arrivalDate!)).toBeLessThan(0);
+    expect(thing.item.plan?.lateBy).toBeNull();
+
+    // A stay of somebody else's plan, a booking that is not a stay, and junk are all refused.
+    const theirs = (await t.db.select().from(schema.bookings).where(and(eq(schema.bookings.planId, strangerPlanId), eq(schema.bookings.kind, "lodging"))))[0];
+    expect(await choosePlace(null, form({ planId, box, to: `stay:${theirs.id}` }))).toMatchObject({ ok: false });
+    expect(await choosePlace(null, form({ planId, box, to: `stay:${box}` }))).toMatchObject({ ok: false });
+    expect(await choosePlace(null, form({ planId, box, to: "stay:nothing" }))).toMatchObject({ ok: false });
+    expect((await thingOf(box)).details.lodgingBookingId).toBe(stay.id);
   });
 });
 
@@ -554,7 +600,9 @@ describe("saveTracking", () => {
     expect(thing.booking).toMatchObject({ status: "booked", provider: "ups", vendorName: "UPS" });
     expect(thing.stage).toBe("on_its_way");
     expect(thing.item.tracking).toEqual([{ parcel: 0, number: "1Z999AA10123456784", url: "https://www.ups.com/track?loc=en_US&tracknum=1Z999AA10123456784", label: "Track on UPS" }]);
-    expect(thing.left?.sentence).toBe("1 box is on its way.");
+    // Sent and on time is settled: there is nothing left for her to do, so it is not a thing left.
+    expect(thing.left).toBeNull();
+    expect(thing.item.status.line).toMatch(/^1 box on its way/);
   });
 
   it("says so when a number looks wrong, and saves it only when she says it is right", async () => {
@@ -636,7 +684,7 @@ describe("setStanding", () => {
 });
 
 describe("planWayHome", () => {
-  it("plans the same thing home, handed over the day she checks out", async () => {
+  it("plans the same thing home, handed over by the day she leaves and never after it (F14)", async () => {
     const example = (await boxes())[0];
     let home = "";
     try {
@@ -655,6 +703,11 @@ describe("planWayHome", () => {
     expect(thing.details).toMatchObject({ direction: "return", arrivalDate: checkOut, originPostal: "34786", destinationPostal: "55401", serviceKey: "ups_ground", shipByDate: expected.shipOnDate, targetDeliveryDate: expected.arrivesByDate });
     expect(thing.details.destinationType).toBeUndefined();
     expect(thing.item).toMatchObject({ shipByDate: expected.shipOnDate, targetDeliveryDate: expected.arrivesByDate });
+    // She hands it over while she is still there.
+    expect(compareDates(thing.details.shipByDate!, checkOut)).toBeLessThanOrEqual(0);
+    // The gifts were given: what comes home in the box is hers to say, not a copy of the way out.
+    expect(findThing(view, example.id)!.inside).not.toBe("");
+    expect(thing.inside).toBe("");
 
     // Asked again, it is the same one.
     await expect(planWayHome(null, form({ planId, box: example.id }))).rejects.toThrow(redirected(new RegExp(`box=${home}$`)));
@@ -681,14 +734,42 @@ describe("removeSending", () => {
 
 describe("her own mail", () => {
   it("puts one reminder on the to-do list, however often she asks", async () => {
-    expect(await remindAboutMail(null, form({ planId, option: "hold_mail" }))).toEqual({ ok: true });
-    expect(await remindAboutMail(null, form({ planId, option: "hold_mail" }))).toEqual({ ok: true });
-    const tasks = (await t.db.select().from(schema.tasks).where(eq(schema.tasks.planId, planId))).filter((task) => task.ruleKey === "send-ahead:mail:hold_mail");
-    expect(tasks).toEqual([expect.objectContaining({ kind: "todo", essential: false, done: false, source: "rule", title: "Ask USPS to hold your mail" })]);
+    const bare = await barePlan("hotel");
+    expect(await remindAboutMail(null, form({ planId: bare.id, option: "hold_mail" }))).toEqual({ ok: true });
+    expect(await remindAboutMail(null, form({ planId: bare.id, option: "hold_mail" }))).toEqual({ ok: true });
+    const tasks = await t.db.select().from(schema.tasks).where(eq(schema.tasks.planId, bare.id));
+    expect(tasks).toEqual([expect.objectContaining({ kind: "todo", essential: false, done: false, source: "rule", ruleKey: "send-ahead:mail:hold_mail", title: "Ask USPS to hold your mail" })]);
     expect(tasks[0].dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // It is a to-do, not a thing of the plan: nothing is added to "things left".
-    const view = await load();
+    const view = await load(bare.id);
     expect(view.thingsLeft.items.some((item) => item.kind === "task" && item.target.taskId === tasks[0].id)).toBe(false);
+  });
+
+  it("never adds a second to-do beside the plan’s own “Hold the mail” (F37)", async () => {
+    // The example plan starts with "Hold the mail" from its template: that IS the reminder.
+    const mail = async () => (await t.db.select().from(schema.tasks).where(eq(schema.tasks.planId, planId))).filter((task) => /mail/i.test(task.title));
+    expect((await mail()).map((task) => task.ruleKey)).toEqual(["template:hold-mail"]);
+    const hold = mailFor(await load(), lydia).choices.find((choice) => choice.key === "hold_mail")!;
+    expect(hold.reminder).toMatchObject({ ruleKey: "template:hold-mail", title: "Hold the mail" });
+    expect(await remindAboutMail(null, form({ planId, option: "hold_mail" }))).toEqual({ ok: true });
+    expect((await mail()).map((task) => task.ruleKey)).toEqual(["template:hold-mail"]);
+
+    // A trip too long for a hold: the reminder to forward the mail takes that to-do over, with its day and its words.
+    const [long] = await t.db
+      .insert(schema.plans)
+      .values({ ownerId: lydia.id, template: "trip", title: "Two months away", origin: HOME, tz: HOME.tz, startDate: addDays(today(), 60), endDate: addDays(today(), 120), dateStatus: "fixed" })
+      .returning();
+    await t.db.insert(schema.tasks).values({ planId: long.id, kind: "todo", title: "Hold the mail", dueDate: addDays(today(), 57), source: "template", ruleKey: "template:hold-mail" });
+    const forward = mailFor(await load(long.id), lydia).choices.find((choice) => choice.key === "premium_forwarding")!;
+    expect(forward.reminder).toBeNull();
+    expect(forward.remindOn).toBe(addDays(today(), 46));
+    expect(await remindAboutMail(null, form({ planId: long.id, option: "premium_forwarding" }))).toEqual({ ok: true });
+    const after = await t.db.select().from(schema.tasks).where(eq(schema.tasks.planId, long.id));
+    expect(after).toEqual([expect.objectContaining({ ruleKey: "template:hold-mail", title: "Set up mail forwarding with USPS", dueDate: addDays(today(), 46), done: false })]);
+    expect(mailFor(await load(long.id), lydia).choices.find((choice) => choice.key === "premium_forwarding")!.reminder).toMatchObject({ id: after[0].id });
+    // Something else altogether (seeing what arrives at home) is a to-do of its own.
+    expect(await remindAboutMail(null, form({ planId: long.id, option: "informed_delivery" }))).toEqual({ ok: true });
+    expect((await t.db.select().from(schema.tasks).where(eq(schema.tasks.planId, long.id))).map((task) => task.ruleKey).sort()).toEqual(["send-ahead:mail:informed_delivery", "template:hold-mail"]);
   });
 
   it("refuses an option that has nothing to arrange", async () => {
