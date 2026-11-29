@@ -250,7 +250,7 @@ export function SavePasteButton() {
 }
 
 /** The form to check and save: what was found (or what the search knows), every field hers to fix. */
-export function SaveCheck() {
+export function SaveCheck({ noPaste = false }: { /** True where there is no confirmation to paste instead (a stay with family). */ noPaste?: boolean }) {
   const flow = useFlow();
   const found = flow.found;
   const failed = flow.saved && !flow.saved.result.ok ? flow.saved.result : null;
@@ -286,7 +286,7 @@ export function SaveCheck() {
           </p>
         ) : null}
       </form>
-      {flow.editing ? null : (
+      {flow.editing || noPaste ? null : (
         <div className="mt-5 flex">
           <Button kind="soft" icon={ClipboardPaste} onClick={flow.startOver}>
             {found?.face === "found" ? "Paste a different one" : "Paste the confirmation instead"}
@@ -298,11 +298,11 @@ export function SaveCheck() {
 }
 
 /** The one main button of the two checking faces. */
-export function SaveButton() {
+export function SaveButton({ label }: { /** Instead of "Save the booking", where nothing was booked (a stay with family). */ label?: string }) {
   const flow = useFlow();
   return (
     <Button kind="primary" size="main" type="submit" form={flow.formId} busy={flow.saving} busyLabel="Saving…">
-      {flow.editing ? "Save the changes" : "Save the booking"}
+      {flow.editing ? "Save the changes" : (label ?? "Save the booking")}
     </Button>
   );
 }

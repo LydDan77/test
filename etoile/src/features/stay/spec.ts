@@ -407,7 +407,8 @@ export const staySpec: KindSpec<"lodging"> = {
       if (type !== "family_home") return null;
       return booking && isSettled(booking)
         ? { title: "Change this stay.", lead: "Fix what changed, then save." }
-        : { title: "Where are you staying?", lead: "Whose place it is, the address and the days you’ll be there. That’s all we need." };
+        : // Nothing was booked and no confirmation exists: the button and the way out say so too.
+          { title: "Where are you staying?", lead: "Whose place it is, the address and the days you’ll be there. That’s all we need.", save: "Save where we’re staying", noPaste: true };
     },
     form,
 

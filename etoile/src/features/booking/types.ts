@@ -319,7 +319,7 @@ export type KindSpec<K extends SearchKind = SearchKind> = {
      * booked. … Only the confirmation number is a must." does not fit (a stay with family has
      * no confirmation at all). Null, or left out, for the usual words.
      */
-    typedWords?: (target: FlowTarget | null, booking: Booking | null, ctx: FlowContext) => { title: string; lead: string } | null;
+    typedWords?: (target: FlowTarget | null, booking: Booking | null, ctx: FlowContext) => { title: string; lead: string; /** The main button, when "Save the booking" does not fit. */ save?: string; /** True when there is no confirmation to paste instead. */ noPaste?: boolean } | null;
     /** The fields to check and save, already holding what the search knows (or the booking, when changing one). */
     form: (target: FlowTarget | null, booking: Booking | null, ctx: FlowContext) => FormSpec;
     /** A pasted confirmation, read, as values for those fields. */

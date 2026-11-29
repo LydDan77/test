@@ -221,9 +221,9 @@ async function BookingToolScreen({ kind, params, searchParams, include, extra }:
             {...bar}
             title={typedWords?.title ?? (editing ? "Change this booking." : "Tell us what you booked.")}
             lead={typedWords?.lead ?? (editing ? "Fix what changed, then save." : "Fill in what’s on your confirmation. Only the confirmation number is a must.")}
-            action={<SaveButton />}
+            action={<SaveButton label={typedWords?.save} />}
           >
-            <SaveCheck />
+            <SaveCheck noPaste={typedWords?.noPaste} />
           </FlowScaffold>
         }
         failure={
