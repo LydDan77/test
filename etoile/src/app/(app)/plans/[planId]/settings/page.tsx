@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { SettingsLoading, TripSettings, TripSettingsChange, readChange } from "@/features/plans/settings";
 import { loadPlanView } from "@/features/plans/view";
 import { requireUser } from "@/lib/auth";
+import { requestOrigin } from "@/lib/guest";
 import { requestNow } from "@/lib/request";
 
 export const metadata: Metadata = { title: "Trip settings" };
@@ -25,7 +26,8 @@ async function Loaded({ params, searchParams }: Pick<PageProps<"/plans/[planId]/
   // Not theirs, or not there: the not-found page.
   const view = await loadPlanView(user, planId, { now });
   const change = readChange(query.change);
+  const origin = await requestOrigin();
   // A work trip has no budget of its own: that question is not asked.
-  if (change && !(change === "budget" && view.plan.template === "work" && view.plan.workMode !== "event")) return <TripSettingsChange view={view} change={change} />;
-  return <TripSettings view={view} saved={readChange(query.saved)} />;
+  if (change && !(change === "budget" && view.plan.template === "work" && view.plan.workMode !== "event")) return <TripSettingsChange view={view} change={change} origin={origin} />;
+  return <TripSettings view={view} saved={readChange(query.saved)} origin={origin} />;
 }

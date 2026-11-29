@@ -2,7 +2,7 @@
 // (the confirmation code, the price). Server-side; no React.
 
 import type { Person } from "@/db/schema";
-import type { Proposal, ProposalField } from "@/lib/booking";
+import { CONFIRMATION_CURRENCIES, type Proposal, type ProposalField } from "@/lib/booking";
 import { formatMoney, minorUnitDigits, parseMoneyInput, placeRefSchema, type Money, type PlaceRef } from "@/lib/domain";
 import { compareDates, formatDate, isLocalDate, utcToZoned, zonedToUtc, type InstantInput } from "@/lib/time";
 import type { BookingView, FieldSpec, FormValues } from "../types";
@@ -133,16 +133,71 @@ export function priceField(currency: string): FieldSpec {
   return { type: "money", name: "price", label: "What did it cost?", optional: true, currency, hint: "We’ll add it under Money." };
 }
 
-/** The price a form sent, or null when it was left empty. A sentence under the field when it is not one amount. */
+/**
+ * The currency a price field's amount is in: the one carried beside it ("priceCurrency": what
+ * the pasted confirmation said, or what the booking already holds), else the plan's own. Only
+ * a currency the reader knows, or the plan's, is believed: the browser sends this.
+ */
+export function priceCurrencyOf(values: FormValues, planCurrency: string): string {
+  const sent = (values.priceCurrency ?? "").trim().toUpperCase();
+  return sent && (sent === planCurrency || (CONFIRMATION_CURRENCIES as readonly string[]).includes(sent)) ? sent : planCurrency;
+}
+
+/**
+ * The price a form sent, or null when it was left empty. A sentence under the field when it is
+ * not one amount. It is read in the currency carried beside it (finding T2: a total in euros
+ * was saved as the same number of dollars), which is the plan's own unless the form says.
+ */
 export function readPrice(values: FormValues, currency: string, errors: Record<string, string>): Money | null {
   const text = (values.price ?? "").trim();
   if (!text) return null;
-  const money = parseMoneyInput(text, currency);
+  const money = parseMoneyInput(text, priceCurrencyOf(values, currency));
   if (!money || money.amount < 0) {
     errors.price = "Enter one amount, like 412.80.";
     return null;
   }
   return money;
+}
+
+/**
+ * "Who paid?", beside the price, when more than one grown-up is on the plan (finding T5: a
+ * friend's own flight was put down as paid by the organizer, so Money said the friend owed
+ * her). Null for a plan with nobody else to have paid.
+ */
+export function paidByField(view: Pick<BookingView, "data">): FieldSpec | null {
+  const adults = view.data.people.filter((person) => person.ageGroup === "adult" && person.rsvpStatus !== "no");
+  if (adults.length < 2) return null;
+  const options = [...adults.filter((person) => person.role === "organizer").map((person) => ({ value: person.id, label: "I did" })), ...adults.filter((person) => person.role !== "organizer").map((person) => ({ value: person.id, label: person.name }))];
+  return { type: "select", name: "paidBy", label: "Who paid?", optional: true, options, hint: "So Money knows who owes what." };
+}
+
+/**
+ * Who most likely paid for a booking that covers these people: the organizer when she is one
+ * of them (or nobody is named); otherwise the first grown-up among them, since a flight for
+ * Priya alone is Priya's own.
+ */
+export function likelyPayer(view: Pick<BookingView, "data">, personIds: readonly string[]): string {
+  const organizer = view.data.people.find((person) => person.role === "organizer");
+  const named = view.data.people.filter((person) => personIds.includes(person.id));
+  if (named.length === 0 || (organizer && personIds.includes(organizer.id))) return organizer?.id ?? "";
+  return (named.find((person) => person.ageGroup === "adult") ?? named[0]).id;
+}
+
+/** The payer a form sent, when it is a person of this plan; otherwise the likely one for the people it covers. */
+export function readPaidBy(values: FormValues, view: Pick<BookingView, "data">, personIds: readonly string[]): string | null {
+  const sent = (values.paidBy ?? "").trim();
+  if (sent && view.data.people.some((person) => person.id === sent)) return sent;
+  return likelyPayer(view, personIds) || null;
+}
+
+/** A price as a form's two values: the amount as she would type it, and the currency it is in. */
+export function priceValues(money: Money | null | undefined): { price: string; priceCurrency: string } {
+  return { price: moneyText(money), priceCurrency: money?.currency ?? "" };
+}
+
+/** The price on record for a booking, or null. */
+export function bookedPrice(booking: { priceAmount: number | null; priceCurrency: string | null } | null | undefined): Money | null {
+  return booking && booking.priceAmount != null && booking.priceCurrency ? { amount: booking.priceAmount, currency: booking.priceCurrency } : null;
 }
 
 /** Money as a person would type it back into the field: "412.80". */

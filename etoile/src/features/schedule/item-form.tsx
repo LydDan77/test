@@ -9,6 +9,7 @@ import { Checkbox, Segmented, Switch } from "@/components/ui/choice-inputs";
 import { DateInput, FieldFrame, FieldStack, TextArea, TextInput, TimeInput } from "@/components/ui/field";
 import { PlaceField } from "@/components/ui/place-field";
 import { RowList } from "@/components/ui/rows";
+import { useToast } from "@/components/ui/toast";
 import type { PlaceRef } from "@/lib/domain";
 import { addScheduleItem, updateScheduleItem, type ScheduleItemResult } from "./actions";
 import type { ItemFormContext } from "./model";
@@ -54,11 +55,16 @@ export function ItemForm({ context }: { context: ItemFormContext }) {
   const [mended, setMended] = useState<string[]>([]);
   const mend = (name: string) => setMended((names) => (names.includes(name) ? names : [...names, name]));
 
+  const toast = useToast();
   const [state, formAction, pending] = useActionState<ScheduleItemResult | null, FormData>(async (prev, formData) => {
     const result = await (changing ? updateScheduleItem : addScheduleItem)(prev, formData);
     setMended([]);
-    // Back to the schedule, at the day it is on, where the new row shows.
-    if (result.ok) router.push(routes.day(result.day));
+    if (result.ok) {
+      // Said once, so it is heard as well as seen (finding A6). Nothing was lit: a tick.
+      toast(changing ? "Saved." : `Added to ${context.dayLabel}.`, { mark: "tick" });
+      // Back to the schedule, at the day it is on, where the new row shows.
+      router.push(routes.day(result.day));
+    }
     return result;
   }, null);
   const failed = state && !state.ok ? state : null;

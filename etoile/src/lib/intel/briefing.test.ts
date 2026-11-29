@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PlaceRef } from "@/lib/domain";
 import { at, makeBooking, makeParty, makePerson, makePlan, makePlanData, makeTask, seg, timedItem } from "@/lib/people/testing";
 import type { PlanData } from "@/lib/plan-data";
-import { bucketRank, bucketText, buildBriefing, nearnessFactor, scoreOf, splitHeadline } from "./briefing";
+import { bucketRank, bucketText, buildBriefing, nearnessFactor, scoreOf, splitHeadline, withOneFromOutside } from "./briefing";
 import { HOME_LIMIT, NEWS_LIMIT, PLAN_HUB_LIMIT, muteKey, parseMuteKey, type BriefingItem, type BriefingStateInput, type PlanSignals } from "./briefing-types";
 import { answered, forecastDay, forecastFor, testAirports, unanswered } from "./rules/testing";
 import type { AirportStatusSignal, NewsItem, WeatherAlert } from "./signals";
@@ -504,6 +504,104 @@ describe("on the day she flies (decision 4, finding D8)", () => {
   it("the same notes four days out are not 'today'", () => {
     const briefing = build([{ data: flying(), signals: { airportStatus: answered(held, NOW) } }]);
     expect(all(briefing).some((item) => item.today)).toBe(false);
+  });
+});
+
+describe("a note from outside is never buried under the bookings still to make (finding P19)", () => {
+  const dates = { from: "2027-03-02", to: "2027-03-06" };
+  const watch: WeatherAlert = { id: "w", event: "High Wind Watch", severity: "severe", urgency: "future", certainty: "possible", headline: null, area: "Orange", startsAt: "2027-02-26T12:00:00.000Z", endsAt: "2027-03-02T21:00:00.000Z", description: null, instruction: "Fasten loose objects or shelter them in a safe place.", sender: null, isUpdate: false };
+  const alerts: PlanSignals["weatherAlerts"] = [{ key: "orlando", label: "Orlando", role: "destination", airport: null, tz: ET, dates, result: answered({ coverage: "covered", alerts: [watch] }, NOW) }];
+
+  it("an official alert in force where she goes in four days is about today: first in the list, on Home and on the trip", () => {
+    const briefing = build([{ data: busyPlan(), signals: { weatherAlerts: alerts } }]);
+    const alert = all(briefing).find((item) => item.ruleId === "W6");
+    expect(alert, "the wind watch").toBeDefined();
+    expect(alert).toMatchObject({ today: true, chore: false, section: "good_to_know", confidence: "official" });
+    expect(alert!.headline).toMatch(/^High Wind Watch in Orlando until /);
+    // Above every chore, whatever level the chores carry.
+    expect(briefing.sections[1].items[0].key).toBe(alert!.key);
+    expect(briefing.home[0].key).toBe(alert!.key);
+    expect(briefing.plans[0].top.map((item) => item.key)).toContain(alert!.key);
+    expect(briefing.plans[0].top).toHaveLength(PLAN_HUB_LIMIT);
+    // She has not left: nothing is "the one above Now".
+    expect(briefing.mostUrgent).toBeNull();
+  });
+
+  it("an alert that is only worth knowing (over before she is there) is not 'today'", () => {
+    // Two days out, and due to end the night before she arrives.
+    const twoDaysOut = new Date("2027-02-28T17:00:00Z");
+    const early: WeatherAlert = { ...watch, startsAt: "2027-02-28T12:00:00.000Z", endsAt: "2027-03-01T08:00:00.000Z" };
+    const briefing = build([{ data: busyPlan(), signals: { weatherAlerts: [{ ...alerts![0], result: answered({ coverage: "covered", alerts: [early] }, twoDaysOut) }] } }], [], twoDaysOut);
+    const alert = all(briefing).find((item) => item.ruleId === "W6");
+    expect(alert).toMatchObject({ severity: "info", today: false });
+  });
+
+  it("a forecast that is not about today still takes one of the trip's three rows and one of Home's", () => {
+    const forecast = forecastFor({ key: "orlando", label: "Orlando", tz: ET, dates }, [forecastDay("2027-03-02", { snowfall: 6, code: 75 }), forecastDay("2027-03-03")], NOW);
+    const without = build([{ data: busyPlan() }]);
+    const briefing = build([{ data: busyPlan(), signals: { forecasts: [forecast] } }]);
+    const snow = all(briefing).find((item) => item.ruleId === "W5");
+    expect(snow).toMatchObject({ today: false, confidence: "forecast" });
+    // By rank alone the three rows are all chores; the forecast takes the last of them.
+    expect(without.plans[0].top.map((item) => item.chore || item.section === "needs_you")).toEqual([true, true, true]);
+    expect(briefing.plans[0].top).toHaveLength(PLAN_HUB_LIMIT);
+    expect(briefing.plans[0].top.map((item) => item.key)).toContain(snow!.key);
+    expect(briefing.home.map((item) => item.key)).toContain(snow!.key);
+    expect(briefing.home.length).toBeLessThanOrEqual(HOME_LIMIT);
+    // The plan's next thing never gives up its place.
+    const next = briefing.sections[0].items[0];
+    expect(briefing.plans[0].top.map((item) => item.key)).toContain(next.key);
+  });
+
+  it("a holiday in the calendar and an early outlook are not what this is for", () => {
+    expect(withOneFromOutside([], [], 3)).toEqual([]);
+    const briefing = build([{ data: quietPlan() }]);
+    // Nothing from outside that belongs on Home: the lists are as rank made them.
+    expect(briefing.home.every((item) => item.confidence !== "official" && item.confidence !== "forecast")).toBe(true);
+  });
+});
+
+describe("what was read, for the honest line at the foot (decision 15, findings P6 and P9)", () => {
+  const story = (headline: string): NewsItem => ({ headline, publisher: "BBC News", link: "https://www.bbc.co.uk/news/1", publishedAt: new Date(NOW.getTime() - 3_600_000).toISOString(), sourceId: "bbc-news", kind: "general" });
+  const sources = [
+    { id: "bbc-news", name: "BBC News", ok: true, fetchedAt: NOW, stale: false },
+    { id: "skift", name: "Skift", ok: true, fetchedAt: NOW, stale: false },
+    { id: "cdc-travel-notices", name: "CDC Travelers' Health", ok: false, fetchedAt: null, stale: false },
+  ];
+  const readAt = new Date(NOW.getTime() - 20 * 60_000);
+
+  it("says which publishers answered, when, for which places, and how many headlines were found", () => {
+    const none = build([{ data: busyPlan(), signals: { news: answered({ items: [story("Cup final goes to penalties")], sources }, readAt) } }]);
+    expect(none.read).toEqual({
+      headlines: { publishers: ["BBC News", "Skift"], at: readAt.toISOString(), found: 0, places: ["Orlando"] },
+      watchingNews: true,
+      airports: { state: "no_flights" },
+    });
+    const one = build([{ data: busyPlan(), signals: { news: answered({ items: [story("Strike grounds flights at Orlando airport")], sources }, readAt) } }]);
+    expect(one.read?.headlines).toMatchObject({ found: 1 });
+  });
+
+  it("says nothing about headlines that were not read: too far out, or the news did not answer", () => {
+    expect(build([{ data: quietPlan() }]).read).toEqual({ headlines: null, watchingNews: false, airports: { state: "no_flights" } });
+    const down = build([{ data: busyPlan(), signals: { news: unanswered() } }]);
+    expect(down.read).toMatchObject({ headlines: null, watchingNews: true });
+    expect(down.unavailable).toContain("News");
+    expect(build([]).read).toEqual({ headlines: null, watchingNews: false, airports: { state: "no_flights" } });
+  });
+
+  it("says whether the FAA was asked: not without a flight, later with one saved, now with one inside a day", () => {
+    const data = busyPlan();
+    const lydia = data.people.find((person) => person.role === "organizer")!;
+    const flight = makeBooking(data.plan.id, "flight", { tripType: "one_way", segments: [seg("AS 1054", "SEA", "2027-03-02T10:00", "MCO", "2027-03-02T18:30")] }, { id: `${data.plan.id}-flight`, personIds: [lydia.id], confirmationCode: "ABC123" });
+    const flying = { ...data, bookings: [...data.bookings, flight] };
+    expect(build([{ data: flying }]).read?.airports).toEqual({ state: "later" });
+    const travelDay = new Date("2027-03-02T14:00:00Z");
+    const quiet: AirportStatusSignal = { feedUpdatedAt: travelDay.toISOString(), airports: [] };
+    const asked = build([{ data: flying, signals: { airportStatus: answered(quiet, travelDay) } }], [], travelDay);
+    expect(asked.read?.airports).toEqual({ state: "now", codes: ["SEA", "MCO"], at: travelDay.toISOString() });
+    // Asked, and no answer: still "now", with no time to give.
+    const silent = build([{ data: flying, signals: { airportStatus: unanswered() } }], [], travelDay);
+    expect(silent.read?.airports).toEqual({ state: "now", codes: ["SEA", "MCO"], at: null });
   });
 });
 

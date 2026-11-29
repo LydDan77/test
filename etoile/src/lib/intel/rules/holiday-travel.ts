@@ -49,7 +49,10 @@ function mayCaution(advice: HolidayDayAdvice): boolean {
   return advice.published !== null || advice.evidence === "multi-year" || advice.evidence === "single-year";
 }
 
-const RULES_AS_OF = `${HOLIDAY_RULES_VERSION}T00:00:00.000Z`;
+// The day the table was last revised, at noon UTC so that it is that same day wherever it is
+// read (midnight UTC is the evening before in the Americas: "Nov 25" for a table of Nov 26).
+// It is a revision, not a reading: sources that use it say so (`revised`).
+const RULES_AS_OF = `${HOLIDAY_RULES_VERSION}T12:00:00.000Z`;
 const CALM_ROLES = new Set(["holiday", "eve", "mid-weekend"]);
 
 type Candidate = { advice: HolidayDayAdvice; ruleId: RuleItem["ruleId"]; severity: BriefingSeverity; travelling: boolean };
@@ -127,7 +130,7 @@ export function holidayTravelRule(facts: HolidayTravelInput): RuleItem[] {
       directness: day.flights.length > 0 ? "booking" : "place",
       confidence: "rule",
       confidenceFactor: confidenceFactor(advice),
-      source: { name: words.sourceName, url: null, asOf: RULES_AS_OF, stale: false, credit: null },
+      source: { name: words.sourceName, url: null, asOf: RULES_AS_OF, stale: false, credit: null, revised: true },
     };
     const rank = SEVERITY_RANK[severity] * 10 + (day.leg === "stay" ? 0 : 1);
     const seen = byDate.get(day.date);
@@ -189,7 +192,7 @@ export function betterFlightDayRule(facts: BetterDayInput): RuleItem[] {
       confidence: "rule",
       confidenceFactor: planned.published || evidence === "multi-year" ? 0.9 : evidence === "single-year" ? 0.8 : 0.7,
       action: appAction("Look at flights", planHref(plan.id, "flights")),
-      source: { name: planned.published?.label ?? "Holiday travel patterns", url: null, asOf: RULES_AS_OF, stale: false, credit: null },
+      source: { name: planned.published?.label ?? "Holiday travel patterns", url: null, asOf: RULES_AS_OF, stale: false, credit: null, revised: true },
     });
   }
   return items;

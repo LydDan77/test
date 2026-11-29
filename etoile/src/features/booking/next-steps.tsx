@@ -9,9 +9,10 @@ import { dismissNextStep, takeNextStep, type NextStepResult } from "./actions";
 import { iconFor } from "./icons";
 import type { IconName } from "./types";
 
-// What to do next, offered right where a booking was saved: each step already filled in, with
-// one button to take it and one to say it is not needed (which is remembered). They are
-// suggestions, so every card is white and every button soft: nothing here takes the glow.
+// What follows from a tool, offered on its own screen: two steps at most, each already filled
+// in, with one button to take it. A step for a whole tool (the car) also has "No car needed",
+// which is a real answer and is kept. They are suggestions, so every card is white and every
+// button soft: nothing here takes the glow.
 
 export type StepCard = {
   ruleKey: string;
@@ -22,6 +23,8 @@ export type StepCard = {
   actionLabel: string;
   /** A reminder stays on this screen; the others open their tool. */
   stays: boolean;
+  /** The words of its second button, when "not needed" is a real answer for it ("No car needed"). Left out, there is none. */
+  notNeeded?: string;
 };
 
 function StepButtons({ planId, step, onDone }: { planId: string; step: StepCard; onDone: (said: string) => void }) {
@@ -29,12 +32,13 @@ function StepButtons({ planId, step, onDone }: { planId: string; step: StepCard;
   // proposed, this card is gone with it, and an effect here would never get to run.
   const [taken, take, taking] = useActionState<NextStepResult | null, FormData>(async (previous, formData) => {
     const result = await takeNextStep(previous, formData);
-    if (result.ok && result.done === "reminder") onDone("It’s on your list for this trip. We’ll remind you.");
+    // Only what is true: the app sends nothing, it shows the to-do in Heads up when its day is near.
+    if (result.ok && result.done === "reminder") onDone("It’s on your list for this trip. Heads up will show it when the day is near.");
     return result;
   }, null);
   const [waved, wave, waving] = useActionState<NextStepResult | null, FormData>(async (previous, formData) => {
     const result = await dismissNextStep(previous, formData);
-    if (result.ok && result.done === "dismissed") onDone("Okay. We won’t suggest that again.");
+    if (result.ok && result.done === "dismissed") onDone("Okay. It’s off the list for this trip.");
     return result;
   }, null);
   const failed = taken && !taken.ok ? taken : waved && !waved.ok ? waved : null;
@@ -48,13 +52,15 @@ function StepButtons({ planId, step, onDone }: { planId: string; step: StepCard;
             {step.actionLabel}
           </Button>
         </form>
-        <form action={wave}>
-          <input type="hidden" name="planId" value={planId} />
-          <input type="hidden" name="ruleKey" value={step.ruleKey} />
-          <Button type="submit" kind="outline" busy={waving} busyLabel="One moment…" aria-label={`Not needed: ${step.sentence}`}>
-            Not needed
-          </Button>
-        </form>
+        {step.notNeeded ? (
+          <form action={wave}>
+            <input type="hidden" name="planId" value={planId} />
+            <input type="hidden" name="ruleKey" value={step.ruleKey} />
+            <Button type="submit" kind="outline" busy={waving} busyLabel="One moment…">
+              {step.notNeeded}
+            </Button>
+          </form>
+        ) : null}
       </div>
       {failed ? (
         <p role="alert" className="text-15 text-ink">

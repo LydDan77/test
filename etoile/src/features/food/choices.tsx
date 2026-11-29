@@ -12,9 +12,10 @@ import type { MealSort } from "./meals";
 
 // The two parts of Food's own screens that a person presses.
 //
-//   <MealChoices>   the ways to feed a night, as big rows. One tap: a delivery becomes a planned
-//                   order and its search opens; "We're cooking" settles the night; a table and
-//                   "Someone's bringing it" open their short form.
+//   <MealChoices>   the ways to feed a night, as big rows. A delivery, a table and "Someone's
+//                   bringing it" open their own step (nothing is saved by looking); "We're
+//                   cooking" is an answer in itself and settles the night in one tap.
+//   <PlanMealButton> "Plan the groceries": the press that puts an order on the trip.
 //   <MealForm>      that short form, with its one main button.
 
 const ICONS: Record<MealSort, LucideIcon> = { delivered: Bike, groceries: ShoppingBasket, catering: Store, table: Utensils, cooking: ChefHat, bringing: Gift };
@@ -50,6 +51,31 @@ export function MealChoices({ planId, night, choices }: { planId: string; night:
         {failed?.error ?? ""}
       </p>
     </div>
+  );
+}
+
+/**
+ * "Plan the groceries": the one button of the step where she has looked at an order and says
+ * yes to it. Only this press puts the order on the trip (finding F34: a tap to look at
+ * "Groceries delivered" used to add a thing left by itself).
+ */
+export function PlanMealButton({ planId, night, sort, children }: { planId: string; night: string; sort: "delivered" | "groceries" | "catering"; children: string }) {
+  const [state, action, pending] = useActionState<MealResult | null, FormData>(planMeal, null);
+  const failed = state && !state.ok ? state : null;
+  return (
+    <form action={action} className="flex flex-col gap-2">
+      <input type="hidden" name="planId" value={planId} />
+      <input type="hidden" name="night" value={night} />
+      <input type="hidden" name="sort" value={sort} />
+      <Button kind="primary" size="main" type="submit" busy={pending} busyLabel="Adding it…">
+        {children}
+      </Button>
+      {failed ? (
+        <p role="alert" className="text-15 text-ink">
+          {failed.error}
+        </p>
+      ) : null}
+    </form>
   );
 }
 

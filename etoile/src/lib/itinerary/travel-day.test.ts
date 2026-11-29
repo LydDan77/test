@@ -13,7 +13,7 @@ describe("leave by", () => {
 
   it("works backward from the flight and shows its arithmetic, as the product spec writes it", () => {
     const result = leaveBy(flight, { driveMinutes: 25 }, { flightLabel: "AS 1054" });
-    expect(result.sentence).toBe("Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive.");
+    expect(result.sentence).toBe("Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive, 5 minutes to spare.");
     expect(result.timeText).toBe("3:40 AM");
     expect(result.at).toEqual(at("2026-12-19T03:40", LA));
     expect(result.label).toBe("Leave home by");
@@ -37,7 +37,7 @@ describe("leave by", () => {
     ]);
     // Rounded down to five minutes: "about", and never later than the arithmetic.
     expect(result.timeText).toBe("1:20 AM");
-    expect(result.sentence).toBe("Leave by about 1:20 AM: 6:10 AM flight, 4 hours at the airport, 43 minutes' drive (25 minutes on a normal day).");
+    expect(result.sentence).toBe("Leave by about 1:20 AM: 6:10 AM flight, 4 hours at the airport, 43 minutes' drive (25 minutes on a normal day), 5 minutes to spare.");
   });
 
   it("can leave the day before, with no cushion, and for an hour's drive", () => {
@@ -54,7 +54,7 @@ describe("leave by", () => {
   });
 
   it("writes times the way the person chose, and guards against odd inputs", () => {
-    expect(leaveBy(flight, { driveMinutes: 25 }, { wording: { style: "24h" } }).sentence).toBe("Leave by about 0340: 0610 flight, 2 hours at the airport, 25 minutes' drive.");
+    expect(leaveBy(flight, { driveMinutes: 25 }, { wording: { style: "24h" } }).sentence).toBe("Leave by about 0340: 0610 flight, 2 hours at the airport, 25 minutes' drive, 5 minutes to spare.");
     const odd = leaveBy(flight, { driveMinutes: -10, roadFactor: 0, airportLeadMinutes: -5 });
     expect(odd.steps.map((s) => s.minutes)).toEqual([null, 0, 0, 5]);
     expect(leaveBy(flight, { driveMinutes: 25 }, { fromHome: false }).label).toBe("Leave for the airport by");
@@ -99,7 +99,7 @@ describe("the travel day", () => {
       ["event", "5:00 PM", "Call the office"],
       ["event", "6:30 PM", "Welcome dinner"],
     ]);
-    expect(day.steps[0].detail).toBe("Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive.");
+    expect(day.steps[0].detail).toBe("Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive, 5 minutes to spare.");
     expect(day.leaveBy?.steps).toHaveLength(4);
     expect(day.leaveBy?.steps[0].label).toBe("AS 1054 leaves");
     // Each step is in the time of the place where it happens.

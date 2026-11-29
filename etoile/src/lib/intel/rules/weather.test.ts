@@ -34,8 +34,9 @@ describe("typical weather, while no forecast reaches the dates", () => {
       subject: "weather:typical",
       category: "weather",
       severity: "info",
-      headline: "Orlando in mid-December: typically 72° / 52°, rain on about 2 days in 9.",
-      detail: "From the same dates in 10 past years. A forecast takes over about two weeks ahead.",
+      headline: "Orlando is usually about 72° by day in mid-December.",
+      detail: "About 52° at night, and it usually rains on about 2 days in 9. A forecast takes over about two weeks ahead.",
+      explain: "Your dates are too far off for a forecast, so this is what the weather usually does there on those dates, from the same dates in 10 past years.",
       confidence: "forecast",
       confidenceFactor: 0.5,
       source: { name: "Open-Meteo", asOf: fetched.toISOString(), credit: "Weather data by Open-Meteo.com", stale: false },
@@ -55,11 +56,11 @@ describe("typical weather, while no forecast reaches the dates", () => {
     expect(run(trip(), "2026-12-04T18:00:00Z", { typicalWeather: typical })).toEqual([]);
   });
 
-  it("says 'mostly dry' and 'rain or snow' when that is what the figures say", () => {
+  it("says it rarely rains, or that it rains or snows, when that is what the figures say", () => {
     const dry = run(trip(), "2026-11-26T18:00:00Z", { typicalWeather: answered({ ...TYPICAL, typicalWetDays: 0 }, new Date("2026-11-26T15:00:00Z")) });
-    expect(dry[0].headline).toBe("Orlando in mid-December: typically 72° / 52°, mostly dry.");
+    expect(dry[0]).toMatchObject({ headline: "Orlando is usually about 72° by day in mid-December.", detail: "About 52° at night, and it rarely rains then. A forecast takes over about two weeks ahead." });
     const cold = run(trip(), "2026-11-26T18:00:00Z", { typicalWeather: answered({ ...TYPICAL, high: 30, low: 18, typicalWetDays: 1 }, new Date("2026-11-26T15:00:00Z")) });
-    expect(cold[0].headline).toBe("Orlando in mid-December: typically 30° / 18°, rain or snow on about 1 day in 9.");
+    expect(cold[0]).toMatchObject({ headline: "Orlando is usually about 30° by day in mid-December.", detail: "About 18° at night, and it usually rains or snows on about 1 day in 9. A forecast takes over about two weeks ahead." });
   });
 });
 

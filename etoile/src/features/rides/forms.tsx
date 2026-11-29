@@ -8,7 +8,7 @@ import { Button, type ButtonKind, type ButtonSize } from "@/components/ui/button
 import { ChoiceRow } from "@/components/ui/rows";
 import { Fields } from "@/features/booking/fields";
 import type { FieldSpec, FormValues } from "@/features/booking/types";
-import { removeRide, settleRides, startCar, theyHaveIt, type RideResult } from "./actions";
+import { keepRide, removeRide, settleRides, startCar, theyHaveIt, type RideResult } from "./actions";
 
 // The parts of Rides that answer a press: the big choices of "Choose rides", and a form with
 // its one main button (who drives and when; a ride for another moment).
@@ -153,6 +153,40 @@ export function RideChoices({ planId, rideKey, choices, current }: { planId: str
           <AnswerRow key={choice.how} planId={planId} rideKey={rideKey} choice={choice} selected={selected} />
         );
       })}
+    </div>
+  );
+}
+
+// --- a ride nobody counts on any more ---------------------------------------------------------------
+
+/** "Take it off" and "Keep it", for a pickup whose people said they no longer need it. */
+export function OrphanAnswers({ planId, rideKey, who, first }: { planId: string; rideKey: string; /** "Paul and Renée", for the buttons' own names. */ who: string; /** True for the first such card on the screen: its "Take it off" is the filled button. */ first: boolean }) {
+  const [removed, remove, removing] = useRideAction(removeRide);
+  const [kept, keep, keeping] = useRideAction(keepRide);
+  const failed = removed && !removed.result.ok ? removed.result : kept && !kept.result.ok ? kept.result : null;
+  const ids = (
+    <>
+      <input type="hidden" name="planId" value={planId} />
+      <input type="hidden" name="ride" value={rideKey} />
+    </>
+  );
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        <form action={remove}>
+          {ids}
+          <Button type="submit" kind={first ? "primary" : "soft"} icon={Trash2} busy={removing} busyLabel="Taking it off…" aria-label={`Take it off: the ride for ${who}`}>
+            Take it off
+          </Button>
+        </form>
+        <form action={keep}>
+          {ids}
+          <Button type="submit" kind="soft" busy={keeping} busyLabel="Saving…" aria-label={`Keep it: the ride for ${who}`}>
+            Keep it
+          </Button>
+        </form>
+      </div>
+      {failed ? <Problem>{failed.error}</Problem> : null}
     </div>
   );
 }

@@ -21,7 +21,7 @@ describe("the travel day of a flight just after midnight", () => {
   it("puts 'Leave home' on the evening before, and says which flight it is for", () => {
     const friday = lines("2026-12-18");
     expect(friday.steps.map((s) => `${s.timeText} ${s.title}`)).toEqual(["10:00 PM Leave home"]);
-    expect(friday.steps[0].detail).toBe("Leave by about 10:00 PM: 12:30 AM flight, 2 hours at the airport, 25 minutes' drive. AS 100 leaves Sat Dec 19.");
+    expect(friday.steps[0].detail).toBe("Leave by about 10:00 PM: 12:30 AM flight, 2 hours at the airport, 25 minutes' drive, 5 minutes to spare. AS 100 leaves Sat Dec 19.");
     expect(friday.leaveBy?.timeText).toBe("10:00 PM");
   });
 
@@ -37,7 +37,7 @@ describe("the travel day of a flight just after midnight", () => {
     const morning = makeBooking(plan.id, "flight", { tripType: "one_way", segments: [seg("AS 1054", "SEA", "2026-12-19T06:10", "MCO", "2026-12-19T14:41")] }, { personIds: [me.id] });
     const day = travelDay({ ...data, bookings: [morning] }, { personId: me.id }, "2026-12-19", { driveMinutes: 25 });
     expect(day.steps.map((s) => `${s.timeText} ${s.title}`)).toEqual(["3:40 AM Leave home", "6:10 AM AS 1054 leaves SEA", "2:41 PM Land at MCO"]);
-    expect(day.steps[0].detail).toBe("Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive.");
+    expect(day.steps[0].detail).toBe("Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive, 5 minutes to spare.");
     expect(day.steps[1].detail).toBeNull();
     expect(day.leaveBy?.timeText).toBe("3:40 AM");
     expect(travelDay({ ...data, bookings: [morning] }, { personId: me.id }, "2026-12-18", { driveMinutes: 25 }).steps).toEqual([]);

@@ -3,6 +3,7 @@
 import { Check, Download, Send, Share } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, ButtonPair, RoundButton } from "@/components/ui/button";
+import { copyText } from "@/components/ui/copy-text";
 import { markHeadsUpDone } from "@/features/heads-up/actions";
 
 // "Send it to the family": the one button of Your sky (DESIGN.md section 7, "Your sky").
@@ -88,31 +89,6 @@ function pictureOf(src: string): Promise<Blob> {
     pictures.set(src, drawing);
   }
   return drawing;
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the old way: clipboard access can be refused on a page without focus.
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const done = document.execCommand("copy");
-    area.remove();
-    return done;
-  } catch {
-    return false;
-  }
 }
 
 /* ---------- the button ---------- */

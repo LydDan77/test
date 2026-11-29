@@ -100,6 +100,18 @@ export type RideSubject = {
   canHoldAnswer: boolean;
   /** For a ride that meets no flight: what it is called ("Dinner out"). */
   title: string | null;
+  /**
+   * For a ride that was arranged to meet a landing which no longer counts on it (the guests
+   * said they have their own ride, or their flight is gone): what happened, said plainly, so
+   * she can take the pickup off or keep it (finding F5). Null for every other ride.
+   */
+  orphan: { why: string } | null;
+  /**
+   * True when the time on record no longer fits the flight it meets: a pickup before they land
+   * (or long after), a drive to the airport after the flight has gone. The flight was changed
+   * after the ride was arranged.
+   */
+  timeOff: boolean;
 };
 
 export type DriverChoice = {
@@ -125,6 +137,10 @@ export type RidesModel = {
   nextOpen: RideSubject | null;
   /** How many arrivals are waiting for a choice. */
   openCount: number;
+  /** Rides arranged for people who no longer count on them, soonest first: each asks "take it off, or keep it?". */
+  orphans: RideSubject[];
+  /** Flights home (not yet gone) that nobody has chosen a ride for. */
+  backToChoose: RideSubject[];
   /** A car that was chosen and is not booked yet, soonest first. */
   toReserve: RideSubject[];
   /**
@@ -272,6 +288,11 @@ function subjectOfRows(view: RidesView, direction: "arrival" | "departure", unso
   const pickupBecause = pickupAt && suggested && pickupAt.at === suggested.at ? because : null;
 
   const driverRow = rows.find((row) => row.ride.driver)?.ride.driver ?? null;
+  // The time on record against the flight as it stands now (it may have been changed since).
+  const firstAt = dated[0]?.at ? Date.parse(dated[0].at.at) : null;
+  const lastAt = dated.length > 0 && dated[dated.length - 1].at ? Date.parse((dated[dated.length - 1].at as ZonedInstant).at) : null;
+  const recordedAt = details?.pickupAt ? Date.parse(details.pickupAt.at) : null;
+  const timeOff = recordedAt !== null && !over && (landing ? lastAt !== null && (recordedAt < lastAt || recordedAt - lastAt > 2 * 60 * MINUTE) : firstAt !== null && recordedAt >= firstAt);
   const leaveAt = landing && pickupAt && stay ? { at: new Date(floorTo(Date.parse(pickupAt.at) - (drive ?? TIMINGS.defaultDriveMinutes) * MINUTE, 5)).toISOString(), tz: stay.tz } : null;
   const tight = rows.map((row) => row.ride.seatCheck).find((check) => check && check.ok === false);
 
@@ -304,6 +325,8 @@ function subjectOfRows(view: RidesView, direction: "arrival" | "departure", unso
     rental: sharedRental(view, personIds),
     canHoldAnswer: rows.every((row) => row.arrivalId !== null),
     title: null,
+    orphan: null,
+    timeOff,
   };
 }
 
@@ -341,6 +364,23 @@ function subjectOfRide(view: RidesView, ride: Booking, now: Date): RideSubject {
   const personal = details?.rideType === "personal_pickup";
   const how: RideHow = driver ? "pickup" : personal || !details?.rideType ? "undecided" : "car";
   const over = pickupAt !== null && Date.parse(pickupAt.at) < now.getTime();
+  // Arranged to meet a landing, and no landing on the board is met by it any more.
+  const arrivalIds = details?.arrivalIds ?? [];
+  let orphan: RideSubject["orphan"] = null;
+  if (arrivalIds.length > 0) {
+    const rows = [...view.people.board.arrivals.rows, ...view.people.board.departures.rows].filter((row) => row.arrivalId !== null && arrivalIds.includes(row.arrivalId));
+    const states = rows.map((row) => row.ride.state);
+    const gone = rows.length === 0 || rows.every((row) => row.status.value === "cancelled" || row.mode !== "flight");
+    orphan = {
+      why: gone
+        ? "Their flight is no longer on the plan."
+        : states.every((state) => state === "own_car" || state === "not_needed" || state === "driving" || state === "already_here")
+          ? "They said they’ve got their own ride."
+          : states.every((state) => state === "rental_car")
+            ? "They’re riding in the rental car now."
+            : "Another ride was chosen for them since.",
+    };
+  }
   return {
     key: subjectKeyOfRide(ride.id),
     direction: "other",
@@ -370,6 +410,8 @@ function subjectOfRide(view: RidesView, ride: Booking, now: Date): RideSubject {
     rental: null,
     canHoldAnswer: true,
     title: ride.title,
+    orphan,
+    timeOff: false,
   };
 }
 
@@ -400,10 +442,13 @@ export function ridesModel(view: RidesView): RidesModel {
   const linked = new Set([...board.arrivals.rows, ...board.departures.rows].map((row) => row.ride.rideBookingId).filter((id): id is string => id !== null));
   const loose = view.data.bookings.filter((booking) => booking.kind === "ride" && booking.status !== "cancelled" && booking.status !== "not_needed" && !linked.has(booking.id));
   const placeholders = loose.filter(isPlaceholder);
-  const others = loose
+  const made = loose
     .filter((booking) => !isPlaceholder(booking))
     .map((booking) => subjectOfRide(view, booking, view.now))
     .sort((a, b) => (a.pickupAt && b.pickupAt ? Date.parse(a.pickupAt.at) - Date.parse(b.pickupAt.at) : a.pickupAt ? -1 : b.pickupAt ? 1 : 0));
+  // A pickup whose people no longer count on it is asked about; once its time has passed it is only a line of the list.
+  const orphans = made.filter((subject) => subject.orphan !== null && !subject.over);
+  const others = made.filter((subject) => subject.orphan === null || subject.over);
 
   const open = arrivals.filter((subject) => subject.open);
   const toReserve = [...arrivals, ...departures, ...others].filter((subject) => subject.how === "car" && !subject.settled && !subject.over);
@@ -417,11 +462,13 @@ export function ridesModel(view: RidesView): RidesModel {
     byRoad,
     nextOpen: open[0] ?? null,
     openCount: open.length,
+    orphans,
+    backToChoose: departures.filter((subject) => subject.how === "undecided" && !subject.over),
     toReserve,
     placeholders,
     hasArrivals: arrivals.length > 0,
     arrivalsChosen: arrivals.length > 0 && open.length === 0,
-    allSettled: open.length === 0 && toReserve.length === 0 && waiting.length === 0 && placeholders.length === 0,
+    allSettled: open.length === 0 && toReserve.length === 0 && waiting.length === 0 && placeholders.length === 0 && orphans.length === 0,
   };
 }
 
@@ -432,7 +479,7 @@ export function ridesModel(view: RidesView): RidesModel {
  */
 export function findSubject(view: RidesView, model: RidesModel, key: string | null | undefined): RideSubject | null {
   if (!key || key.length > 2000) return null;
-  const known = [...model.arrivals, ...model.departures, ...model.others].find((subject) => subject.key === key);
+  const known = [...model.arrivals, ...model.departures, ...model.others, ...model.orphans].find((subject) => subject.key === key);
   if (known) return known;
   if (key.startsWith("ride:")) return null;
   const wanted = unique(key.split("~"));

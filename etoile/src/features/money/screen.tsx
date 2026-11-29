@@ -114,6 +114,8 @@ export function MoneyScreen({ screen }: { screen: Screen }) {
   return (
     <MoneyFlow
       screen={screen}
+      // A list she reads and comes back to: on a computer it keeps the rail and the 720 column (finding D13).
+      layout="list"
       back="trip"
       title={model.sentence.title}
       lead={model.sentence.lead ?? undefined}
@@ -154,7 +156,7 @@ export function MoneyScreen({ screen }: { screen: Screen }) {
 
       {model.costs.length > 0 ? (
         <Section aria-labelledby="h-costs">
-          <SectionHead id="h-costs" title="Costs" note={`${model.costs.length}`} />
+          <SectionHead id="h-costs" title="Costs" note={`${model.costs.length} ${model.costs.length === 1 ? "cost" : "costs"}`} />
           <RowList as="ul" aria-labelledby="h-costs">
             {first.map((cost) => (
               <Cost key={cost.id} cost={cost} />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { BriefingItem, BriefingSection, BriefingSource } from "@/lib/intel/briefing-types";
-import { ageWords, canMute, canPutAway, FOLDED_SHOWS, KIND_NOTES, kindNotesFirst, leadSentence, putAwayWord, shownBeforeFold, sourceWords, toolOfNote } from "./words";
+import type { BriefingItem, BriefingRead, BriefingSection, BriefingSource } from "@/lib/intel/briefing-types";
+import { ageWords, canMute, canPutAway, FOLDED_SHOWS, foldWords, groupsOf, KIND_NOTES, kindNotesFirst, leadSentence, putAwayWord, readLines, shownBeforeFold, somethingIsFolded, sourceWords, toolOfNote, whyWords } from "./words";
 
 const TZ = "America/Chicago";
 const NOW = new Date("2026-11-26T20:41:00Z"); // Thu Nov 26, 2:41 PM in Minneapolis
@@ -9,18 +9,124 @@ const source = (fields: Partial<BriefingSource>): BriefingSource => ({ name: "FA
 
 describe("the one sentence under the title", () => {
   it("says how many things need her, then what the rest is", () => {
-    expect(leadSentence({ needsYou: 2, open: 8 })).toBe("Two things need you. The rest is just good to know.");
-    expect(leadSentence({ needsYou: 1, open: 6 })).toBe("Just one thing needs you. The rest is just good to know.");
-    expect(leadSentence({ needsYou: 1, open: 1 })).toBe("Just one thing needs you.");
-    expect(leadSentence({ needsYou: 0, open: 3 })).toBe("Nothing needs you right now. Here’s what is good to know.");
-    expect(leadSentence({ needsYou: 0, open: 0 })).toBe("Nothing needs you right now.");
-    expect(leadSentence({ needsYou: 14, open: 14 })).toBe("14 things need you.");
+    expect(leadSentence({ needsYou: 2, notes: 6 })).toBe("Two things need you. The rest is just good to know.");
+    expect(leadSentence({ needsYou: 1, notes: 5 })).toBe("Just one thing needs you. The rest is just good to know.");
+    expect(leadSentence({ needsYou: 1 })).toBe("Just one thing needs you.");
+    expect(leadSentence({ needsYou: 0, notes: 3 })).toBe("Nothing needs you right now. Here’s what is good to know.");
+    expect(leadSentence({ needsYou: 0 })).toBe("Nothing needs you right now.");
+    expect(leadSentence({ needsYou: 14 })).toBe("14 things need you.");
+  });
+
+  it("never waves away what she still has to do as 'just good to know' (finding P7)", () => {
+    expect(leadSentence({ needsYou: 1, left: 3, notes: 4 })).toBe("Just one thing needs you first. 3 more are left to do, and the rest is just good to know.");
+    expect(leadSentence({ needsYou: 2, left: 1, notes: 4 })).toBe("Two things need you first. 1 more is left to do, and the rest is just good to know.");
+    expect(leadSentence({ needsYou: 1, left: 2 })).toBe("Just one thing needs you first. 2 more are left to do.");
+  });
+
+  it("on a travel day says that today comes first (finding D8)", () => {
+    expect(leadSentence({ needsYou: 1, today: 3, left: 3, notes: 2 })).toBe("Today comes first. After that, just one thing needs you, and 3 more are left to do.");
+    expect(leadSentence({ needsYou: 2, today: 1 })).toBe("Today comes first. After that, two things need you.");
+    expect(leadSentence({ needsYou: 0, today: 2, notes: 5 })).toBe("Today comes first. Nothing else needs you right now.");
+  });
+
+  it("with only the made-up example, says whose notes these are (decision 1)", () => {
+    expect(leadSentence({ needsYou: 0, notes: 6, exampleOnly: true })).toBe("Nothing of your own needs you yet. This is what Heads up says about the example trip.");
+  });
+});
+
+describe("the groups on the screen (findings D8 and P7)", () => {
+  type Flags = Partial<Pick<BriefingItem, "today" | "chore" | "example" | "severity">>;
+  let serial = 0;
+  const note = (flags: Flags = {}): BriefingItem => ({ key: `n${serial++}`, severity: "info", section: "good_to_know", ...flags }) as BriefingItem;
+  const stored = (needs: BriefingItem[], good: BriefingItem[], news: BriefingItem[] = []): BriefingSection[] => [
+    { key: "needs_you", title: "Needs you", items: needs, showFirst: 7, startsFolded: false },
+    { key: "good_to_know", title: "Good to know", items: good, showFirst: good.length, startsFolded: true },
+    { key: "in_the_news", title: "In the news", items: news, showFirst: news.length, startsFolded: true },
+  ];
+  const shape = (groups: ReturnType<typeof groupsOf>) => groups.map((group) => [group.key, group.title, group.items.length, group.shown]);
+
+  it("on an ordinary day: what needs her, what else is left to do, then what is only good to know", () => {
+    const next = note({ severity: "caution" });
+    const chores = [note({ chore: true, severity: "alert" }), note({ chore: true, severity: "caution" })];
+    const notes = [note(), note(), note()];
+    const groups = groupsOf(stored([next], [...chores, ...notes], [note()]));
+    expect(shape(groups)).toEqual([
+      ["needs_you", "Needs you", 1, 1],
+      ["left", "Also left to do", 2, 2],
+      ["good_to_know", "Good to know", 3, 3],
+      ["in_the_news", "In the news", 1, 1],
+    ]);
+    // every note is in exactly one group
+    expect(groups.flatMap((group) => group.items.map((item) => item.key)).sort()).toEqual([next, ...chores, ...notes].map((item) => item.key).concat(groups[3].items[0].key).sort());
+    expect(somethingIsFolded(groups)).toBe(false);
+  });
+
+  it("on a travel day: Today first, and what is left to arrange waits behind its pill", () => {
+    const delay = note({ today: true, severity: "caution" });
+    const leave = note({ today: true });
+    const chores = [note({ chore: true, severity: "alert" }), note({ chore: true }), note({ chore: true }), note({ chore: true })];
+    const groups = groupsOf(stored([note()], [delay, leave, ...chores, note(), note()]));
+    expect(shape(groups)).toEqual([
+      ["today", "Today", 2, 2],
+      ["needs_you", "Needs you", 1, 1],
+      ["left", "Also left to do", 4, 0],
+      ["good_to_know", "Good to know", 2, 2],
+    ]);
+    expect(groups[0].items.map((item) => item.key)).toEqual([delay.key, leave.key]);
+    expect(somethingIsFolded(groups)).toBe(true);
+    expect(foldWords(groups[2])).toBe("See these 4");
+    // a single chore is shown, not hidden behind a pill of its own
+    expect(shape(groupsOf(stored([note()], [delay, chores[0]])))[2]).toEqual(["left", "Also left to do", 1, 1]);
+  });
+
+  it("folds a long group to its first few, never leaves one behind, and never folds what is more than good to know", () => {
+    const many = (count: number, flags: Flags = {}) => Array.from({ length: count }, () => note(flags));
+    expect(shape(groupsOf(stored([], many(9))))).toEqual([["good_to_know", "Good to know", 9, 4]]);
+    expect(shape(groupsOf(stored([], many(5))))).toEqual([["good_to_know", "Good to know", 5, 5]]);
+    expect(shape(groupsOf(stored([], [...many(6, { severity: "caution" }), ...many(3)])))).toEqual([["good_to_know", "Good to know", 9, 6]]);
+    expect(shape(groupsOf(stored([note()], many(6, { chore: true }))))).toEqual([["needs_you", "Needs you", 1, 1], ["left", "Also left to do", 6, 3]]);
+    expect(foldWords({ items: many(6), shown: 3 })).toBe("See 3 more");
+    expect(shape(groupsOf(stored(many(10), [])))).toEqual([["needs_you", "Needs you", 10, 7]]);
+  });
+
+  it("the made-up example's things are never 'left to do': they stay good to know (decision 1)", () => {
+    const groups = groupsOf(stored([], [note({ chore: true, example: true }), note({ example: true })]));
+    expect(shape(groups)).toEqual([["good_to_know", "Good to know", 2, 2]]);
+  });
+
+  it("leaves out a group with nothing in it", () => {
+    expect(groupsOf(stored([], []))).toEqual([]);
+    expect(groupsOf([])).toEqual([]);
+  });
+});
+
+describe("why she is seeing a note", () => {
+  const item = (fields: Partial<BriefingItem>) => ({ why: "For Trip to Denver", planTitle: "Trip to Denver", ...fields }) as BriefingItem;
+
+  it("is the note's own words when they say which trip, or there is only one", () => {
+    expect(whyWords(item({}), false)).toBe("For Trip to Denver");
+    expect(whyWords(item({}), true)).toBe("For Trip to Denver");
+    expect(whyWords(item({ why: "For UA 1722, leaving ORD at 9:15 AM" }), false)).toBe("For UA 1722, leaving ORD at 9:15 AM");
+  });
+
+  it("names the trip when several are in the list and the words do not", () => {
+    expect(whyWords(item({ why: "For UA 1722, leaving ORD at 9:15 AM" }), true)).toBe("For UA 1722, leaving ORD at 9:15 AM · Trip to Denver");
+  });
+
+  it("says a note belongs to the example, naming it (decision 1)", () => {
+    const example = { planTitle: "Hartley Family Christmas", example: true };
+    expect(whyWords(item({ ...example, why: "For Hartley Family Christmas" }), false)).toBe("For the example, Hartley Family Christmas");
+    expect(whyWords(item({ ...example, why: "For Gift box to the lake house" }), false)).toBe("For Gift box to the lake house · the example, Hartley Family Christmas");
+  });
+
+  it("says when a note is back after she had put it away", () => {
+    expect(whyWords(item({ reopened: true }), false)).toBe("For Trip to Denver · back again");
   });
 });
 
 describe("where a note came from, and when", () => {
-  it("the plan's own facts need no time", () => {
-    expect(sourceWords({ source: source({ name: "Your plan" }), category: "deadline" }, NOW, TZ)).toEqual({ text: "From your plan", at: null });
+  it("what comes from her own plan has no line of its own: the line above has said which plan (finding D15)", () => {
+    expect(sourceWords({ source: source({ name: "Your plan" }), category: "deadline" }, NOW, TZ)).toBeNull();
   });
 
   it("a fact read today says checked, and leaves the time to the screen", () => {
@@ -36,12 +142,25 @@ describe("where a note came from, and when", () => {
 
   it("a fact from another day says which day, never a bare time", () => {
     expect(sourceWords({ source: source({ name: "Open-Meteo", asOf: "2026-11-25T23:00:00.000Z" }), category: "weather" }, NOW, TZ)).toEqual({ text: "From Open-Meteo, checked yesterday", at: null });
-    expect(sourceWords({ source: source({ name: "Holiday travel patterns", asOf: "2026-10-01T00:00:00.000Z" }), category: "roads" }, NOW, TZ)).toEqual({ text: "From Holiday travel patterns, checked Sep 30", at: null });
-    expect(sourceWords({ source: source({ name: "Holiday travel patterns", asOf: "2025-10-02T12:00:00.000Z" }), category: "roads" }, NOW, TZ).text).toBe("From Holiday travel patterns, checked Oct 2, 2025");
+    expect(sourceWords({ source: source({ name: "Nager.Date", asOf: "2026-10-01T00:00:00.000Z" }), category: "holiday" }, NOW, TZ)).toEqual({ text: "From Nager.Date, checked Sep 30", at: null });
+    expect(sourceWords({ source: source({ name: "Nager.Date", asOf: "2025-10-02T12:00:00.000Z" }), category: "holiday" }, NOW, TZ)?.text).toBe("From Nager.Date, checked Oct 2, 2025");
+  });
+
+  it("a table inside the app says when it was last revised, on that day wherever it is read, and never 'checked' (finding P30)", () => {
+    // The holiday rules are stamped at noon UTC on the day they were written: Nov 26 in Chicago, in Honolulu and in Tokyo.
+    const patterns = { source: source({ name: "Holiday travel patterns", asOf: "2026-11-26T12:00:00.000Z", revised: true }), category: "roads" as const };
+    for (const zone of [TZ, "Pacific/Honolulu", "Asia/Tokyo", "Europe/London"]) {
+      expect(sourceWords(patterns, new Date("2027-07-04T15:00:00Z"), zone)).toEqual({ text: "From holiday travel in past years, last revised Nov 26, 2026", at: null });
+    }
+    expect(sourceWords(patterns, NOW, TZ)).toEqual({ text: "From holiday travel in past years, last revised Nov 26", at: null });
+    const published = { source: source({ name: "TSA forecast for 2026", asOf: "2026-11-26T12:00:00.000Z", revised: true }), category: "airport" as const };
+    expect(sourceWords(published, NOW, TZ)).toEqual({ text: "From the TSA forecast for 2026, as read Nov 26", at: null });
   });
 
   it("a headline gives its publisher and its age", () => {
     expect(sourceWords({ source: source({ name: "NPR", asOf: "2026-11-26T18:30:00.000Z" }), category: "news" }, NOW, TZ)).toEqual({ text: "NPR, 2 hours ago", at: null });
+    // A standing official notice says the day it came out.
+    expect(sourceWords({ source: source({ name: "CDC Travelers' Health", asOf: "2026-07-30T16:00:00.000Z" }), category: "news" }, NOW, TZ)).toEqual({ text: "CDC Travelers’ Health, Jul 30", at: null });
   });
 
   it("says how long ago the way a person would", () => {
@@ -79,7 +198,7 @@ describe("what can be put away, and what can be stopped", () => {
     expect(Object.values(KIND_NOTES).every((words) => words.length > 0)).toBe(true);
     expect(kindNotesFirst("weather")).toBe("Weather notes");
     expect(kindNotesFirst("people")).toBe("Notes about who’s coming");
-    expect(putAwayWord("done")).toBe("Done");
+    expect(putAwayWord("done")).toBe("Put away");
     expect(putAwayWord("dismissed")).toBe("Not for me");
   });
 });
@@ -132,5 +251,51 @@ describe("folding", () => {
   it("never folds away anything more than good to know", () => {
     expect(shownBeforeFold(section("accccciii", {}))).toBe(6);
     expect(shownBeforeFold(section("aciiiiii", {}))).toBe(4);
+  });
+});
+
+describe("what was read, at the foot (decision 15, findings P6 and P9)", () => {
+  const AT = "2026-11-27T02:02:00.000Z";
+  const said = (read: BriefingRead) => readLines(read).map((line) => `${line.before}${line.at ? "<time>" : ""}${line.after}`);
+  const limits = "It sees airports, not single flights, and nothing outside the US: your airline has the last word.";
+
+  it("says that the headlines were read and named nothing of hers, by whom and when", () => {
+    const lines = readLines({ headlines: { publishers: ["BBC News", "Skift", "CDC Travelers' Health"], at: AT, found: 0, places: ["Orlando"] }, watchingNews: true, airports: { state: "later" } });
+    expect(lines[0]).toEqual({ before: "Nothing in today’s headlines names Orlando, your airports or your airlines (BBC News, Skift and the CDC, read ", at: AT, after: ")." });
+    expect(lines[1].before).toBe(`From the day before you fly we check the FAA for delays at your US airports. ${limits}`);
+    expect(lines[2].before).toBe("Holiday traffic is what is usual for the day, not live.");
+    expect(lines).toHaveLength(3);
+  });
+
+  it("names two places, and says 'your places' for more", () => {
+    const read = (places: string[]): BriefingRead => ({ headlines: { publishers: ["BBC News"], at: AT, found: 0, places }, watchingNews: true, airports: { state: "no_flights" } });
+    expect(said(read(["Orlando", "Denver"]))[0]).toBe("Nothing in today’s headlines names Orlando or Denver, your airports or your airlines (BBC News, read <time>).");
+    expect(said(read(["Orlando", "Denver", "London"]))[0]).toBe("Nothing in today’s headlines names your places, your airports or your airlines (BBC News, read <time>).");
+  });
+
+  it("with a headline in the list, says where headlines come from and that only hers are shown", () => {
+    const [first] = said({ headlines: { publishers: ["BBC News", "Skift"], at: AT, found: 2, places: ["Orlando"] }, watchingNews: true, airports: { state: "later" } });
+    expect(first).toBe("The headlines are from BBC News and Skift, read <time>. Only one that names a place, an airport or an airline of yours is shown.");
+  });
+
+  it("says what airport status is: now, from the day before she flies, or once a flight is saved", () => {
+    const headlines = { publishers: ["BBC News"], at: AT, found: 0, places: ["Denver"] };
+    expect(said({ headlines, watchingNews: true, airports: { state: "now", codes: ["ORD", "DEN"], at: AT } })[1]).toBe(`We check the FAA for delays at ORD and DEN until you land. ${limits}`);
+    expect(said({ headlines, watchingNews: true, airports: { state: "no_flights" } })[1]).toBe(`Once a flight is saved, we check the FAA for delays at your US airports from the day before you fly. ${limits}`);
+  });
+
+  it("a trip more than a month off says when the headlines start; nothing to watch says nothing", () => {
+    expect(said({ headlines: null, watchingNews: false, airports: { state: "later" } })).toEqual([
+      "We start reading the headlines 30 days before a trip.",
+      `From the day before you fly we check the FAA for delays at your US airports. ${limits}`,
+      "Holiday traffic is what is usual for the day, not live.",
+    ]);
+    expect(readLines({ headlines: null, watchingNews: false, airports: { state: "no_flights" } })).toEqual([]);
+    expect(readLines(undefined)).toEqual([]);
+    expect(readLines(null)).toEqual([]);
+  });
+
+  it("says nothing about headlines that did not answer: the line at the top has said so", () => {
+    expect(said({ headlines: null, watchingNews: true, airports: { state: "no_flights" } })[0]).toMatch(/^Once a flight is saved/);
   });
 });

@@ -97,9 +97,11 @@ export function headline(view: RidesView, model: RidesModel): { title: string; l
 /** "UA 2041 from Portland"; for landings that share a ride, each with its time. */
 export function flightsLine(subject: RideSubject, clock: Clock): string {
   const landing = subject.direction === "arrival";
-  const parts = subject.moments.map((moment, index) => {
+  // Two households on one flight are one flight: it is said once.
+  const moments = subject.moments.filter((moment, index, all) => all.findIndex((other) => other.flight === moment.flight && other.at.at === moment.at.at && other.otherEnd === moment.otherEnd) === index);
+  const parts = moments.map((moment, index) => {
     const flight = [moment.flight, moment.otherEnd ? `${landing ? "from" : "to"} ${moment.otherEnd}` : null].filter(Boolean).join(" ");
-    const time = subject.moments.length > 1 && index > 0 ? ` at ${clock(moment.at.at, moment.at.tz)}` : "";
+    const time = moments.length > 1 && index > 0 ? ` at ${clock(moment.at.at, moment.at.tz)}` : "";
     return `${flight || (landing ? "Arriving" : "Leaving")}${time}`;
   });
   return parts.join(", then ");
@@ -171,8 +173,30 @@ export function detailOf(view: Pick<RidesView, "data">, subject: RideSubject, cl
     if (ends.length === 2) parts.push(`${ends[0]} to ${ends[1]}.`);
     else if (subject.to) parts.push(`To ${subject.to.name}.`);
   }
+  // The flight was changed after this ride was arranged: say so beside the time it still has.
+  if (subject.timeOff && subject.pickupAt) {
+    parts.push(subject.direction === "arrival" ? `The flight’s time has changed: the ride is still set for ${clock(subject.pickupAt.at, subject.pickupAt.tz)}. Change it.` : `The flight’s time has changed: check the ${clock(subject.pickupAt.at, subject.pickupAt.tz)} ride still gets there.`);
+  }
   if (subject.seatNote) parts.push(subject.seatNote);
   return parts.join(" ");
+}
+
+/**
+ * A ride arranged for people who no longer count on it, as a question: "Paul and Renée no
+ * longer need this pickup." and what happened, with when it was set for.
+ */
+export function orphanWords(view: Pick<RidesView, "data">, subject: RideSubject, clock: Clock): { title: string; sub: string; who: string } {
+  const names = ridersText(view, subject, { you: false }) || "They";
+  const one = subject.personIds.length === 1;
+  const what = subject.how === "pickup" ? "pickup" : "ride";
+  const driver = driverWords(view, subject);
+  const when = subject.pickupAt ? `${clock(subject.pickupAt.at, subject.pickupAt.tz)} on ${dayOf(subject.pickupAt)}` : null;
+  const was = subject.how === "pickup" && driver ? `${driver.you ? "You were" : `${driver.name} was`} driving${when ? ` at ${when}` : ""}.` : when ? `It was set for ${when}.` : "";
+  return {
+    title: `${names} no longer ${one ? "needs" : "need"} this ${what}.`,
+    sub: [subject.orphan?.why, was, "It’s still on the schedule until you take it off."].filter(Boolean).join(" "),
+    who: names,
+  };
 }
 
 /** The question of the choosing step. */
@@ -278,14 +302,19 @@ export function tellLines(view: Pick<RidesView, "data">, model: RidesModel, cloc
     if (subject.direction === "other" || subject.how === "undecided" || subject.over) continue;
     const people = subject.personIds.map((id) => byId.get(id)).filter((person) => person !== undefined);
     const withHer = organizer !== null && subject.personIds.includes(organizer.id);
-    const grownUpParties = new Set(people.filter((person) => person.ageGroup === "adult").map((person) => person.partyId));
-    for (const person of people) {
+    // One line for each household on the ride, addressed to its grown-ups together: a couple
+    // gets one message, not the same one twice (finding F48). A child rides with a grown-up of
+    // their household, who is told; a household of children alone is told by name.
+    const parties = [...new Set(people.map((person) => person.partyId))];
+    for (const partyId of parties) {
       // Whoever rides with her is told in person.
       if (withHer) break;
-      // A child with a grown-up of the same household on this ride is told by them.
-      if (person.ageGroup !== "adult" && grownUpParties.has(person.partyId)) continue;
+      const household = people.filter((person) => person.partyId === partyId);
+      const grownUps = household.filter((person) => person.ageGroup === "adult");
+      const told = grownUps.length > 0 ? grownUps : household;
+      const name = listOf(told.map((person) => firstNameOf(person.name)));
       const text = lineFor(view, subject, clock, "rider", "");
-      if (text) lines.push({ key: `${subject.key}:${person.id}`, name: firstNameOf(person.name), text: `${firstNameOf(person.name)}: ${text}`, direction: subject.direction });
+      if (text) lines.push({ key: `${subject.key}:${partyId}`, name, text: `${name}: ${text}`, direction: subject.direction });
     }
     if (subject.how === "pickup" && subject.driver && subject.driver.personId !== organizer?.id) {
       const riders = listOf(people.map((person) => (person.id === organizer?.id ? "me" : firstNameOf(person.name))));

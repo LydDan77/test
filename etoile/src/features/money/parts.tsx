@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { StandaloneScreen } from "@/components/shell/page";
+import { StandaloneScreen, type ScreenLayout } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { FlowBar, FlowScaffold } from "@/components/ui/flow";
 import { Loading, SkeletonRows, SkeletonTitle } from "@/components/ui/states";
@@ -67,10 +67,14 @@ export function GoneScreen({ screen }: { screen: MoneyScreen }) {
   );
 }
 
-/** While a screen of this tool loads: its bar, and paper where its words and cards will be. */
-export function MoneyLoading({ label = "Loading Money", cards = 2 }: { label?: string; cards?: number }) {
+/**
+ * While a screen of this tool loads: its bar, and paper where its words and cards will be.
+ * `layout` is the screen's own ("list" for Money itself), so on a computer the rail is there,
+ * or not, from the first frame.
+ */
+export function MoneyLoading({ label = "Loading Money", cards = 2, layout = "step" }: { label?: string; cards?: number; layout?: ScreenLayout }) {
   return (
-    <StandaloneScreen>
+    <StandaloneScreen layout={layout}>
       <FlowBar tool={MONEY.name} mark={MONEY.icon} backHref="/plans" backLabel="Back to Trips" />
       <Loading label={label}>
         <SkeletonTitle className="mt-[22px]" />

@@ -4,7 +4,7 @@ import { ArrowRight, CalendarClock, Car, CarTaxiFront, CircleHelp, ClipboardPast
 import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { AfterCard } from "@/components/sky";
+import { AfterCard, afterCardLine } from "@/components/sky";
 import { FinePrint, MoreFold } from "@/components/ui/asides";
 import { Button, MoreButton } from "@/components/ui/button";
 import { Card, ItemCard } from "@/components/ui/card";
@@ -17,7 +17,6 @@ import { Status } from "@/components/ui/status";
 import { Time } from "@/components/ui/time";
 import { toolMeta } from "@/components/ui/tools";
 import { BookingToolLoading } from "@/features/booking";
-import { BookedWord } from "@/features/booking/booked-word";
 import { flowContext, kindSpec } from "@/features/booking/kinds";
 import { peopleChoices } from "@/features/booking/kinds/shared";
 import { findBooked, findTarget, flowModel } from "@/features/booking/model";
@@ -36,9 +35,9 @@ import { requestNow } from "@/lib/request";
 import { firstNightAt, skyPlace } from "@/lib/sky";
 import { localDateOf, utcToZoned } from "@/lib/time";
 import { addRide, choosePickup } from "./actions";
-import { RideChoices, RideFields, RideForm, RideSubmit, SettleRidesButton, type RideChoice } from "./forms";
+import { OrphanAnswers, RideChoices, RideFields, RideForm, RideSubmit, SettleRidesButton, type RideChoice } from "./forms";
 import { driverChoices, findSubject, likelyDriver, ridersText, ridesModel, stayPlaceOf, type RideHow, type RideSubject, type RidesModel } from "./model";
-import { airportWords, chooseQuestion, dayWords, detailOf, flightsLine, headline, statusOf, tellLines, togetherLine, type Clock, type TellLine } from "./words";
+import { airportWords, chooseQuestion, dayWords, detailOf, flightsLine, headline, orphanWords, statusOf, tellLines, togetherLine, type Clock, type TellLine } from "./words";
 
 // Rides: "Who lands when · Choose rides · Tell everyone". One screen at a time:
 //
@@ -146,23 +145,55 @@ async function RidesScreen({ params, searchParams }: { params: Promise<{ planId:
 
 // --- shared small parts ----------------------------------------------------------------------------
 
-/** What settling the rides will change: the trip's own small constellation, and one sentence. The only star on the screen. */
-function After({ frame }: { frame: Frame }) {
+/** The trip's own screen, told that the rides' star has just been lit: its cover and the Rides tile bloom as she arrives. */
+const hubLit = (frame: Frame): Route => `${frame.hub}?lit=rides` as Route;
+
+/**
+ * What settling the last ride will change, as the trip's own small constellation: "This lights
+ * the star for Rides." No promise about the count. With `fresh`, on the screen she lands on
+ * once every ride is settled, the same card shows it done: the star blooms and the count is
+ * said ("The star for Rides is lit. 6 things left."). The only star on the screen.
+ */
+function After({ frame, fresh = false }: { frame: Frame; fresh?: boolean }) {
   const { view, user, now } = frame;
   const place = skyPlace(view.plan.destination ?? user.home, { date: view.plan.startDate ?? undefined });
-  const left = view.thingsLeft.count;
-  const here = view.thingsLeft.items.filter((item) => item.kind === "rides").length;
-  const things = (n: number) => `${countWord(n).toLowerCase()} ${n === 1 ? "thing" : "things"}`;
-  const plan = sayName(view.plan);
-  const lights = here > 0;
-  const rest = lights ? left - here : left;
-  const solo = view.data.people.length <= 1;
-  const title = lights ? (solo ? "When your ride is settled, the rides’ star comes on." : "When everyone has a ride, the rides’ star comes on.") : "Each thing you book lights a star.";
-  const words = lights ? (rest === 0 ? `That’s the last thing for ${plan}.` : `That leaves ${things(rest)} for ${plan}.`) : rest === 0 ? "Every star is lit." : `${countWord(rest)} ${rest === 1 ? "thing is" : "things are"} left for ${plan}.`;
+  const name = view.tools.find((tool) => tool.tool === "rides")?.label ?? view.words.tools.rides;
+  const count = view.thingsLeft.count === 0 ? "Nothing left to do." : `${view.thingsLeft.headline}.`;
+  const line = afterCardLine({ tool: name }, fresh) ?? "";
   return (
-    <AfterCard place={place} night={firstNightAt(place, view.plan.startDate, now)} seed={seedFromId(view.plan.id)} stars={view.figure.stars} href={frame.hub} label={`${view.plan.title}: ${view.thingsLeft.headline}. Opens the trip.`} title={title}>
-      {words}
+    <AfterCard
+      place={place}
+      night={firstNightAt(place, view.plan.startDate, now)}
+      seed={seedFromId(view.plan.id)}
+      stars={view.figure.stars}
+      href={fresh ? hubLit(frame) : frame.hub}
+      label={`${line} ${fresh ? `${count} ` : ""}Opens ${view.plan.title}.`}
+      tool={name}
+      fresh={fresh ? "rides" : null}
+    >
+      {fresh ? count : null}
     </AfterCard>
+  );
+}
+
+/**
+ * Rides arranged for people who no longer count on them (they said they have their own ride,
+ * or their flight is gone): each asks whether to take it off the schedule or keep it. The
+ * first is the screen's one filled button (finding F5).
+ */
+function Orphans({ frame }: { frame: Frame }) {
+  const { view, model, clock, planId } = frame;
+  if (model.orphans.length === 0) return null;
+  return (
+    <Section gap="tight" aria-labelledby="h-orphans">
+      <SectionHead id="h-orphans" title={model.orphans.length === 1 ? "A ride to look at" : "Rides to look at"} />
+      <div className="flex flex-col gap-2.5">
+        {model.orphans.map((subject, index) => {
+          const words = orphanWords(view, subject, clock);
+          return <ItemCard key={subject.key} icon={Car} headingLevel="h3" next={index === 0} title={words.title} sub={words.sub} action={<OrphanAnswers planId={planId} rideKey={subject.key} who={words.who} first={index === 0} />} />;
+        })}
+      </div>
+    </Section>
   );
 }
 
@@ -292,13 +323,13 @@ function WhoLandsScreen({ frame }: { frame: Frame }) {
       step={1}
       title={words.title}
       lead={words.lead}
-      after={<After frame={frame} />}
       action={
         <Button kind="primary" size="main" href={hrefs.choose(next.key)} iconEnd={ArrowRight}>
           {label}
         </Button>
       }
     >
+      <Orphans frame={frame} />
       <Section gap="tight" aria-labelledby="h-arrivals">
         <SectionHead id="h-arrivals" title="Who lands when" note={model.openCount === 1 ? "1 to choose" : `${model.openCount} to choose`} />
         <Grouped subjects={shown}>{stops}</Grouped>
@@ -396,27 +427,56 @@ function SettledScreen({ frame, justBooked }: { frame: Frame; justBooked: boolea
   const solo = view.data.people.length <= 1;
   // A new plan starts out waiting for a ride to be arranged. With every landing covered another way, it still is.
   const stillWaiting = model.placeholders.length > 0;
-  const title = reserve
-    ? model.toReserve.length === 1
-      ? "One car still to reserve."
-      : `${countWord(model.toReserve.length)} cars still to reserve.`
-    : model.arrivalsChosen
-      ? stillWaiting
-        ? solo
-          ? "Your landing is covered."
-          : "Every landing is covered."
-        : solo
-          ? "Your ride is settled."
-          : "Everyone has a ride."
-      : "Rides for this trip.";
+  // The headline is true of the whole screen (finding F48: "Everyone has a ride." stood over
+  // "No ride chosen yet" for the way back). A ride nobody counts on any more comes first; then
+  // a car to reserve; then the way there; and once everyone has landed, the way back.
+  const back = model.backToChoose;
+  const landed = model.arrivals.length > 0 && model.arrivals.every((subject) => subject.over);
+  const backWords = back.length === 1 ? "One ride back" : `${countWord(back.length)} rides back`;
+  const orphan = model.orphans[0] ?? null;
+  const title = orphan
+    ? model.orphans.length === 1
+      ? `One ${orphan.how === "pickup" ? "pickup" : "ride"} to look at.`
+      : `${countWord(model.orphans.length)} rides to look at.`
+    : reserve
+      ? model.toReserve.length === 1
+        ? "One car still to reserve."
+        : `${countWord(model.toReserve.length)} cars still to reserve.`
+      : model.arrivalsChosen
+        ? stillWaiting
+          ? solo
+            ? "Your landing is covered."
+            : "Every landing is covered."
+          : back.length > 0
+            ? landed
+              ? solo
+                ? "Your ride back is still to choose."
+                : `${backWords} still to choose.`
+              : solo
+                ? "Your ride there is settled."
+                : "Everyone has a ride there."
+            : solo
+              ? "Your ride is settled."
+              : "Everyone has a ride."
+        : "Rides for this trip.";
+  // Every ride settled by the choice she has just made: the star is seen coming on, once.
+  const fresh = justBooked && frame.done && !orphan;
+  const hub = fresh ? hubLit(frame) : frame.hub;
   const reserveThing = reserve?.ride ? left.items.find((item) => item.target.bookingId === reserve.ride?.id) : undefined;
   const whoFor = (subject: RideSubject) => (subject.direction === "other" ? (subject.title ?? "this ride") : subject.yours && subject.alone ? "you" : ridersText(view, subject, { you: false }) || "them");
-  const lead =
-    reserve && model.toReserve.length === 1
+  const lead = orphan
+    ? `${orphanWords(view, orphan, clock).title} Take it off the schedule, or keep it.`
+    : reserve && model.toReserve.length === 1
       ? `It’s for ${whoFor(reserve)}. ${reserveThing?.detail ? curly(reserveThing.detail) : "Uber and Lyft take reservations up to 90 days ahead."}`
-      : left.count === 0
-        ? `Nothing left to do. ${sayName(view.plan).replace(/^./, (letter) => letter.toUpperCase())} is all set.`
-        : `${left.headline} for ${sayName(view.plan)}.`;
+      : back.length > 0 && !reserve && !stillWaiting && model.arrivalsChosen
+        ? landed
+          ? detailOf(view, back[0], clock) || "Choose it below."
+          : `${backWords} still to choose. It can wait until you’re there.`
+        : fresh
+          ? undefined
+          : left.count === 0
+            ? `Nothing left to do. ${sayName(view.plan).replace(/^./, (letter) => letter.toUpperCase())} is all set.`
+            : `${left.headline} for ${sayName(view.plan)}.`;
   const dayNote = (subjects: RideSubject[]) => {
     const days = [...new Set(subjects.flatMap((subject) => subject.moments.map((moment) => localDateOf(moment.at.at, moment.at.tz))))];
     return days.length === 1 ? dayWords(days[0]) : undefined;
@@ -449,11 +509,13 @@ function SettledScreen({ frame, justBooked }: { frame: Frame; justBooked: boolea
   return (
     <FlowScaffold
       {...frame.bar}
-      backHref={frame.hub}
+      backHref={hub}
+      closeHref={hub}
       title={title}
       lead={lead}
+      after={fresh ? <After frame={frame} fresh /> : undefined}
       action={
-        reserve && reserve.ride && model.toReserve.length === 1 ? (
+        orphan ? undefined : reserve && reserve.ride && model.toReserve.length === 1 ? (
           <Button kind="primary" size="main" href={hrefs.book(`b-${reserve.ride.id}`)} iconEnd={ArrowRight}>
             {reserve.yours ? "Reserve your car" : "Reserve their car"}
           </Button>
@@ -464,7 +526,7 @@ function SettledScreen({ frame, justBooked }: { frame: Frame; justBooked: boolea
         ) : undefined
       }
     >
-      {justBooked && frame.done ? <BookedWord text={solo ? "Your ride is settled." : "Everyone has a ride."} href={hrefs.list} /> : null}
+      <Orphans frame={frame} />
       {model.hasArrivals ? (
         <Section gap="tight" aria-labelledby="h-there">
           <SectionHead id="h-there" title={solo ? "From the airport" : "Getting there"} note={dayNote(model.arrivals)} />
@@ -571,7 +633,7 @@ function choicesFor(frame: Frame, subject: RideSubject): RideChoice[] {
 
   if (subject.direction === "other") {
     if (drivers.length > 0) out.push({ how: "pickup", title: "One of us will drive", sub: subject.how === "pickup" && subject.driver ? `${subject.driver.name} is driving${time ? `, leaving at ${time}` : ""}.` : "Choose who drives. It goes on the schedule.", href: hrefs.pickup(subject.key) });
-    out.push({ how: "car", title: "Book a car", sub: subject.how === "car" ? (subject.settled ? "It’s booked. See it." : "It’s planned. Go on and reserve it.") : "Opens Uber or Lyft with the details to copy in." });
+    out.push({ how: "car", title: "Book a car", sub: subject.how === "car" ? (subject.settled ? "It’s booked. See it." : "It’s planned. Go on and reserve it.") : "Opens Uber or Lyft, with the details to copy in." });
     if (!(subject.how === "car" && subject.settled)) out.push({ how: "remove", title: "We don’t need it", sub: "Takes it off the list." });
     return out;
   }
@@ -591,10 +653,15 @@ function choicesFor(frame: Frame, subject: RideSubject): RideChoice[] {
   }
   const lodging = stay && stay.kind !== "city" ? stay.name : null;
   const ends = lodging ? (landing ? `${airportWords(subject.airport)} and ${lodging}` : `${lodging} and ${airportWords(subject.airport)}`) : airportWords(subject.airport);
+  // Only what the link will really do (finding F9): a link carries both ends when both are on
+  // the map. Otherwise the app opens and the lines are there to copy in.
+  const sellers = (subject.proposal?.links ?? []).filter((link) => CAR_SELLERS.includes(link.provider));
+  const names = sellers.length > 0 ? sellers.map((link) => link.name).join(" or ") : "Uber or Lyft";
+  const carries = sellers.some((link) => link.prefilled);
   out.push({
     how: "car",
     title: you ? "Book a car" : "Book them a car",
-    sub: subject.how === "car" ? (subject.settled ? "It’s booked. See what’s on record." : "It’s planned. Go on and reserve it.") : `Opens Uber or Lyft with ${ends} filled in.`,
+    sub: subject.how === "car" ? (subject.settled ? "It’s booked. See the details." : "It’s planned. Go on and reserve it.") : carries ? `Opens ${names} with ${ends} filled in.` : `Opens ${names}, with the details to copy in.`,
   });
   if (subject.canHoldAnswer) out.push({ how: "own", title: you ? "I’ve got it" : "They’ve got it", sub: you ? "A shuttle, a friend, the train: nothing for us to arrange." : "They’ll make their own way. Nothing for us to arrange." });
   return out;
@@ -830,20 +897,20 @@ function TellScreen({ frame, justChosen }: { frame: Frame; justChosen: boolean }
       step={3}
       title={there.length > 0 ? "Tell everyone how they’re getting there." : "Tell everyone how they’re getting home."}
       lead={main.length === 1 ? "The line is ready to send." : "Each line is ready to send. Send them one by one, or all at once to the group."}
+      after={justChosen && frame.done ? <After frame={frame} fresh /> : undefined}
       action={
         <ShareOrCopyButton kind="primary" size="main" icon="send" title={title} text={everything} copied="Copied, ready to paste">
           {main.length === 1 ? `Send it to ${main[0].name}` : `Send all ${main.length} lines`}
         </ShareOrCopyButton>
       }
     >
-      {justChosen && frame.done ? <BookedWord text={view.data.people.length <= 1 ? "Your ride is settled." : "Everyone has a ride."} href={hrefs.tell} /> : null}
       {undecided > 0 ? (
         <Assure icon={Info}>
           {undecided === 1 ? "One landing still has no ride chosen" : `${undecided} landings still have no ride chosen`}, so {undecided === 1 ? "it isn’t" : "they aren’t"} here yet.
         </Assure>
       ) : null}
       <Section gap="tight" aria-labelledby="h-tell">
-        <SectionHead id="h-tell" title={there.length > 0 ? "Getting there" : "Getting home"} note={`${main.length} to send`} />
+        <SectionHead id="h-tell" title={there.length > 0 ? "Getting there" : "Getting home"} note={main.length === 1 ? "1 line" : `${main.length} lines`} />
         <TellCards title={title} lines={main} />
       </Section>
       {there.length > 0 && back.length > 0 ? (
@@ -856,8 +923,8 @@ function TellScreen({ frame, justChosen }: { frame: Frame; justChosen: boolean }
         </Section>
       ) : null}
       <Section gap="tight" aria-label="When you’re done">
-        <Button kind="soft" size="main" href={hrefs.list}>
-          Done
+        <Button kind="soft" size="main" href={justChosen && frame.done ? hubLit(frame) : hrefs.list}>
+          {justChosen && frame.done ? "Back to the trip" : "Done"}
         </Button>
       </Section>
     </FlowScaffold>
@@ -904,7 +971,8 @@ function BookScreen({ frame, targetKey }: { frame: Frame; targetKey: string }) {
       step={2}
       title={say(question.title)}
       lead={say(question.lead)}
-      after={<After frame={frame} />}
+      // Only where booking this car is the last thing Rides is waiting for: otherwise the line would promise a star that does not come on.
+      after={ready && view.thingsLeft.items.filter((item) => item.kind === "rides").length === 1 && model.openCount === 0 ? <After frame={frame} /> : undefined}
     >
       <SearchStep
         planId={planId}

@@ -65,9 +65,10 @@ export type PublicArrival = Pick<Arrival, (typeof ARRIVAL)[number]>;
 export type PublicItem = Pick<ItineraryItem, (typeof ITEM)[number]>;
 export type PublicTask = Pick<Task, (typeof TASK)[number]> & {
   /**
-   * True when someone has said they will bring it. Read this, not the two `claimedBy` fields:
-   * for anyone with only the address those are always null, because who is bringing what names
-   * a guest.
+   * True when someone who is still coming has said they will bring it. Read this, not the two
+   * `claimedBy` fields: for anyone with only the address those are always null, because who is
+   * bringing what names a guest; and a thing taken by someone who has since said they can't
+   * make it is open again (`claimed` false) while `claimedByPersonId` still names them.
    */
   claimed: boolean;
 };
@@ -309,6 +310,7 @@ export function toPublicPlanData(data: PlanData, viewer: Viewer): PublicPlanData
   // A street address inside the plan's place or a public schedule item is for guests too.
   const place = guest ? toPublicPlace : (value: PlaceRef | null | undefined) => toAnyonesPlace(toPublicPlace(value));
   const reply = (status: Person["rsvpStatus"]) => data.people.filter((person) => person.rsvpStatus === status).length;
+  const saidNo = new Set(data.people.filter((person) => person.rsvpStatus === "no").map((person) => person.id));
   return {
     viewer,
     plan: toPublicPlan(data.plan, guest),
@@ -326,7 +328,9 @@ export function toPublicPlanData(data: PlanData, viewer: Viewer): PublicPlanData
     tasks: data.tasks
       .filter((task) => (task.kind === "bring" || task.kind === "packing") && (guest || bringForEveryone))
       .map((task) => {
-        const claimed = task.claimedByPersonId !== null || Boolean(task.claimedByName);
+        // Taken means taken by someone still coming. What a guest who has since said "Can't
+        // make it" was bringing is open again for another household (decision 9, finding F4).
+        const claimed = (task.claimedByPersonId !== null && !saidNo.has(task.claimedByPersonId)) || Boolean(task.claimedByName);
         return guest ? { ...pick(task, TASK), claimed } : { ...pick(task, TASK), claimedByPersonId: null, claimedByName: null, claimed };
       }),
   };

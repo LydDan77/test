@@ -7,7 +7,7 @@ import { ChooseScreen, SiteLoading } from "@/features/site/screens";
 
 export const metadata: Metadata = { title: "Share page" };
 
-// Share page, step 1 of "Choose what shows · Look it over · Share": each part of the page a
+// Share page, step 1 of "Choose · Look · Share" (choose what shows): each part of the page a
 // row with a switch, and the few things that are hers to decide. The shell is static;
 // everything that reads the address, the session or the plan streams in below.
 //

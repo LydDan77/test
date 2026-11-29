@@ -2,6 +2,7 @@ import { Archive, ArrowLeft, Luggage, Plus } from "lucide-react";
 import type { Route } from "next";
 import { Suspense } from "react";
 import { PlanThumbnail, YourSkyStrip } from "@/components/sky";
+import { FinePrint } from "@/components/ui/asides";
 import { Button, MoreButton } from "@/components/ui/button";
 import { ItemCard } from "@/components/ui/card";
 import { PlanRow } from "@/components/ui/rows";
@@ -30,6 +31,11 @@ import { curly, rowWhere, tripsSentence } from "./words";
 // A trip that is over is not in the list: it is kept in Your sky. Trips that were put away, and
 // the finished ones, are behind one quiet pill at the foot of the screen (`/plans?show=away`),
 // where each put-away trip can be brought back.
+//
+// The example plan is a demonstration, never hers (decision 1): it is not counted in the
+// sentence, its row says how much is left but never "needs you", and it will not be "the first"
+// in her sky. Once she has removed it, or its days have come and it has put itself away, a quiet
+// "Bring back the example" stands at the foot of Trips whatever else she has planned.
 //
 // The list itself needs one query. Each row then reads its own plan inside its own <Suspense>:
 // until it has, the row is already there with its name, its place and its figure as faint
@@ -64,15 +70,18 @@ export function TripsLoading() {
 
 export async function Trips({ user, now }: { user: Viewer; now: Date }) {
   const list = await listPlans(user, { now });
-  const coming = list.filter(isComing);
+  // Her own plans first: the example is listed, last, and never counted.
+  const coming = [...list.filter((plan) => isComing(plan) && !plan.isExample), ...list.filter((plan) => isComing(plan) && plan.isExample)];
+  const mine = coming.filter((plan) => !plan.isExample);
   const over = list.filter((plan) => plan.status === "past");
-  const away = list.filter((plan) => plan.status === "archived");
+  // An example that put itself away is not one of "her" put-away trips: it comes back as a fresh one.
+  const away = list.filter((plan) => plan.status === "archived" && !exampleRanOut(plan));
   const nothing = list.length === 0;
-  const canRestoreExample = user.exampleState === "removed" && !list.some((plan) => plan.isExample);
+  const canRestoreExample = (user.exampleState === "removed" && !list.some((plan) => plan.isExample)) || list.some(exampleRanOut);
 
   return (
     <>
-      <ScreenTitle title="Trips">{nothing ? undefined : tripsSentence(coming.length, over.length)}</ScreenTitle>
+      <ScreenTitle title="Trips">{nothing ? undefined : mine.length === 0 && coming.length > 0 ? "Nothing of your own yet. The example is here to look around." : tripsSentence(mine.length, (await loadKeptTrips(user, { now })).total)}</ScreenTitle>
 
       {nothing ? (
         <Section>
@@ -120,9 +129,9 @@ export async function Trips({ user, now }: { user: Viewer; now: Date }) {
 
       {nothing ? null : (
         <Section aria-labelledby="h-sky">
-          <SectionHead id="h-sky" title="Your sky" link={{ href: YOUR_SKY, label: "Open" }} />
+          <SectionHead id="h-sky" title="Your sky" link={{ href: YOUR_SKY, label: "Open", "aria-label": "Open your sky" }} />
           <Suspense fallback={<Skeleton className="h-44 w-full rounded-card" />}>
-            <SkyStrip user={user} now={now} coming={coming[0]?.title} />
+            <SkyStrip user={user} now={now} coming={mine[0]?.title} />
           </Suspense>
         </Section>
       )}
@@ -132,8 +141,22 @@ export async function Trips({ user, now }: { user: Viewer; now: Date }) {
           <MoreButton href={AWAY_HREF}>{away.length === 0 ? "Finished trips" : over.length === 0 ? `${away.length} put away` : "Finished and put away"}</MoreButton>
         </Section>
       ) : null}
+
+      {/* The way back to the example, whatever else she has planned (findings F47 and T34): the
+          sheet that removed it promised "You can bring it back later from Trips". */}
+      {canRestoreExample && coming.length > 0 ? (
+        <Section aria-label="The example">
+          <BringBackExampleButton block />
+          <FinePrint className="text-center">A made-up family trip with everything filled in, to look around. It comes back with new dates.</FinePrint>
+        </Section>
+      ) : null}
     </>
   );
+}
+
+/** The example plan, put away by itself because its days have come (never by her). */
+function exampleRanOut(plan: PlanListItem): boolean {
+  return plan.isExample && plan.status === "archived" && plan.archivedAt === null;
 }
 
 async function SkyStrip({ user, now, coming }: { user: Viewer; now: Date; coming?: string }) {
@@ -188,7 +211,8 @@ async function TripRow({ item, user, now }: { item: PlanListItem; user: Viewer; 
   const place = placeFor(plan, user);
   const seed = seedFromId(plan.id);
   const over = plan.status === "past";
-  const stars = over ? keptOnly(plan.template === "family_event" ? planPeopleStars({ seed, people: data.people }).stars : view.figure.stars) : view.figure.stars;
+  const figure = plan.isExample ? view.figure.stars.map(({ id, state, mag }) => ({ id, mag, state: state === "next" ? ("hollow" as const) : state })) : view.figure.stars;
+  const stars = over ? keptOnly(plan.template === "family_event" ? planPeopleStars({ seed, people: data.people }).stars : view.figure.stars) : figure;
   const last = plan.endDate ?? plan.startDate;
   return (
     <PlanRow
@@ -200,6 +224,9 @@ async function TripRow({ item, user, now }: { item: PlanListItem; user: Viewer; 
         <span className="flex flex-col items-start gap-1.5">
           {over ? (
             <Status kind="done">{last ? `Finished ${formatDate(last)}` : "Finished"}</Status>
+          ) : plan.isExample ? (
+            // a made-up trip never "needs you": it says how much is left, with no ringed star
+            <Status kind={thingsLeft.count === 0 ? "done" : "plain"}>{thingsLeft.count === 0 ? "All set" : thingsLeft.headline}</Status>
           ) : thingsLeft.next ? (
             <Status kind="next">{curly(thingsLeft.next.sentence)}</Status>
           ) : thingsLeft.count === 0 ? (
@@ -261,10 +288,10 @@ export async function TripsAway({ user, now }: { user: Viewer; now: Date }) {
                 as="li"
                 icon={Archive}
                 title={item.title}
-                sub={whereOf(item)}
+                sub={exampleRanOut(item) ? "The example. Its dates have come, so it comes back with new ones." : whereOf(item)}
                 action={
                   <span className="flex flex-wrap items-start gap-2.5">
-                    <BringBackButton planId={item.id} />
+                    {exampleRanOut(item) ? <BringBackExampleButton size="mid" /> : <BringBackButton planId={item.id} />}
                     <Button href={`/plans/${item.id}` as Route} aria-label={`Open ${item.title}`}>
                       Open it
                     </Button>

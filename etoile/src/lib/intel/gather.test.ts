@@ -116,9 +116,9 @@ describe("the example plan, 23 days out", () => {
   it("builds the list, with typical weather now that the signal is there", async () => {
     stubFetch(healthy);
     const briefing = await gatherBriefing(USER, [example], { now: NOW });
-    expect(rules(briefing).sort()).toEqual(["D1", "D11", "D18", "H2", "H6", "W1"]);
+    expect(rules(briefing).sort()).toEqual(["D1", "D11", "D18", "H2", "H6", "P6", "W1"]);
     const typical = all(briefing).find((item) => item.ruleId === "W1");
-    expect(typical?.headline).toBe("Orlando in mid-December: typically 75° / 54°, rain on about 2 days in 9.");
+    expect(typical?.headline).toBe("Orlando is usually about 75° by day in mid-December.");
     expect(briefing.unavailable).toEqual([]);
     expect(briefing.credits).toEqual([{ text: "Weather data by Open-Meteo.com", url: "https://open-meteo.com/" }]);
   });
@@ -135,7 +135,7 @@ describe("the example plan, 23 days out", () => {
   it("still works with every source down: the plan's own dates and the holiday rules speak", async () => {
     stubFetch(() => "network-error");
     const briefing = await gatherBriefing(USER, [example], { now: NOW });
-    expect(rules(briefing).sort()).toEqual(["D1", "D11", "D18", "H2", "H6"]);
+    expect(rules(briefing).sort()).toEqual(["D1", "D11", "D18", "H2", "H6", "P6"]);
     expect(briefing.unavailable).toEqual(["News"]);
     const text = all(briefing).map((item) => `${item.headline} ${item.detail ?? ""}`).join("\n");
     expect(text).not.toMatch(/no (FAA )?delays|no alerts/i);
@@ -148,7 +148,7 @@ describe("the example plan, 23 days out", () => {
     const started = Date.now();
     const briefing = await gatherBriefing(USER, [example], { now: NOW, timeLimitMs: 100 });
     expect(Date.now() - started).toBeLessThan(2_000);
-    expect(rules(briefing).sort()).toEqual(["D1", "D11", "D18", "H2", "H6"]);
+    expect(rules(briefing).sort()).toEqual(["D1", "D11", "D18", "H2", "H6", "P6"]);
     expect(briefing.unavailable).toEqual(["News"]);
     // Let the abandoned requests reach their own time limit before the next test.
     await new Promise((resolve) => setTimeout(resolve, 600));

@@ -113,6 +113,12 @@ export type BriefingSource = {
   stale: boolean;
   /** A line that must be shown, linked to `url`, wherever this item is ("Weather data by Open-Meteo.com"). Null for most. */
   credit: string | null;
+  /**
+   * True when `asOf` is the day a table inside the app was last revised (the holiday travel
+   * patterns), not a moment something was read. Say "last revised Nov 26", never "checked":
+   * nothing was checked today (finding P30). Left out means false.
+   */
+  revised?: boolean;
 };
 
 /** What an item is about, for linking it to the thing on screen. Every field is optional. */
@@ -192,9 +198,12 @@ export type BriefingItem = {
   example?: boolean;
   /**
    * True when it is about today: a flight, an airport, the weather, the roads or the schedule
-   * of a plan that is under way or starts within a day, happening within the next day. These
-   * are listed first (finding D8): on the day she flies, a delay at her airport stands above
-   * every chore. A screen may put them under a "Today" sub-heading. Left out means false.
+   * of a plan that is under way or starts within a day, happening within the next day; or an
+   * official weather alert that is in force now (or begins within a day) for a place of a plan
+   * she has not begun yet (finding P19). These are listed first (finding D8): on the day she
+   * flies, a delay at her airport stands above every chore, and a wind watch where she is
+   * going stands above every booking still to make. A screen puts them under a "Today"
+   * heading. Left out means false.
    */
   today?: boolean;
   /**
@@ -290,6 +299,42 @@ export type Briefing = {
   unavailable: string[];
   /** Credit lines to show, each linked to its address, wherever the list is shown (Open-Meteo requires one). */
   credits: { text: string; url: string }[];
+  /**
+   * What was read to make this list, and what was not, for the one honest line at the foot of
+   * Heads up (decision 15): "Nothing in today's headlines names Orlando, your airports or your
+   * airlines (BBC News, Skift and the CDC, read 8:02 PM)". buildBriefing always sets it; left
+   * out (a list made elsewhere, or one that failed) means nothing can be said.
+   */
+  read?: BriefingRead;
+};
+
+/** What Heads up read, and when: facts only. The screen writes the sentence. */
+export type BriefingRead = {
+  /**
+   * The headlines. Null when they were not read at all: no plan of hers is within a month, or
+   * the news did not answer (then `Briefing.unavailable` says so).
+   */
+  headlines: {
+    /** The publishers that answered, as people know them: "BBC News", "Skift", "CDC Travelers' Health". */
+    publishers: string[];
+    /** When they were read (an ISO instant). */
+    at: string;
+    /** How many headlines made it into the list. Zero is worth saying: nothing names her trip. */
+    found: number;
+    /** The places the headlines were searched for: each plan's destination, nearest trip first. */
+    places: string[];
+  } | null;
+  /**
+   * True when a plan of hers within a month has dates and a place, so headlines could be read
+   * for it. False with `headlines` null means there is nothing close enough to read news for.
+   */
+  watchingNews: boolean;
+  /**
+   * Airport status (the FAA). "now": asked for these airports, because a flight of hers leaves
+   * within a day. "later": she has a flight saved, further out. "no_flights": no flight is
+   * saved, so there is nothing to ask about yet.
+   */
+  airports: { state: "now"; codes: string[]; at: string | null } | { state: "later" } | { state: "no_flights" };
 };
 
 /** How many items Home shows. */

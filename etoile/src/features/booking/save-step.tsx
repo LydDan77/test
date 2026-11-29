@@ -1,7 +1,7 @@
 "use client";
 
 import { ClipboardPaste, Info, Keyboard, RotateCw } from "lucide-react";
-import { createContext, useActionState, useContext, useId, useState, type ReactNode } from "react";
+import { createContext, useActionState, useContext, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldStack, TextArea } from "@/components/ui/field";
 import { ItemCard } from "@/components/ui/card";
@@ -42,11 +42,55 @@ export type SaveFlowProps = {
 
 type Numbered<T> = { result: T; n: number } | null;
 
+// --- kept for the session ----------------------------------------------------------------------------
+// What a pasted confirmation gave and what she has corrected since are kept in this tab until
+// the booking is saved, so a reload (or Back, then Forward) brings the form back as she left
+// it (findings F25, T33). It never leaves the browser, and it is thrown away the moment the
+// booking is saved or she starts over.
+
+type Kept = { face: "found" | "typed"; values: FormValues; unsure: string[]; notes: string[] };
+
+const keptKey = (planId: string, kind: string, target: string, bookingId: string | null) => `etoile:save:${planId}:${kind}:${bookingId ?? target}`;
+
+/** What this tab holds under a key, as it was written: null on the server and until the page's scripts arrive. */
+function rawKept(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+const never = () => () => {};
+
+function parseKept(raw: string | null): Kept | null {
+  try {
+    const kept = raw ? (JSON.parse(raw) as Partial<Kept>) : null;
+    if (!kept || (kept.face !== "found" && kept.face !== "typed") || typeof kept.values !== "object" || kept.values === null) return null;
+    return { face: kept.face, values: kept.values as FormValues, unsure: Array.isArray(kept.unsure) ? kept.unsure : [], notes: Array.isArray(kept.notes) ? kept.notes : [] };
+  } catch {
+    return null;
+  }
+}
+
+function writeKept(key: string, kept: Kept | null): void {
+  try {
+    if (kept) window.sessionStorage.setItem(key, JSON.stringify(kept));
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    // A browser that keeps nothing (private mode, storage full) simply does not bring the form back.
+  }
+}
+
 type Flow = {
   ids: ReactNode;
   formId: string;
   form: FormSpec;
   editing: boolean;
+  /** What the pasted confirmation gave, or what was brought back from before a reload. */
+  found: Kept | null;
+  /** Called as she types: what the form holds now is kept for the session. */
+  keep: (values: FormValues) => void;
   read: Numbered<ReadConfirmationResult>;
   readAction: (formData: FormData) => void;
   reading: boolean;
@@ -78,16 +122,26 @@ function typedValues(formData: FormData): FormValues {
   return typed;
 }
 
-function Flowing({ planId, kind, target, bookingId, handoffId, form, startTyping, paste, found, typed, failure, onStartOver }: SaveFlowProps & { onStartOver: () => void }) {
+function Flowing({ planId, kind, target, bookingId, handoffId, form, startTyping, paste, found: foundFace, typed, failure, onStartOver }: SaveFlowProps & { onStartOver: () => void }) {
   const formId = useId();
   const [typing, setTyping] = useState(startTyping);
   // A failure she has looked at and gone back from.
   const [aside, setAside] = useState(0);
+  const storeKey = keptKey(planId, kind, target, bookingId);
+  // Brought back after a reload: read once the page's scripts arrive (the server knows nothing of it).
+  const raw = useSyncExternalStore(
+    never,
+    () => rawKept(storeKey),
+    () => null,
+  );
+  const restored = useMemo(() => parseKept(raw), [raw]);
 
   const [read, readAction, reading] = useActionState<Numbered<ReadConfirmationResult>, FormData>(async (previous, formData) => {
     const n = (previous?.n ?? 0) + 1;
     try {
-      return { result: await readConfirmation(null, formData), n };
+      const result = await readConfirmation(null, formData);
+      if (result.ok) writeKept(storeKey, { face: "found", values: result.values, unsure: result.unsure, notes: result.notes });
+      return { result, n };
     } catch {
       return { result: { ok: false, error: TROUBLE, fieldErrors: { text: [TROUBLE] }, values: { text: String(formData.get("text") ?? "") } }, n };
     }
@@ -98,13 +152,19 @@ function Flowing({ planId, kind, target, bookingId, handoffId, form, startTyping
     try {
       return { result: await saveBooking(null, formData), n };
     } catch (error) {
-      // A redirect is how a save that worked ends: let it through.
-      if (error && typeof error === "object" && "digest" in error && String((error as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) throw error;
+      // A redirect is how a save that worked ends: let it through, and keep nothing of the form.
+      if (error && typeof error === "object" && "digest" in error && String((error as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) {
+        writeKept(storeKey, null);
+        throw error;
+      }
       return { result: { ok: false, error: "We couldn’t save your booking just now.", values }, n };
     }
   }, null);
 
-  const wasRead = read?.result.ok === true;
+  const justRead = read?.result.ok ? read.result : null;
+  // The newest reading wins; with none in this visit, what was kept from before the reload.
+  const found: Kept | null = justRead ? { face: "found", values: justRead.values, unsure: justRead.unsure, notes: justRead.notes } : restored;
+  const wasRead = found?.face === "found";
   const saveFailed = saved && !saved.result.ok ? saved.result : null;
   const brokeDown = saveFailed !== null && !saveFailed.fieldErrors && saved !== null && saved.n !== aside;
 
@@ -121,6 +181,8 @@ function Flowing({ planId, kind, target, bookingId, handoffId, form, startTyping
     formId,
     form,
     editing: bookingId !== null,
+    found,
+    keep: (values) => writeKept(storeKey, { face: found?.face === "found" ? "found" : "typed", values, unsure: found?.unsure ?? [], notes: found?.notes ?? [] }),
     read,
     readAction,
     reading,
@@ -128,11 +190,14 @@ function Flowing({ planId, kind, target, bookingId, handoffId, form, startTyping
     saveAction,
     saving,
     typeInstead: () => setTyping(true),
-    startOver: onStartOver,
+    startOver: () => {
+      writeKept(storeKey, null);
+      onStartOver();
+    },
     putAside: () => setAside(saved?.n ?? 0),
   };
 
-  const face = brokeDown ? failure : wasRead ? found : typing || saveFailed !== null ? typed : paste;
+  const face = brokeDown ? failure : wasRead ? foundFace : typing || saveFailed !== null || found?.face === "typed" ? typed : paste;
   return <FlowContext value={flow}>{face}</FlowContext>;
 }
 
@@ -187,7 +252,7 @@ export function SavePasteButton() {
 /** The form to check and save: what was found (or what the search knows), every field hers to fix. */
 export function SaveCheck() {
   const flow = useFlow();
-  const found = flow.read?.result.ok ? flow.read.result : null;
+  const found = flow.found;
   const failed = flow.saved && !flow.saved.result.ok ? flow.saved.result : null;
   const mistakes = failed?.fieldErrors;
   const values = failed?.values ?? found?.values ?? flow.form.values;
@@ -200,7 +265,15 @@ export function SaveCheck() {
           <ItemCard icon={Info} headingLevel="h2" title={notes.length === 1 ? "One thing to look at" : "A few things to look at"} sub={notes.slice(0, 5).join(" ")} />
         </Section>
       ) : null}
-      <form id={flow.formId} action={flow.saveAction} className="mt-[22px]" key={`save-${flow.saved?.n ?? 0}`} aria-label={flow.editing ? "Change this booking" : "Save the booking"}>
+      <form
+        id={flow.formId}
+        action={flow.saveAction}
+        className="mt-[22px]"
+        // Drawn again when what it starts from changes: a failed save, or the form brought back after a reload.
+        key={`save-${flow.saved?.n ?? 0}-${found ? "kept" : "new"}`}
+        aria-label={flow.editing ? "Change this booking" : "Save the booking"}
+        onChange={(event) => flow.keep(typedValues(new FormData(event.currentTarget)))}
+      >
         {flow.ids}
         <Fields fields={flow.form.fields} values={values} errors={mistakes} unsure={failed ? [] : (found?.unsure ?? [])} />
         {general ? (
@@ -216,7 +289,7 @@ export function SaveCheck() {
       {flow.editing ? null : (
         <div className="mt-5 flex">
           <Button kind="soft" icon={ClipboardPaste} onClick={flow.startOver}>
-            {found ? "Paste a different one" : "Paste the confirmation instead"}
+            {found?.face === "found" ? "Paste a different one" : "Paste the confirmation instead"}
           </Button>
         </div>
       )}

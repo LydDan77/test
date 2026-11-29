@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import reference from "./__fixtures__/reference.json";
 import { figure, figureFrame } from "./figure";
 import { boxHit, crosses, segBox, type Box } from "./geometry";
-import { layoutConstellation, type ConstellationLayout, type ConstellationOptions, type ConstellationStar, type StarState } from "./layout";
+import { bridgesAcrossGaps, layoutConstellation, type ConstellationLayout, type ConstellationOptions, type ConstellationStar, type StarState } from "./layout";
 import { PRESETS } from "./presets";
 import { GLYPH } from "./shapes";
 import { constellationSvg } from "./svg";
@@ -407,6 +407,66 @@ describe("what is drawn", () => {
     // and nobody else has moved
     const everyone = layoutConstellation({ width: 358, height: 272, seed: 26, stars: sampleKept(26, 9), ...PRESETS.kept.options });
     for (let i = 0; i < 8; i++) expect([layout.stars[i].x, layout.stars[i].y]).toEqual([everyone.stars[i].x, everyone.stars[i].y]);
+  });
+
+  it("a kept figure stays whole: when someone in the middle could not come, their neighbours are joined (finding D19)", () => {
+    type Pair = readonly [number, number];
+    /** How many pieces these lines leave these stars in. */
+    const piecesOf = (stars: readonly number[], lines: readonly Pair[]) => {
+      const piece = new Map(stars.map((index) => [index, index]));
+      const find = (index: number): number => (piece.get(index) === index ? index : find(piece.get(index) as number));
+      for (const [a, b] of lines) piece.set(find(a), find(b));
+      return new Set(stars.map(find)).size;
+    };
+    const same = (line: { a: number; b: number }, [a, b]: Pair) => (line.a === a && line.b === b) || (line.a === b && line.b === a);
+    let gaps = 0;
+    let drawn = 0;
+    for (let seed = 1; seed <= 150; seed++) {
+      for (const n of [5, 7, 9, 12]) {
+        const everyone = layoutConstellation({ width: 358, height: 272, seed, stars: sampleKept(seed, n), ...PRESETS.kept.options });
+        // two people in the middle of the list did not come (slot 0 is the organizer's own star)
+        const away = new Set([1 + (seed % (n - 2)), 1 + ((seed * 7) % (n - 2))]);
+        const stars = sampleKept(seed, n).map((star, index) => (away.has(index) ? { ...star, state: "hollow" as const } : star));
+        const layout = layoutConstellation({ width: 358, height: 272, seed, stars, ...PRESETS.kept.options });
+        const where = `seed ${seed}, ${n} stars, without ${[...away].join(" and ")}`;
+        const here = layout.stars.filter((star) => star.visible).map((star) => star.index);
+        const edges = figure(seed, n).edges;
+        const kept = edges.filter(([a, b]) => !away.has(a) && !away.has(b));
+        const bridges = bridgesAcrossGaps(edges, layout.stars, (star) => star.visible, kept);
+
+        // one figure, whoever is missing, with only as many lines added as there were pieces to join
+        const pieces = piecesOf(here, kept);
+        expect(piecesOf(here, [...kept, ...bridges]), where).toBe(1);
+        expect(bridges, where).toHaveLength(pieces - 1);
+        // nobody has moved, and nothing that is drawn touches the missing
+        for (const star of layout.stars) expect([star.x, star.y], where).toEqual([everyone.stars[star.index].x, everyone.stars[star.index].y]);
+        expect(layout.lines.some((line) => away.has(line.a) || away.has(line.b)), where).toBe(false);
+        // what the picture draws is the figure's own lines and those joins, in gold, and nothing else
+        for (const line of layout.lines) {
+          expect(line.lit, where).toBe(true);
+          expect(kept.some((edge) => same(line, edge)) || bridges.some((edge) => same(line, edge)), where).toBe(true);
+        }
+        // a join is drawn like any other line (one too short to see between two stars that all but touch is left out, as ever)
+        for (const [a, b] of bridges) {
+          const far = Math.hypot(layout.stars[a].x - layout.stars[b].x, layout.stars[a].y - layout.stars[b].y) > (layout.stars[a].r + layout.stars[b].r) * 1.75 + 3 * layout.size + 3;
+          expect(layout.lines.some((line) => same(line, [a, b])), where).toBe(far);
+          if (far) drawn++;
+        }
+        if (pieces > 1) gaps++;
+      }
+    }
+    // The test means something: in most of these figures the missing stars did cut it apart.
+    expect(gaps).toBeGreaterThan(200);
+    expect(drawn).toBeGreaterThan(200);
+  });
+
+  it("joins nothing in a figure that is whole, and nothing in a picture that is not kept", () => {
+    const whole = layoutConstellation({ width: 358, height: 272, seed: 26, stars: sampleKept(26, 9), ...PRESETS.kept.options });
+    expect(whole.lines).toHaveLength(figure(26, 9).edges.length);
+    // Before the trip a hollow star keeps its dotted lines: nothing is bridged.
+    const stars = sampleKept(26, 9).map((star, index) => (index === 3 ? { ...star, state: "hollow" as const } : star));
+    const before = layoutConstellation({ width: 358, height: 272, seed: 26, stars, labels: "all" });
+    expect(before.lines).toHaveLength(figure(26, 9).edges.length);
   });
 
   it("keeps a deleted thing's slot: with the stored frame, no other star moves", () => {

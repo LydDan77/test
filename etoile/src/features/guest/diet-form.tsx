@@ -6,13 +6,20 @@ import { useActionState, useEffect } from "react";
 import { Problem } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
 import { FieldStack, TextInput } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
 import { saveGuestDiet, type GuestDietResult } from "./actions";
 
 // "Anything you can't eat?": one line for each person of the household, in their own words.
 
 export function DietForm({ slug, token, back, people, host }: { slug: string; token: string; back: Route; people: readonly { id: string; name: string; text: string }[]; host: string | null }) {
   const router = useRouter();
-  const [state, formAction, pending] = useActionState<GuestDietResult | null, FormData>(saveGuestDiet, null);
+  const toast = useToast();
+  const [state, formAction, pending] = useActionState<GuestDietResult | null, FormData>(async (prev, formData) => {
+    const result = await saveGuestDiet(prev, formData);
+    // Saved: said once as their page comes back (finding A6).
+    if (result.ok) toast(`Saved. ${host ? `${host} can see it now.` : "Your host can see it now."}`, { mark: "tick" });
+    return result;
+  }, null);
   const failed = state && !state.ok ? state : null;
   useEffect(() => {
     if (state?.ok) router.replace(back);

@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Who’s coming" };
 
 export default function PeoplePage({ params }: PageProps<"/plans/[planId]/people">) {
   return (
-    <Suspense fallback={<PeopleLoading cards={3} />}>
+    <Suspense fallback={<PeopleLoading cards={3} layout="list" />}>
       <People params={params} />
     </Suspense>
   );

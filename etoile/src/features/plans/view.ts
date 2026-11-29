@@ -18,6 +18,9 @@ import "server-only";
 //                                   names no airport, one the plan's flights already use nearby,
 //                                   else mainAirportNear
 //   the constellation               planThingStars() on the same readiness and tiles
+//   what no longer fits             bookingsOutOfStep(data): a flight, stay or car booked for
+//                                   days or a place the plan no longer has is a thing left,
+//                                   first in the list, and its tile and star are not settled
 //
 // planViewFrom() does all of it from one PlanData and touches no database and no network.
 // loadPlanView() loads the PlanData (once) and adds the one part that waits on outside sources,
@@ -51,10 +54,11 @@ import { counts, isSettled } from "@/lib/people/shared";
 import { airportByIata, airportPlaceByIata, distanceKm, mainAirportNear } from "@/lib/places";
 import { placeShortLabel } from "@/lib/places/labels";
 import type { PlanData } from "@/lib/plan-data";
-import { computeReadiness, toolStates, type Readiness, type ReadinessConfig, type ToolKey, type ToolState } from "@/lib/readiness";
+import { computeReadiness, toolStates, type Readiness, type ReadinessComponent, type ReadinessConfig, type ThingLeft, type ToolKey, type ToolState } from "@/lib/readiness";
 import { sendAheadDefaultsFromStay, shipByPlanFromDetails, shipmentStatus, trackingLink } from "@/lib/shipping";
 import { KIND_FOR_TOOL, TOOL_FOR_KIND, templateConfig, type TemplateConfig } from "@/lib/templates";
 import { compareDates, formatDateRange, localDateOf, type LocalDate } from "@/lib/time";
+import { bookingsOutOfStep, type OutOfStep } from "./out-of-step";
 import { loadPlanData } from "./queries";
 import { PLAN_STATUS_LABELS, daysToGo, headcount, planStatus } from "./status";
 import type {
@@ -213,16 +217,71 @@ export function planSummary(data: Pick<PlanData, "plan" | "people">, now: Date):
   };
 }
 
-function thingsLeftOf(readiness: Readiness): ThingsLeft {
-  const items = readiness.thingsLeft;
+const COMPONENT_OF_OUT_OF_STEP: Record<OutOfStep["tool"], ReadinessComponent> = { flights: "gettingThere", stay: "lodging", car: "car" };
+
+/** A booking that no longer fits the plan, as a thing left: it needs her now, and it comes first. */
+function outOfStepThing(entry: OutOfStep, planHref: string): ThingLeft {
+  return {
+    key: `${entry.tool}:out-of-step`,
+    kind: entry.tool,
+    component: COMPONENT_OF_OUT_OF_STEP[entry.tool],
+    sentence: entry.sentence,
+    detail: entry.detail,
+    actionLabel: entry.actionLabel,
+    target: { tool: entry.tool, href: `${planHref}/${entry.tool}`, bookingId: entry.bookingIds[0] },
+    dueBy: null,
+    urgency: 2,
+    waiting: false,
+    gain: 0,
+  };
+}
+
+function thingsLeftOf(readiness: Readiness, first: readonly ThingLeft[] = []): ThingsLeft {
+  // What no longer fits comes before everything else: it is the first thing to put right.
+  const items = [...first, ...readiness.thingsLeft];
   const count = items.length;
   return {
     headline: count === 0 ? "All set" : count === 1 ? "1 thing left" : `${count} things left`,
     count,
-    needsYouNow: readiness.thingsLeftCount,
+    needsYouNow: readiness.thingsLeftCount + first.length,
     items,
-    next: readiness.nextAction,
+    next: first[0] ?? readiness.nextAction,
   };
+}
+
+/** The tools that can hold a star, in slot order (the order planThingStars gives them). Money never has one. */
+const STAR_TOOLS: readonly ToolKey[] = ["flights", "stay", "car", "rides", "food", "send-ahead", "people", "schedule", "page"];
+
+/**
+ * The things that have a star of their own beside their tool's (DESIGN.md section 1: "Christmas
+ * has ten stars: … Food (the two deliveries), Groceries (Food's second thing) …"). A grocery
+ * order planned beside other food is one: Food's star is then about the deliveries, lit once
+ * they are set, and the groceries are a star named "Groceries", hollow until they are ordered.
+ *
+ * It keeps its slot whether it is left, settled or past, so the figure never reshapes: the
+ * slots handed to planThingStars are every tool's star, then these.
+ */
+function ownStars(data: PlanData, tiles: readonly ToolState[]): { slots: string[]; names: Record<string, string>; settled: string[] } | null {
+  const meals = data.bookings.filter((booking) => booking.kind === "meal" && counts(booking) && booking.status !== "needed");
+  const groceries = meals.filter((booking) => booking.details.kind === "meal" && booking.details.mealType === "groceries");
+  // Only beside other food: groceries alone are simply what Food's own star stands for.
+  if (groceries.length === 0 || groceries.length === meals.length) return null;
+  if (tiles.find((tile) => tile.tool === "food")?.tone === "off") return null;
+  const ids = groceries.map((booking) => `food:${booking.id}`);
+  return {
+    slots: [...STAR_TOOLS.filter((tool) => tiles.some((tile) => tile.tool === tool && tile.tone !== "off")), ...ids],
+    names: Object.fromEntries(ids.map((id) => [id, "Groceries"])),
+    settled: groceries.filter(isSettled).map((booking) => `food:${booking.id}`),
+  };
+}
+
+/** A tile whose bookings no longer fit the plan stops showing a tick, and says why in three words. */
+function unsettle(states: readonly ToolState[], outOfStep: readonly OutOfStep[]): ToolState[] {
+  if (outOfStep.length === 0) return [...states];
+  return states.map((state) => {
+    const entry = outOfStep.find((candidate) => candidate.tool === state.tool);
+    return entry ? { ...state, state: entry.why === "dates" ? "Booked for other dates" : "Booked for another place", note: null, tone: "underway" as const } : state;
+  });
 }
 
 /** The readiness component behind each tool that can hold a star. */
@@ -243,7 +302,7 @@ const COMPONENT_OF: Partial<Record<ToolKey, Readiness["leftOut"][number]>> = {
  * page on a work trip for one) and has nothing left to do gets no star: every hollow star then
  * has a sentence in "things left", and "9 things left" is nine hollow stars.
  */
-function tilesForFigure(states: readonly ToolState[], readiness: Readiness): ToolState[] {
+function tilesForFigure(states: readonly ToolState[], readiness: Pick<Readiness, "leftOut" | "thingsLeft">): ToolState[] {
   const leftOut = new Set(readiness.leftOut);
   return states.map((state) => {
     const component = COMPONENT_OF[state.tool];
@@ -275,21 +334,31 @@ function briefOf(who: WhosComing): WhosComingBrief {
 function hubOf(w: Wiring): { hub: PlanHub; who: WhosComing } {
   const { data, now } = w;
   const readiness = computeReadiness(data, w.config, now, { wording: w.wording });
-  const states = toolStates(data, w.config, now, { wording: w.wording });
-  const thingsLeft = thingsLeftOf(readiness);
+  const plan = planSummary(data, now);
+  // Only a plan that is still ahead, or under way, has anything to put right.
+  const outOfStep = plan.status === "upcoming" || plan.status === "in_progress" ? bookingsOutOfStep(data) : [];
+  const states = unsettle(toolStates(data, w.config, now, { wording: w.wording }), outOfStep);
+  const thingsLeft = thingsLeftOf(readiness, outOfStep.map((entry) => outOfStepThing(entry, plan.href)));
   const who = whosComing(data, now, w.template.words);
+  const figureTiles = tilesForFigure(states, { leftOut: readiness.leftOut, thingsLeft: thingsLeft.items });
   const hub: PlanHub = {
     now,
     today: w.today,
-    plan: planSummary(data, now),
+    plan,
     words: w.template.words,
     template: w.template,
     holiday: w.holiday,
     thingsLeft,
     progress: { score: readiness.score, pace: readiness.pace, paceLabel: readiness.paceLabel, paceReason: readiness.paceReason, breakdown: readiness.breakdown },
     tools: toolsOf(w, states, thingsLeft),
-    figure: planThingStars({ seed: seedFromId(data.plan.id), readiness, tools: tilesForFigure(states, readiness) }),
+    figure: planThingStars({
+      seed: seedFromId(data.plan.id),
+      readiness: { thingsLeft: thingsLeft.items, nextAction: thingsLeft.next },
+      tools: figureTiles,
+      ...(ownStars(data, figureTiles) ?? {}),
+    }),
     whosComing: briefOf(who),
+    outOfStep,
     data,
   };
   return { hub, who };

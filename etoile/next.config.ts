@@ -68,10 +68,19 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
 
   experimental: {
-    // Development only. The development server keeps its work in memory and on disk
-    // (.next/dev/cache); with eighty routes and several people working at once it grew past
-    // 10 GB within minutes and was killed. "full" drops what it can after every snapshot.
-    turbopackMemoryEviction: "full",
+    // Development only. With Cache Components, `next dev` checks every page it serves a second
+    // time ("validation"), by default on a worker thread. That thread has a heap of its own,
+    // outside the server's, and on this app it grew by about 2 GB a minute while pages were
+    // being served: the server passed 9 GB in five minutes and was killed for memory, again
+    // and again (hand-over H-9; measured Nov 29: 8.7 GB after four minutes with the worker,
+    // 2.8 GB and level without it, same traffic). `false` runs the same checks in the
+    // server's own thread, as Next documents for a worker that misbehaves. Nothing is checked
+    // less; a page may answer a little later while another is being checked.
+    //
+    // (Turbopack's own memory was never the problem: `turbopackMemoryEviction` is back at its
+    // default. The other half of H-9, pages reloading for ever, is not a setting here: see
+    // src/components/shell/live-reload-script.ts and scripts/dev-ensure.sh.)
+    devValidationWorker: false,
   },
 
   // Hide the floating development badge so scripts/shot.mjs screenshots show only the app.

@@ -8,6 +8,7 @@ import {
   CAR_NEEDED,
   contextFor,
   hartley,
+  hartleyBeforePortlandSaid,
   LAKESIDE_HOUSE,
   LAKESIDE_STAY,
   makeArrival,
@@ -23,6 +24,7 @@ import {
   SEATTLE,
   SEATTLE_FLIGHTS,
 } from "./fixtures/plan";
+import { leaveBy } from "@/lib/itinerary/travel-day";
 import { estimateDriveMinutes, orderOpensOn, orderWindowNote, proposeSearch } from "./propose";
 import type { Proposal } from "./types";
 
@@ -33,8 +35,20 @@ const fieldOf = (proposal: Proposal, key: string) => {
 };
 
 describe("flights", () => {
-  const ctx = contextFor(hartley());
+  const ctx = contextFor(hartleyBeforePortlandSaid());
   const proposals = proposeSearch("flight", ctx);
+
+  it("counts a household that has told her its own flight as sorted: nothing is left to book for it (finding F22)", () => {
+    // The Portland household typed DL 2210 on their own page.
+    const said = proposeSearch("flight", contextFor(hartley()));
+    expect(said.map((p) => [p.key, p.status])).toEqual([
+      ["flight:from:ORD", "open"],
+      ["flight:from:SEA", "covered"],
+      ["flight:from:PDX", "covered"],
+    ]);
+    expect(said[1].coveredBy).toBe("Booked: AS 1054 SEA to MCO");
+    expect(said[2].coveredBy).toBe("Their own flight: DL 2210");
+  });
 
   it("proposes one search per household that flies from a different airport, open ones first", () => {
     expect(proposals.map((p) => [p.key, p.status])).toEqual([
@@ -72,7 +86,7 @@ describe("flights", () => {
 
   it("leaves out households that are already there or are not flying", () => {
     expect(proposals.some((p) => p.partyIds.includes("party-orl"))).toBe(false);
-    const driving = hartley({ arrivals: [...Object.values(ARRIVALS), makeArrival({ id: "a-ord-in", partyId: "party-ord", direction: "arrival", mode: "drive" })] });
+    const driving = hartleyBeforePortlandSaid({ arrivals: [ARRIVALS.seattleIn, ARRIVALS.seattleOut, ARRIVALS.orlandoIn, makeArrival({ id: "a-ord-in", partyId: "party-ord", direction: "arrival", mode: "drive" })] });
     expect(proposeSearch("flight", contextFor(driving)).map((p) => p.key)).toEqual(["flight:from:PDX", "flight:from:SEA"]);
   });
 
@@ -83,14 +97,14 @@ describe("flights", () => {
 
   it("puts households that share an airport into one search", () => {
     const cousins = makeParty({ id: "party-pdx2", name: "The Beaverton Hartleys", sortOrder: 5, origin: { kind: "city", name: "Beaverton", iata: "PDX", tz: "America/Los_Angeles" } });
-    const data = hartley({ parties: [...Object.values(PARTIES), cousins], people: [...Object.values(PEOPLE), makePerson({ id: "p-sam", name: "Sam Hartley", partyId: "party-pdx2" })] });
+    const data = hartleyBeforePortlandSaid({ parties: [...Object.values(PARTIES), cousins], people: [...Object.values(PEOPLE), makePerson({ id: "p-sam", name: "Sam Hartley", partyId: "party-pdx2" })] });
     const [portland] = proposeSearch("flight", contextFor(data));
     expect(portland.title).toBe("Flights for the Portland Hartleys and the Beaverton Hartleys");
     expect(portland.query.adults).toBe(3);
   });
 
   it("does not count people who said no", () => {
-    const data = hartley({ people: Object.values(PEOPLE).map((p) => (p.id === "p-chris" ? { ...p, rsvpStatus: "no" as const } : p)) });
+    const data = hartleyBeforePortlandSaid({ people: Object.values(PEOPLE).map((p) => (p.id === "p-chris" ? { ...p, rsvpStatus: "no" as const } : p)) });
     expect(proposeSearch("flight", contextFor(data))[0].query.adults).toBe(1);
   });
 
@@ -102,7 +116,7 @@ describe("flights", () => {
     expect(only.query).toMatchObject({ originIata: "SEA", destinationIata: "MCO", adults: 4 });
     expect(fieldOf(only, "travelers")).toMatchObject({ display: "4 adults", because: "the number you gave when you made the plan" });
     expect(fieldOf(only, "to").because).toBe("the airport for Orlando");
-    expect(fieldOf(only, "depart").because).toBe("the day the plan starts");
+    expect(fieldOf(only, "depart").because).toBe("the day your trip starts");
     expect(only.missing).toEqual([]);
   });
 
@@ -170,7 +184,7 @@ describe("stay", () => {
     expect(stay.summary).toBe("Orlando, FL · Sat Dec 19 to Sun Dec 27 · 7 adults, 2 children · A whole home");
     expect(fieldOf(stay, "checkIn")).toMatchObject({ display: "Sat Dec 19", because: "the night you arrive" });
     expect(fieldOf(stay, "checkOut").because).toBe("the day you fly home");
-    expect(fieldOf(stay, "guests")).toMatchObject({ display: "7 adults, 2 children", because: "everyone who's coming" });
+    expect(fieldOf(stay, "guests")).toMatchObject({ display: "7 adults, 2 children", because: "all 9 of you" });
     expect(fieldOf(stay, "type")).toMatchObject({ display: "A whole home", because: "9 of you fit best under one roof" });
     expect(fieldOf(stay, "rooms")).toMatchObject({ label: "Homes", display: "1 home", because: "one place for everyone" });
     expect(stay.status).toBe("open");
@@ -183,7 +197,7 @@ describe("stay", () => {
 
   it("proposes a hotel with a room each for a work trip", () => {
     const data = planData({
-      plan: makePlan({ template: "work", workMode: "travel", destination: { kind: "city", name: "Austin", region: "TX", countryCode: "US", tz: "America/Chicago" }, startDate: "2027-01-12", endDate: "2027-01-15", tz: "America/Chicago" }),
+      plan: makePlan({ template: "work", workMode: "travel", expectedPeople: 3, destination: { kind: "city", name: "Austin", region: "TX", countryCode: "US", tz: "America/Chicago" }, startDate: "2027-01-12", endDate: "2027-01-15", tz: "America/Chicago" }),
       parties: [makeParty({ id: "team", name: "Marketing" })],
       people: [makePerson({ id: "a", name: "Lydia Hartley", partyId: "team", role: "organizer" }), makePerson({ id: "b", name: "Priya Shah", partyId: "team" }), makePerson({ id: "c", name: "Ben Ortiz", partyId: "team" })],
     });
@@ -191,7 +205,7 @@ describe("stay", () => {
     expect(stay.query).toMatchObject({ lodgingType: "hotel", rooms: 3, checkInDate: "2027-01-12", checkOutDate: "2027-01-15" });
     expect(fieldOf(stay, "type").because).toBe("work trips usually mean a hotel");
     expect(fieldOf(stay, "rooms")).toMatchObject({ label: "Rooms", display: "3 rooms", because: "a room each" });
-    expect(fieldOf(stay, "checkIn").because).toBe("the day the plan starts");
+    expect(fieldOf(stay, "checkIn").because).toBe("the day your trip starts");
   });
 
   it("counts hotel rooms by household for a small family trip", () => {
@@ -246,13 +260,13 @@ describe("stay", () => {
 describe("car", () => {
   const [car] = proposeSearch("car", contextFor(hartley()));
 
-  it("picks the car up where the organizer lands, about 45 minutes later, rounded to the half hour", () => {
+  it("picks the car up where the organizer lands, at least 45 minutes later on the half hour, and says the gap that comes out", () => {
     // AS 1054 lands at 4:10 PM Eastern; 45 minutes later is 4:55 PM, so 5:00 PM.
     expect(car.query).toMatchObject({ pickupDate: "2026-12-19", pickupTime: "17:00", returnDate: "2026-12-27", returnTime: "08:00", seats: 4, childSeats: 1 });
     expect(car.query.pickupPlace).toEqual(AIRPORTS.MCO);
     expect(car.query.returnPlace).toBeUndefined();
     expect(fieldOf(car, "pickupPlace")).toMatchObject({ label: "Pick up at", value: "MCO", display: "Orlando International Airport (MCO)", because: "where you land" });
-    expect(fieldOf(car, "pickup")).toMatchObject({ label: "Pick-up time", value: "2026-12-19T17:00", display: "Sat Dec 19, 5:00 PM", because: "about 45 minutes after you land at 4:10 PM" });
+    expect(fieldOf(car, "pickup")).toMatchObject({ label: "Pick-up time", value: "2026-12-19T17:00", display: "Sat Dec 19, 5:00 PM", because: "about 50 minutes after you land at 4:10 PM" });
   });
 
   it("returns it two and a half hours before the flight home", () => {
@@ -274,7 +288,7 @@ describe("car", () => {
     const [bare] = proposeSearch("car", contextFor(data));
     expect(bare.query).toMatchObject({ pickupDate: "2026-12-19", returnDate: "2026-12-27", seats: 9 });
     expect(bare.query.pickupTime).toBeUndefined();
-    expect(fieldOf(bare, "pickup")).toMatchObject({ display: "Sat Dec 19", because: "the day the plan starts" });
+    expect(fieldOf(bare, "pickup")).toMatchObject({ display: "Sat Dec 19", because: "the day your trip starts" });
     expect(bare.missing).toEqual(["Add your flight and we'll time the pick-up to your landing."]);
     expect(bare.notes).toEqual(["9 people need a minivan or a large SUV, or two cars."]);
   });
@@ -331,10 +345,10 @@ describe("rides", () => {
     // AS 1055 leaves 10:30 AM. Lake house to MCO is about 15 km: a 35-minute estimate.
     const drive = estimateDriveMinutes(LAKESIDE_HOUSE, AIRPORTS.MCO);
     expect(drive).toBe(35);
-    expect(home.query).toMatchObject({ direction: "to_airport", pickupDate: "2026-12-27", pickupTime: "07:55" });
+    expect(home.query).toMatchObject({ direction: "to_airport", pickupDate: "2026-12-27", pickupTime: "07:50" });
     expect(home.query.fromPlace).toEqual(LAKESIDE_HOUSE);
     expect(home.query.toPlace).toEqual(AIRPORTS.MCO);
-    expect(home.fields.find((f) => f.key === "pickup")?.because).toBe("to be at the airport 2 hours before the 10:30 AM flight, with about 35 minutes for the drive");
+    expect(home.fields.find((f) => f.key === "pickup")?.because).toBe("to be at the airport 2 hours before the 10:30 AM flight, with about 35 minutes for the drive and 5 minutes to spare");
   });
 
   it("tells people how reserving works, and when the window opens", () => {
@@ -372,16 +386,36 @@ describe("rides", () => {
     const result = proposeSearch("ride", contextFor(data));
     expect(result.map((r) => [r.key, r.title, r.query.pickupTime])).toEqual([
       ["ride:arrival:b-flight-sea:0", "Ride from the airport", "16:40"],
-      ["ride:departure:b-flight-sea:1", "Ride to the airport", "07:55"],
+      ["ride:departure:b-flight-sea:1", "Ride to the airport", "07:50"],
     ]);
   });
 
-  it("uses a 45-minute drive when a place has no coordinates", () => {
+  it("measures the drive from the plan's own place when the stay is not on the map yet, as Heads up does (finding F15)", () => {
     const stayNoCoords = makeBooking("lodging", { id: "b-stay", status: "booked", title: "Lakeside House", details: { place: { ...LAKESIDE_HOUSE, lat: undefined, lon: undefined }, checkInDate: "2026-12-19", checkOutDate: "2026-12-27" } });
     const result = proposeSearch("ride", contextFor(hartley({ bookings: [SEATTLE_FLIGHTS, stayNoCoords] })));
     const home = result.find((r) => r.key === "ride:departure:a-sea-out");
-    expect(home?.query.pickupTime).toBe("07:45");
+    // 10:30 AM, less 2 hours at the airport, a 35-minute drive from Orlando and 5 minutes to spare.
+    expect(home?.query.pickupTime).toBe("07:50");
+    expect(home?.fields.find((f) => f.key === "pickup")?.because).toContain("about 35 minutes for the drive");
+  });
+
+  it("uses a 45-minute drive only when neither the stay nor the plan's place is on the map", () => {
+    const nowhere = { ...ORLANDO, lat: undefined, lon: undefined };
+    const stayNoCoords = makeBooking("lodging", { id: "b-stay", status: "booked", title: "Lakeside House", details: { place: { ...LAKESIDE_HOUSE, lat: undefined, lon: undefined }, checkInDate: "2026-12-19", checkOutDate: "2026-12-27" } });
+    const result = proposeSearch("ride", contextFor(hartley({ plan: makePlan({ destination: nowhere }), bookings: [SEATTLE_FLIGHTS, stayNoCoords] })));
+    const home = result.find((r) => r.key === "ride:departure:a-sea-out");
+    expect(home?.query.pickupTime).toBe("07:40");
     expect(home?.fields.find((f) => f.key === "pickup")?.because).toContain("about 45 minutes for the drive");
+  });
+
+  it("gives the very time leaveBy() gives: the flight, the airport, the drive, five minutes to spare", () => {
+    const home = proposeSearch("ride", contextFor(hartley())).find((r) => r.key === "ride:departure:a-sea-out");
+    const same = leaveBy({ at: "2026-12-27T15:30:00Z", tz: "America/New_York" }, { driveMinutes: 35, airportLeadMinutes: 120 });
+    expect(same.timeText).toBe("7:50 AM");
+    expect(home?.query.pickupTime).toBe("07:50");
+    // A busy road day lengthens the drive here exactly as it does on Home.
+    const busy = proposeSearch("ride", contextFor(hartley(), { roadFactor: () => 1.7 })).find((r) => r.key === "ride:departure:a-sea-out");
+    expect(busy?.query.pickupTime).toBe(leaveBy({ at: "2026-12-27T15:30:00Z", tz: "America/New_York" }, { driveMinutes: 35, airportLeadMinutes: 120, roadFactor: 1.7 }).timeText === "7:25 AM" ? "07:25" : "never");
   });
 
   it("proposes one plain airport ride, and asks for flights, when none are known", () => {
@@ -551,7 +585,7 @@ describe("reviseProposal", () => {
   });
 
   it("shows a changed airport by its code alone until a new label is given", () => {
-    const [flight] = proposeSearch("flight", contextFor(hartley()));
+    const [flight] = proposeSearch("flight", contextFor(hartleyBeforePortlandSaid()));
     const revised = reviseProposal(flight, { originIata: "SEA" });
     expect(fieldOf(revised, "from")).toEqual({ key: "from", label: "Flying from", value: "SEA", display: "SEA" });
     const labelled = reviseProposal(flight, { originIata: "SEA", originLabel: "Seattle (SEA)" });
@@ -559,7 +593,7 @@ describe("reviseProposal", () => {
   });
 
   it("turns a round trip into one way", () => {
-    const [flight] = proposeSearch("flight", contextFor(hartley()));
+    const [flight] = proposeSearch("flight", contextFor(hartleyBeforePortlandSaid()));
     const oneWay = reviseProposal(flight, { tripType: "one_way" });
     expect(fieldOf(oneWay, "return")).toEqual({ key: "return", label: "Coming back", value: null, display: "One way, no flight back" });
     expect(oneWay.summary).toBe("PDX to MCO · Sat Dec 19, one way · 2 adults · Economy");

@@ -70,8 +70,15 @@ export function describeConstellation(stars: readonly ConstellationStar[], optio
 export type StarListItem = { id: string; name: string; state: "lit" | "hollow" | "next"; words: string; href?: string };
 
 /**
- * The same picture as a plain list, in slot order: every named star with its state in words
- * ("lit", "not yet", "needs you"). Put it where a screen reader can reach it.
+ * The same picture as a plain list, in slot order: every named star with where it stands, in
+ * plain words. Put it where a screen reader can reach it.
+ *
+ * The words are a status, never the picture's own ("lit", "dark": finding A22):
+ *   a thing     "done", "needs you", "not done yet"
+ *   a person    what they answered, from the star's `said` (planPeopleStars() fills it in):
+ *               "coming", "can’t make it", "maybe", "no reply yet"
+ * A guest's own star that carries no answer reads "coming" when lit and "no reply yet"
+ * otherwise; one who said no or maybe hears that, never "not replied yet" (finding F43).
  */
 export function constellationList(stars: readonly ConstellationStar[], options: { kept?: boolean; yours?: string } = {}): StarListItem[] {
   const out: StarListItem[] = [];
@@ -79,13 +86,10 @@ export function constellationList(stars: readonly ConstellationStar[], options: 
     if (s.state === "gone" || !s.name) continue;
     if (options.kept && s.state !== "lit") continue;
     const mine = !!s.you && !!options.yours;
-    out.push({
-      id: s.id,
-      name: mine ? (options.yours as string) : s.name,
-      state: s.state,
-      words: s.state === "lit" ? (mine ? "coming" : "lit") : s.state === "next" ? (mine ? "not replied yet" : "needs you") : "not yet",
-      href: s.href,
-    });
+    const person = mine || !!s.said;
+    // A lit star is a yes whatever was noted beside it: the word and the picture never disagree.
+    const words = person ? (s.state === "lit" ? "coming" : s.said?.trim() || "no reply yet") : s.state === "lit" ? "done" : s.state === "next" ? "needs you" : "not done yet";
+    out.push({ id: s.id, name: mine ? (options.yours as string) : s.name, state: s.state, words, href: s.href });
   }
   return out;
 }

@@ -77,8 +77,19 @@ type LookupProps = FieldProps & {
   textName?: string;
   /** A place to start with. */
   defaultValue?: PlaceRef | null;
+  /**
+   * Words to start with, as if she had typed them, when no place is chosen yet: a guess to
+   * confirm ("Chicago"). The list opens with what matches them, and nothing is chosen until she
+   * picks from it.
+   */
+  defaultText?: string;
   /** Called with the chosen place, and with null when the words are changed afterwards. */
   onChange?: (place: PlaceRef | null) => void;
+  /**
+   * A few more words about each place in the list, after where it is: the world clock says how
+   * far each is from home ("England, United Kingdom · +6 hrs").
+   */
+  describe?: (place: PlaceRef) => string | null | undefined;
   /** An example, not an instruction: "Orlando", "MSP". */
   placeholder?: string;
   required?: boolean;
@@ -97,7 +108,9 @@ function Lookup({
   name,
   textName,
   defaultValue = null,
+  defaultText = "",
   onChange,
+  describe,
   placeholder,
   required,
   disabled,
@@ -105,9 +118,10 @@ function Lookup({
   className,
 }: LookupProps & { kind: Kind; icon: LucideIcon }) {
   const listId = useId();
-  const [text, setText] = useState(() => (defaultValue ? shown(kind, defaultValue) : ""));
+  const [text, setText] = useState(() => (defaultValue ? shown(kind, defaultValue) : defaultText));
   const [place, setPlace] = useState<PlaceRef | null>(defaultValue);
-  const [open, setOpen] = useState(false);
+  // Words that were put there for her open the list at once: they are a question, not an answer.
+  const [open, setOpen] = useState(() => !defaultValue && defaultText.trim().length >= MIN_LENGTH);
   const [result, setResult] = useState<Result | null>(null);
   const [active, setActive] = useState<{ query: string; index: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -315,7 +329,7 @@ function Lookup({
                 className={cx("flex min-h-14 cursor-pointer flex-col justify-center rounded-chip px-3 py-2", index === activeIndex && "bg-surface-2")}
               >
                 <span className="text-17 leading-[1.3] font-bold">{option.title}</span>
-                {option.detail ? <span className="text-15 text-ink-2">{option.detail}</span> : null}
+                {option.detail || (option.place && describe) ? <span className="text-15 text-ink-2">{[option.detail, option.place ? describe?.(option.place) : null].filter(Boolean).join(" · ")}</span> : null}
               </div>
             ))}
             </div>

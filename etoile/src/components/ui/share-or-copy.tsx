@@ -42,11 +42,17 @@ export type ShareOrCopyProps = {
   block?: boolean;
   icon?: keyof typeof ICONS;
   className?: string;
+  /**
+   * For a button repeated on one screen ("Send link" beside every household): what this one is
+   * about, starting with the words it shows ("Send link: Dana and Chris"). While the button
+   * says "Copied" it is left off, so that word is what is heard.
+   */
+  "aria-label"?: string;
   /** The words on the button: what will happen ("Share", "Tell everyone: 9:30"). */
   children: ReactNode;
 };
 
-export function ShareOrCopyButton({ title, text, path, copied, kind = "soft", size = "mid", roomy, block, icon = "share", className, children }: ShareOrCopyProps) {
+export function ShareOrCopyButton({ title, text, path, copied, kind = "soft", size = "mid", roomy, block, icon = "share", className, "aria-label": label, children }: ShareOrCopyProps) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
@@ -75,7 +81,7 @@ export function ShareOrCopyButton({ title, text, path, copied, kind = "soft", si
   const said = state !== "idle";
   return (
     <>
-      <Button kind={kind} size={size} roomy={roomy} block={block} icon={state === "copied" ? Check : ICONS[icon]} onClick={send} className={className}>
+      <Button kind={kind} size={size} roomy={roomy} block={block} icon={state === "copied" ? Check : ICONS[icon]} onClick={send} className={className} aria-label={said ? undefined : label}>
         {/* both labels share one cell, so the button keeps its width when the words change; they start where the icon ends */}
         <span className="grid justify-items-start text-left">
           <span className={said ? "invisible col-start-1 row-start-1" : "col-start-1 row-start-1"} aria-hidden={said || undefined}>

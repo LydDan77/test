@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ArrowRight, ArrowUpRight, CalendarPlus, Check, Navigation, PencilLine, Radar } from "lucide-react";
+import { MoreFold } from "@/components/ui/asides";
 import type { Route } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -68,6 +69,10 @@ async function BookingDetailScreen({ kind, params }: { kind: SearchKind; params:
   const moments = settled || cancelled ? (spec.moments?.(booking, ctx) ?? []) : [];
   const recorded: RowSpec[] = target ? spec.rows(target, ctx).map((row) => ({ ...row, change: undefined })) : spec.bookedRows(booking, ctx).filter((row) => !(row.moment && moments.length > 0));
   const who = kind === "flight" ? "" : firstNamesOf(view, booking.personIds);
+  // A pickup someone in the family drives is settled by naming the driver: there is no search to go on with.
+  const familyPickup = booking.details.kind === "ride" && booking.details.rideType === "personal_pickup";
+  // Who it is for is said once: a row that already names or counts the people stands for it (finding D20).
+  const saysWho = recorded.some((row) => row.icon === "users" || row.key === "who" || row.key === "driver");
   const calendar = settled ? calendarItemsForBooking(booking) : [];
   const flight = settled && booking.details.kind === "flight" ? (booking.details.segments.find((segment) => Date.parse(segment.arrivesAt) > now.getTime()) ?? null) : null;
   const where = settled ? (spec.place?.(booking, ctx) ?? null) : null;
@@ -83,7 +88,7 @@ async function BookingDetailScreen({ kind, params }: { kind: SearchKind; params:
       backLabel={`Back to ${spec.toolName.toLowerCase()}`}
       closeHref={view.plan.href as Route}
       title={booking.title}
-      lead={settled ? spec.bookedLine(booking, ctx) : cancelled ? "This one was canceled. It’s kept here so you can see what it was." : (target?.search.summary ?? "Nothing recorded yet.")}
+      lead={settled ? spec.bookedLine(booking, ctx) : cancelled ? "This one was canceled. It’s kept here so you can see what it was." : (target?.search.summary ?? "Nothing filled in yet.")}
     >
       <Section gap="tight" aria-label="Where it stands">
         <Status kind={settled ? "done" : cancelled ? "none" : booking.status === "needed" ? "wait" : "going"}>
@@ -111,17 +116,23 @@ async function BookingDetailScreen({ kind, params }: { kind: SearchKind; params:
 
       {recorded.length > 0 || who ? (
         <Section gap="tight" aria-labelledby="h-details">
-          <SectionHead id="h-details" title={settled || cancelled ? "What’s on record" : "What we’ll look for"} />
+          <SectionHead id="h-details" title={settled || cancelled ? "What’s booked" : "What we’ll look for"} />
           <LookList>
             {recorded.map((row) => (
               <LookRow key={row.key} icon={iconFor(row.icon) ?? Check} label={row.label} value={row.value} sub={row.sub} />
             ))}
-            {who && !recorded.some((row) => row.key === "who" || row.key === "driver") ? <LookRow icon={iconFor("users") ?? Check} label="For" value={who} /> : null}
+            {who && !saysWho ? <LookRow icon={iconFor("users") ?? Check} label="For" value={who} /> : null}
           </LookList>
         </Section>
       ) : null}
 
-      {target ? (
+      {target && familyPickup ? (
+        <Section gap="tight" aria-label="Change it">
+          <Button kind="soft" size="main" href={root as Route} iconEnd={ArrowRight}>
+            Change who’s driving, in Rides
+          </Button>
+        </Section>
+      ) : target ? (
         <Section gap="tight" aria-label="Go on">
           <Button kind="primary" size="main" href={toolHref(view.plan.id, tool, { for: target.key }) as Route} iconEnd={ArrowRight}>
             Go on with the search
@@ -139,30 +150,35 @@ async function BookingDetailScreen({ kind, params }: { kind: SearchKind; params:
       {calendar.length > 0 ? (
         <Section gap="tight" aria-labelledby="h-calendar">
           <SectionHead id="h-calendar" title="Add to calendar" />
+          {/* One button for all of them; each one by itself waits behind a fold (finding D20: a flight's screen had nineteen buttons). */}
           <div className="flex flex-col gap-2.5">
             <Button kind="soft" block href={`/api/calendar/${booking.id}`} external icon={CalendarPlus}>
-              {calendar.length > 1 ? `Apple Calendar (all ${calendar.length} at once)` : "Apple Calendar"}
+              {calendar.length > 2 ? `Add all ${calendar.length} to my calendar` : calendar.length === 2 ? "Add both to my calendar" : "Add it to my calendar"}
             </Button>
-            {calendar.slice(0, 8).map((item) => {
-              const links = calendarLinks(item).filter((link) => calendar.length === 1 || link.provider !== "outlook_work");
-              return (
-                <ItemCard
-                  key={item.id}
-                  icon={CalendarPlus}
-                  title={item.title}
-                  sub={localTimeLine(item) ?? undefined}
-                  action={
-                    <div className="flex flex-wrap gap-2">
-                      {links.map((link) => (
-                        <Button key={link.provider} kind="soft" href={link.url} external iconEnd={ArrowUpRight} aria-label={`${link.actionLabel}: ${item.title}`}>
-                          {link.name}
-                        </Button>
-                      ))}
-                    </div>
-                  }
-                />
-              );
-            })}
+            <MoreFold more={calendar.length > 1 ? "One at a time, or Google and Outlook" : "Google Calendar or Outlook"} fewer="Show fewer">
+              <div className="mt-2.5 flex flex-col gap-2.5">
+                {calendar.slice(0, 8).map((item) => {
+                  const links = calendarLinks(item).filter((link) => calendar.length === 1 || link.provider !== "outlook_work");
+                  return (
+                    <ItemCard
+                      key={item.id}
+                      icon={CalendarPlus}
+                      title={item.title}
+                      sub={localTimeLine(item) ?? undefined}
+                      action={
+                        <div className="flex flex-wrap gap-2">
+                          {links.map((link) => (
+                            <Button key={link.provider} kind="soft" href={link.url} external iconEnd={ArrowUpRight} aria-label={`${link.actionLabel}: ${item.title}`}>
+                              {link.name}
+                            </Button>
+                          ))}
+                        </div>
+                      }
+                    />
+                  );
+                })}
+              </div>
+            </MoreFold>
           </div>
         </Section>
       ) : null}
@@ -205,7 +221,7 @@ async function BookingDetailScreen({ kind, params }: { kind: SearchKind; params:
         <div className="flex flex-col gap-2.5">
           {settled ? (
             <Button kind="soft" size="main" href={toolHref(view.plan.id, tool, { step: "save", booking: booking.id }) as Route} icon={PencilLine}>
-              Change what’s recorded
+              Change the details
             </Button>
           ) : null}
           <BookingEndings planId={view.plan.id} bookingId={booking.id} title={booking.title} canCancel={settled} />

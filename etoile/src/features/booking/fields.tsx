@@ -57,7 +57,7 @@ function One({ field, name, values, errors, unsure }: { field: Exclude<FieldSpec
     case "time":
       return <TimeInput {...common} name={name} defaultValue={value} />;
     case "money":
-      return <MoneyInput {...common} name={name} defaultValue={value} currency={field.currency} />;
+      return <Money label={label} optional={field.optional} hint={field.hint} error={error} name={name} value={value} planCurrency={field.currency} carried={values[`${name}Currency`] ?? ""} />;
     case "stepper":
       return <NumberStepper {...common} name={name} min={field.min} max={field.max} unit={field.unit} defaultValue={Number(value) || field.min} />;
     case "select":
@@ -87,6 +87,40 @@ function One({ field, name, values, errors, unsure }: { field: Exclude<FieldSpec
       );
     }
   }
+}
+
+const CURRENCY_WORDS: Readonly<Record<string, string>> = { USD: "US dollars", CAD: "Canadian dollars", EUR: "euros", GBP: "pounds", JPY: "yen", AUD: "Australian dollars", NZD: "New Zealand dollars", CHF: "Swiss francs", MXN: "Mexican pesos" };
+const currencyWords = (code: string) => CURRENCY_WORDS[code] ?? code;
+
+/**
+ * An amount, in the currency it was paid in. That is the plan's own unless a pasted
+ * confirmation (or the booking on record) says another: then the field shows that one's sign,
+ * says so, and offers the two to choose between. The currency is sent as "<name>Currency".
+ */
+function Money({ label, optional, hint, error, name, value, planCurrency, carried }: { label: ReactNode; optional?: boolean; hint?: string; error?: string; name: string; value: string; planCurrency: string; carried: string }) {
+  const other = /^[A-Z]{3}$/.test(carried) && carried !== planCurrency ? carried : null;
+  const [currency, setCurrency] = useState(other ?? planCurrency);
+  if (!other) return <MoneyInput label={label} optional={optional} hint={hint} error={error} name={name} defaultValue={value} currency={planCurrency} />;
+  return (
+    <>
+      <MoneyInput
+        label={label}
+        optional={optional}
+        hint={currency === other ? `In ${currencyWords(other)}, as it was paid. Money keeps it in ${currencyWords(other)}.` : hint}
+        error={error}
+        name={name}
+        defaultValue={value}
+        currency={currency}
+      />
+      <Segmented
+        label="Paid in"
+        name={`${name}Currency`}
+        value={currency}
+        onChange={setCurrency}
+        options={[other, planCurrency].map((code) => ({ value: code, label: `${code} · ${currencyWords(code)}` }))}
+      />
+    </>
+  );
 }
 
 /** A group that repeats: every flight of a booking. A flight can be added, and taken away again. */
@@ -172,7 +206,7 @@ function FieldList({ fields, prefix, values, errors, unsure }: { fields: readonl
 }
 
 /** The names a list of fields posts under, for telling apart the values no field shows. */
-function namesOf(fields: readonly FieldSpec[]): { exact: Set<string>; groups: string[] } {
+function namesOf(fields: readonly FieldSpec[], values: FormValues): { exact: Set<string>; groups: string[] } {
   const exact = new Set<string>();
   const groups: string[] = [];
   for (const field of fields) {
@@ -181,6 +215,8 @@ function namesOf(fields: readonly FieldSpec[]): { exact: Set<string>; groups: st
       exact.add(field.name);
       if (field.type === "airport" || field.type === "place") exact.add(`${field.name}Text`);
     }
+    // A price's currency is sent by the field itself when there are two to choose between.
+    if (field.type === "money" && /^[A-Z]{3}$/.test(values[`${field.name}Currency`] ?? "") && values[`${field.name}Currency`] !== field.currency) exact.add(`${field.name}Currency`);
   }
   return { exact, groups };
 }
@@ -199,7 +235,7 @@ export function Fields({
   /** The fields to mark "Check this". */
   unsure?: readonly string[];
 }) {
-  const { exact, groups } = namesOf(fields);
+  const { exact, groups } = namesOf(fields, values);
   const unseen = Object.entries(values).filter(([name]) => !exact.has(name) && !groups.some((group) => name.startsWith(group)));
   return (
     <>

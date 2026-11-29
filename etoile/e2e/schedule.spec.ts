@@ -52,6 +52,35 @@ async function examplePlan(page: Page): Promise<string> {
 }
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
+
+const DAY_MS = 86_400_000;
+const dayFromNow = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
+
+/** Makes a family get-together of her own through the real new-plan flow, five days long and 40 days out, and returns its address ("/plans/<id>"). */
+async function makeNewPlan(page: Page): Promise<string> {
+  await page.goto("/plans/new?template=family_event");
+  const form = page.locator("form#new-plan");
+  const next = form.locator('button[type="submit"]');
+  /** Presses the step's button until the next question shows (the first press can land before the page's scripts have). */
+  const goTo = (step: number) =>
+    expect(async () => {
+      // A place typed and not chosen from the list: when the place search answers, the flow
+      // asks "Which one?" before it goes on. As typed is enough for these tests.
+      const asTyped = page.getByRole("button", { name: /^Use “.+” as typed/ });
+      if (await asTyped.isVisible()) await asTyped.click();
+      else await next.click();
+      await expect(form.locator(`[data-step="${step}"]`)).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+  await form.getByRole("combobox").first().fill("Orlando");
+  await goTo(2);
+  await form.locator('input[name="startDate"]').fill(dayFromNow(40));
+  await form.locator('input[name="endDate"]').fill(dayFromNow(44));
+  await goTo(3);
+  await goTo(4);
+  await next.click();
+  await page.waitForURL(/\/plans\/[0-9a-z]{12}$/);
+  return new URL(page.url()).pathname;
+}
 /** The days on the schedule that is showing (Next keeps the page you came from in the document, hidden). */
 const days = (page: Page) => page.locator('section[id^="d-"]').filter({ visible: true });
 /** The day that holds a thing. */
@@ -88,9 +117,10 @@ test("the example plan, day by day: the days in order, and the flights and the s
   const plan = await examplePlan(page);
 
   await page.goto(`${plan}/schedule`);
-  // One sentence about what is left, and one filled button.
-  await expect(title(page)).toHaveText("3 key moments need a time and a place.");
-  await expect(page.getByRole("link", { name: /^Start with “Everyone arrives, pizza night”/ })).toBeVisible();
+  // The example's five moments each have their day and their place, so nothing is left for
+  // Schedule: one sentence about the days, and one button that says "Add something" (never two).
+  await expect(title(page)).toHaveText(/^\d+ days in Orlando, day by day\.$/);
+  await expect(page.getByRole("link", { name: "Add something", exact: true })).toHaveCount(1);
 
   // The days are in order, earliest first, and none comes twice.
   await expect(days(page).first()).toBeVisible();
@@ -213,8 +243,9 @@ test("add Christmas Eve dinner at a time, change its time, put it on the page, a
   await expect(keyMoment).toBeChecked();
   await page.getByRole("button", { name: /^Add it to / }).click();
 
-  // It is on its day, with its time both ways.
+  // It is on its day, with its time both ways; and it is said, so it is heard as well as seen (A6).
   await page.waitForURL(`**${plan}/schedule#${dayId}`);
+  await expect(page.getByRole("status").filter({ hasText: /^Added to \w{3} \w{3} \d{1,2}\.$/ })).toBeVisible();
   const row = sameDay.getByRole("link", { name: /Christmas Eve dinner/ });
   await expect(row).toBeVisible();
   await expect(row.locator("time").first()).toContainText("6:30");
@@ -231,6 +262,7 @@ test("add Christmas Eve dinner at a time, change its time, put it on the page, a
   await page.getByRole("combobox", { name: /^Where\?/ }).fill("The long table");
   await page.getByRole("button", { name: "Save the changes" }).click();
   await page.waitForURL(`**${plan}/schedule#${dayId}`);
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await expect(row.locator("time").first()).toContainText("7:15");
   await expect(row.locator("time").first()).toContainText("1915");
   await expect(row).toContainText("The long table");
@@ -299,9 +331,10 @@ test("things to do: add one, hand it to someone, tick it off", async ({ page }) 
   await expect(days(page).first()).toBeVisible();
   await page.getByRole("link", { name: "See all the things to do" }).click();
   await page.waitForURL(`**${plan}/schedule/to-do`);
-  await expect(title(page)).toHaveText("6 things to do.");
+  // As the example opens: one to-do and two things to pack; the essential ones are ticked.
+  await expect(title(page)).toHaveText("3 things to do.");
   const toDo = page.getByRole("list", { name: "To do" });
-  await expect(toDo.getByRole("listitem")).toHaveCount(4);
+  await expect(toDo.getByRole("listitem")).toHaveCount(1);
   // The bring list says who took what.
   const bring = page.getByRole("list", { name: "To bring" });
   await expect(bring.getByRole("listitem").filter({ hasText: "Board games" })).toContainText("Ruth’s bringing these");
@@ -312,7 +345,7 @@ test("things to do: add one, hand it to someone, tick it off", async ({ page }) 
   await add.getByLabel("What is it?").fill("Charge the camera");
   await add.getByRole("button", { name: "Add it" }).click();
   await expect(add).toBeHidden();
-  await expect(title(page)).toHaveText("7 things to do.");
+  await expect(title(page)).toHaveText("4 things to do.");
   const mine = toDo.getByRole("listitem").filter({ hasText: "Charge the camera" });
   await expect(mine).toBeVisible();
 
@@ -327,34 +360,82 @@ test("things to do: add one, hand it to someone, tick it off", async ({ page }) 
   await mine.getByRole("button", { name: "Tick off Charge the camera" }).click();
   await expect(page.getByRole("status").filter({ hasText: /Done\. \d+ things left\./ })).toBeVisible();
   await expect(toDo.getByRole("listitem").filter({ hasText: "Charge the camera" })).toHaveCount(0);
-  await expect(title(page)).toHaveText("6 things to do.");
+  await expect(title(page)).toHaveText("3 things to do.");
   // It is kept under Done, where one more press brings it back.
-  await page.getByText(/^See the 3 that are done/).filter({ visible: true }).click();
+  await page.getByText(/^See the \d+ that are done/).filter({ visible: true }).click();
   await expect(page.getByRole("button", { name: "Bring back Charge the camera" })).toBeVisible();
+  // Bringing it back is said too, with no star: nothing was lit (A6).
+  await page.getByRole("button", { name: "Bring back Charge the camera" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Back on the list." })).toBeVisible();
+  await expect(toDo.getByRole("listitem").filter({ hasText: "Charge the camera" })).toHaveCount(1);
 
   expect(complaints).toEqual([]);
 });
 
-test("on a day of the trip, today is marked and the line for now is on it", async ({ page, context, baseURL }) => {
+test("on a computer the schedule and the things to do keep the rail and the wide column; adding something is a guided step (D13)", async ({ page }) => {
   test.setTimeout(120_000);
-  const complaints = watchConsole(page);
   await signUpFreshAccount(page, "Lydia Hartley");
   const plan = await examplePlan(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const nav = page.locator("nav[data-shell-nav]");
+  const main = page.locator("main").filter({ visible: true });
 
-  // The example starts 23 days out; 28 days from now is its Christmas Eve dinner day.
-  const then = new Date(Date.now() + 28 * 86_400_000);
+  for (const list of ["/schedule", "/schedule/to-do"]) {
+    await page.goto(`${plan}${list}`);
+    await expect(title(page)).toBeVisible();
+    await expect(main).toHaveAttribute("data-layout", "list");
+    await expect(nav).toBeVisible();
+    // The 720 column beside the 264 rail.
+    const card = (await main.locator("[class*=rounded-card]").first().boundingBox())!;
+    expect(Math.round(card.width), list).toBe(720);
+    expect(Math.round(card.x), list).toBe(264 + (1440 - 264 - 720) / 2);
+  }
+
+  await page.goto(`${plan}/schedule/add`);
+  await expect(title(page)).toHaveText("Which day?");
+  await expect(main).toHaveAttribute("data-layout", "step");
+  await expect(nav).toBeHidden();
+});
+
+test("on a day of the trip, today is marked and the line for now is on it", async ({ page, context, baseURL }) => {
+  test.setTimeout(180_000);
+  const complaints = watchConsole(page);
+  await signUpFreshAccount(page, "Lydia Hartley");
+  // A plan of her own: the example is a demonstration and is put away on its first day, so it is never under way.
+  const plan = await makeNewPlan(page);
+
+  // Its days, as "Pick a day" lists them. Something on the first day, and a dinner on the third.
+  await page.goto(`${plan}/schedule/add`);
+  await expect(title(page)).toHaveText("Which day?");
+  const picks = await page.locator(`a[href^="${plan}/schedule/add?day="]`).evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).searchParams.get("day") ?? ""));
+  expect(picks.length).toBeGreaterThanOrEqual(4);
+  const [first, , third] = picks;
+  const addOn = async (day: string, what: string, starts: string | null) => {
+    await page.goto(`${plan}/schedule/add?day=${day}`);
+    await expect(title(page)).toContainText("What’s happening on ");
+    await field(page, "What is it?").fill(what);
+    if (starts) await field(page, "Starts").fill(starts);
+    else await page.getByRole("region", { name: "Add it" }).getByText("All day", { exact: true }).click();
+    await page.getByRole("button", { name: /^Add it to / }).click();
+    await page.waitForURL(`**${plan}/schedule#d-${day}`);
+  };
+  await addOn(first, "Everyone arrives", null);
+  await addOn(third, "Dinner on the pier", "18:00");
+
+  // Noon in Orlando on the third day.
+  const then = new Date(`${third}T17:00:00Z`);
   await context.addCookies([{ name: "etoile_now", value: encodeURIComponent(then.toISOString()), url: baseURL ?? "http://localhost:3000" }]);
   await page.goto(`${plan}/schedule`);
 
   await expect(title(page)).toContainText("Today is ");
   const today = days(page).filter({ has: page.getByText("Today", { exact: true }) });
   await expect(today).toHaveCount(1);
-  await expect(today.getByRole("link", { name: /Christmas Eve dinner/ })).toBeVisible();
+  await expect(today.getByRole("link", { name: /Dinner on the pier/ })).toBeVisible();
   // The line for now sits among today's stops.
   await expect(today.getByText("Now", { exact: true })).toBeVisible();
   // The days that are over are folded away, one press from view.
   await expect(page.getByText("See what came before today")).toBeVisible();
-  await expect(page.getByText("Everyone flies in")).toBeHidden();
+  await expect(page.getByRole("link", { name: /Everyone arrives/ }).filter({ visible: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Add something to today" })).toBeVisible();
 
   expect(complaints).toEqual([]);

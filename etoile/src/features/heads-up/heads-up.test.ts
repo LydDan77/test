@@ -95,7 +95,7 @@ describe("loading Heads up", () => {
       ["D11", "info", "Chris and Dana have not replied."],
     ]);
     expect(headsUp.items.every((item) => item.planId === plan.plan.id && item.planTitle === "Hartley Family Christmas")).toBe(true);
-    expect(headsUp).toMatchObject({ needsYouCount: 1, openCount: 5, allClear: null, mostUrgent: null, asOf: NOW.toISOString() });
+    expect(headsUp).toMatchObject({ needsYouCount: 1, openCount: 6, allClear: null, mostUrgent: null, asOf: NOW.toISOString() });
     // The headlines could not be read, and the screen is told so.
     expect(headsUp.unavailable).toEqual(["News"]);
   });
@@ -104,7 +104,8 @@ describe("loading Heads up", () => {
     const briefing = await loadHeadsUp(lydia, { now: NOW });
     expect(briefing.sections.map((section) => [section.title, section.items.map((item) => item.ruleId)])).toEqual([
       ["Needs you", ["D1"]],
-      ["Good to know", ["D11", "D18", "H6", "H2"]],
+      // P6: Ruth's note to her, from the page (finding F44)
+      ["Good to know", ["D11", "D18", "P6", "H6", "H2"]],
       ["In the news", []],
     ]);
     expect(briefing.putAway).toEqual([]);
@@ -114,7 +115,7 @@ describe("loading Heads up", () => {
     const byId = await loadPlanHeadsUp(lydia, plan.plan.id, { now: NOW });
     expect(byId).toMatchObject({ planId: plan.plan.id, planTitle: "Hartley Family Christmas", todayLine: null, allClear: null, muted: [], putAway: [], asOf: NOW.toISOString() });
     expect(byId.top.map((item) => item.ruleId)).toEqual(["D1", "D11", "D18"]);
-    expect(byId.items.map((item) => item.ruleId)).toEqual(["D1", "D11", "D18", "H6", "H2"]);
+    expect(byId.items.map((item) => item.ruleId)).toEqual(["D1", "D11", "D18", "P6", "H6", "H2"]);
     const fromData = await loadPlanHeadsUp(lydia, plan, { now: NOW });
     expect(fromData.items.map((item) => item.key)).toEqual(byId.items.map((item) => item.key));
   });
@@ -279,7 +280,7 @@ describe("muting a kind for a plan", () => {
     expect(await muteHeadsUpKind(null, form({ planId: plan.plan.id, category: "roads" }))).toEqual({ ok: true, planId: plan.plan.id, category: "roads" });
     const muted = await loadPlanHeadsUp(lydia, plan.plan.id, { now: NOW });
     expect(muted.muted).toEqual(["roads"]);
-    expect(muted.items.map((item) => item.ruleId)).toEqual(["D1", "D11", "D18", "H6"]);
+    expect(muted.items.map((item) => item.ruleId)).toEqual(["D1", "D11", "D18", "P6", "H6"]);
     expect(await rows()).toMatchObject([{ itemKey: `mute:${plan.plan.id}:roads`, planId: plan.plan.id, state: "dismissed" }]);
 
     expect((await unmuteHeadsUpKind(null, form({ planId: plan.plan.id, category: "roads" }))).ok).toBe(true);

@@ -52,6 +52,18 @@ export function sortOf(booking: Booking): MealSort {
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 /**
+ * What someone is bringing, said after "is bringing". A phone capitalises the first letter of
+ * a field, so a plain first word is put back in lower case ("Lasagna" reads "lasagna"); a
+ * name is hers and keeps its capital: a possessive ("Dan's famous chili"), capitals throughout
+ * ("BBQ ribs") or a second capitalised word ("Caesar Salad") (finding F34).
+ */
+function inSentence(what: string): string {
+  const [first, second] = what.split(/\s+/);
+  const plain = /^[A-Z][a-z]+$/.test(first) && !(second && /^[A-Z]/.test(second));
+  return plain ? first.charAt(0).toLocaleLowerCase("en-US") + what.slice(1) : what;
+}
+
+/**
  * What the booking is called: "Dinner from Luigi's Kitchen", "Table at Luigi's", "We're cooking",
  * "Ruth is bringing dinner". `vendor` is where it is from; for something a guest brings, their
  * name as it should be said ("Ruth", "Aunt Carol").
@@ -70,7 +82,7 @@ export function mealTitle(sort: MealSort, vendor: string | null | undefined, wha
     case "cooking":
       return "We’re cooking";
     case "bringing": {
-      const thing = what?.trim() ? what.trim().charAt(0).toLocaleLowerCase("en-US") + what.trim().slice(1) : "dinner";
+      const thing = what?.trim() ? inSentence(what.trim()) : "dinner";
       return from ? `${from} is bringing ${thing}` : `Someone’s bringing ${thing}`;
     }
   }

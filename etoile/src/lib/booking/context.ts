@@ -351,18 +351,30 @@ export function airportRuns(ctx: BookingContext): AirportRun[] {
   return runs.sort((a, b) => Date.parse(a.at.at) - Date.parse(b.at.at));
 }
 
+/**
+ * True when a landing or a flight home is the organizer's own: she is one of the people on it,
+ * or nobody is named on it and it is not another household's. A household's arrival she typed
+ * in under Who's coming is theirs, never "you" (finding F8).
+ */
+export function isOwnRun(data: Pick<PlanData, "people">, run: Pick<AirportRun, "personIds" | "partyId">): boolean {
+  const organizer = data.people.find((person) => person.role === "organizer");
+  if (!organizer) return true;
+  if (run.personIds.length > 0) return run.personIds.includes(organizer.id);
+  return !run.partyId || run.partyId === organizer.partyId;
+}
+
 /** The landing to plan the car, the stay and dinner around: the organizer's, else the first. */
 export function mainArrival(ctx: BookingContext, runs = airportRuns(ctx)): AirportRun | undefined {
   const arrivals = runs.filter((run) => run.direction === "arrival");
   const organizer = ctx.data.people.find((person) => person.role === "organizer");
-  return (organizer && arrivals.find((run) => run.personIds.includes(organizer.id))) ?? arrivals[0];
+  return (organizer && (arrivals.find((run) => run.personIds.includes(organizer.id)) ?? arrivals.find((run) => isOwnRun(ctx.data, run)))) ?? arrivals[0];
 }
 
 /** The flight home to plan the car return around: the organizer's, else the last. */
 export function mainDeparture(ctx: BookingContext, runs = airportRuns(ctx)): AirportRun | undefined {
   const departures = runs.filter((run) => run.direction === "departure");
   const organizer = ctx.data.people.find((person) => person.role === "organizer");
-  return (organizer && departures.find((run) => run.personIds.includes(organizer.id))) ?? departures[departures.length - 1];
+  return (organizer && (departures.find((run) => run.personIds.includes(organizer.id)) ?? [...departures].reverse().find((run) => isOwnRun(ctx.data, run)))) ?? departures[departures.length - 1];
 }
 
 /** The plan's destination zone: where dates such as "the day you arrive" are read. */

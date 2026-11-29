@@ -181,6 +181,7 @@ function keepsake(fields: Partial<Keepsake> & { people?: number }): Keepsake {
     send: gathering ? { offered: true, label: "Send it to the family", note: "Everyone gets this picture, with all nine names on it." } : { offered: false, label: "Send it to the team", note: "The picture of this trip, to send to the team." },
     line: "Hartley Family Christmas. Orlando, Florida · Dec 19–27, 2026. Nine of us.",
     fileName: "hartley-family-christmas.png",
+    unsure: [],
     ...fields,
   };
 }

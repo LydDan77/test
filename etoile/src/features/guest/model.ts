@@ -625,8 +625,10 @@ export function sharePageModel(input: SharePageInput): SharePageModel {
           .map((task): BringItem => {
             const title = task.quantity && task.quantity > 1 ? `${task.title} (${task.quantity})` : task.title;
             const many = /s$/i.test(task.title.trim()) || (task.quantity ?? 1) > 1;
-            if (!task.claimed) return { id: task.id, title, state: "open", line: "Nobody yet" };
+            // Their own first: a household that has since said no still sees what it took, with "Not me" to hand it back.
             if (task.claimedByPersonId && mineIds.has(task.claimedByPersonId)) return { id: task.id, title, state: "yours", line: `You’re bringing ${many ? "these" : "this"}` };
+            // Not taken, or taken by someone who has since said they can't make it: open again.
+            if (!task.claimed) return { id: task.id, title, state: "open", line: "Nobody yet" };
             const by = task.claimedByPersonId ? data.people.find((person) => person.id === task.claimedByPersonId) : null;
             // Who is bringing a thing is a guest's name: said only where names are shown, or when it is the host (finding S5).
             const name = by ? (mayName(by) ? firstNameOf(by.name) : null) : task.claimedByName && namesShown ? firstNameOf(task.claimedByName) : null;

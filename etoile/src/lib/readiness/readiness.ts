@@ -1204,15 +1204,21 @@ function people(ctx: Ctx): Evaluation {
     if (notAsked.length > 0) {
       const nobodyAsked = notAsked.length === guests.length;
       const who = names(ctx, notAsked.map((person) => person.id)) ?? "";
+      const whom = nobodyAsked ? `your ${ctx.words.people}` : who;
+      // An invite is a link to the page. Until the page is up, whoever opens one is told it is
+      // not ready: the card says so, and its button goes to the page first (finding D28).
+      const page = input.site;
+      const pageUp = page ? isSiteLive(page, today) : false;
+      const pageDown = page ? page.status === "unpublished" || (page.status === "published" && !pageUp) : false;
       things.push({
         key: "people:invite",
         kind: "people",
-        sentence: nobodyAsked ? `Invite your ${ctx.words.people}.` : `Invite ${who}.`,
+        sentence: pageUp ? `Invite ${whom}.` : pageDown ? `Put the page back up, then invite ${whom}.` : `Publish the page, then invite ${whom}.`,
         detail: nobodyAsked
           ? `${count(notAsked.length, ctx.words.person, ctx.words.people)} on the list, and nobody has been asked yet.`
           : "On the list, and not asked yet.",
-        actionLabel: "Copy the invite",
-        target: { tool: "people" },
+        actionLabel: pageUp ? "Copy the invite" : "Review and publish",
+        target: { tool: pageUp ? "people" : "page" },
         // Nobody can be late replying to an invitation that was never sent: no date, and it
         // never sets the pace.
         deadline: null,
@@ -1407,12 +1413,37 @@ function taskIsMoot(ctx: Ctx, task: PlanData["tasks"][number]): boolean {
   return booking !== undefined && !counts(booking);
 }
 
-function tasks(ctx: Ctx): Evaluation {
+/** The plan's own starting to-dos that a tool answers for, by the key they were made with (src/lib/templates.ts). */
+const PICKUPS_TODO = "template:airport-pickups";
+const PROJECT_CODE_TODO = "template:project-code";
+
+/**
+ * True when a tool has already done what one of the plan's starting to-dos asks, ticked or
+ * not (finding F37: "Arrange airport pickups" was still one of the things left after Rides
+ * said "Everyone has a ride"):
+ *  - "Arrange airport pickups": Rides shows a tick and has nothing left to arrange;
+ *  - "Note the project code": the plan has one.
+ * The To-do screen shows the same to-dos as "Settled in Rides" / "Settled in Money" by the
+ * same rule (settledByTool in src/features/tasks/model.ts): keep the two in step, or the
+ * count here and the list there disagree.
+ */
+function taskIsSettledByTool(ctx: Ctx, task: PlanData["tasks"][number], ridesNow: Evaluation): boolean {
+  if (task.kind !== "todo") return false;
+  if (task.ruleKey === PROJECT_CODE_TODO) return Boolean(ctx.input.plan.projectCode?.trim());
+  if (task.ruleKey !== PICKUPS_TODO) return false;
+  // As the Rides tile reads it: in use, a tick, and nothing in "things left" under its name
+  // (a part that does not count, or is complete, lists nothing: see computeReadiness).
+  if (!kindUsed(ctx, "rides", "ride", ridesNow) || ridesNow.tile.tone !== "done") return false;
+  const listed = ridesNow.applies && ctx.config.weights.rides > 0 && ridesNow.credit <= 1 - 1e-9;
+  return !listed || ridesNow.things.every((draft) => hasLapsed(draft, ctx));
+}
+
+function tasks(ctx: Ctx, ridesNow: Evaluation): Evaluation {
   const component = "tasks" as const;
   const { today } = ctx;
   const essential = ctx.input.tasks.filter((task) => task.essential);
   const open = essential
-    .filter((task) => !task.done && !taskIsMoot(ctx, task))
+    .filter((task) => !task.done && !taskIsMoot(ctx, task) && !taskIsSettledByTool(ctx, task, ridesNow))
     .sort((a, b) => (a.dueDate && b.dueDate ? compareDates(a.dueDate, b.dueDate) : a.dueDate ? -1 : b.dueDate ? 1 : 0) || a.sortOrder - b.sortOrder);
   const things: Draft[] = open.map((task) => {
     const due = task.dueDate;
@@ -1434,8 +1465,8 @@ function tasks(ctx: Ctx): Evaluation {
       until: taskUntil(ctx, task),
     };
   });
-  // Ticked, or about a booking that is no longer part of the plan. (A to-do whose moment has
-  // passed drops out of the list later, by taskUntil, without being counted as done.)
+  // Ticked, about a booking that is no longer part of the plan, or done by its tool. (A to-do
+  // whose moment has passed drops out of the list later, by taskUntil, without being counted as done.)
   const done = essential.length - open.length;
   return {
     component,
@@ -1473,17 +1504,19 @@ function evaluate(input: PlanData, config: ReadinessConfig, now: InstantInput, o
     expected: input.people.filter(isExpected),
     peopleById: new Map(input.people.map((person) => [person.id, person])),
   };
+  const ridesNow = rides(ctx);
   const evaluations: Record<ReadinessComponent, Evaluation> = {
     gettingThere: gettingThere(ctx),
     lodging: lodging(ctx, now),
     car: car(ctx),
-    rides: rides(ctx),
+    rides: ridesNow,
     meals: meals(ctx),
     shipAhead: shipAhead(ctx),
     people: people(ctx),
     schedule: schedule(ctx),
     site: site(ctx),
-    tasks: tasks(ctx),
+    // A to-do a tool has already done is done: the Rides evaluation says whether pickups are arranged.
+    tasks: tasks(ctx, ridesNow),
   };
   for (const component of READINESS_COMPONENTS) {
     const weight = config.weights[component];

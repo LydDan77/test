@@ -35,12 +35,13 @@ import type { SiteTool } from "./load";
 import { qrSvg } from "./qr";
 import { BUILT_IN_QUESTIONS } from "./words";
 
-// The Share page tool: "Choose what shows · Look it over · Share" (DESIGN.md section 7), and
+// The Share page tool: "Choose · Look · Share" (DESIGN.md section 7: choose what shows, look it over, share), and
 // the small screens behind each "Change". Every screen is the flow's scaffold: one question,
 // what the app already knows filled in, one main button.
 
 const PAGE = toolMeta("page");
-export const SITE_STEPS = ["Choose what shows", "Look it over", "Share"] as const;
+// Short names, so the step line stays one row on a phone at ordinary text size (finding D23).
+export const SITE_STEPS = ["Choose", "Look", "Share"] as const;
 
 /** Who the page is for, inside a sentence: "the family", "the team", "everyone". */
 function audienceOf(tool: SiteTool): string {
@@ -395,7 +396,8 @@ export function ShareScreen({ tool, justUp = false }: { tool: SiteTool; /** She 
                     title={household.name}
                     status={<Status kind={replied === 0 ? "wait" : replied < people.length ? "going" : "done"}>{replied === 0 ? "No reply yet" : `${coming} of ${people.length} coming`}</Status>}
                     action={
-                      <ShareOrCopyButton icon="share" path={household.path} title={view.plan.title} copied="Copied">
+                      // One "Send link" per household: each says whose it is, after the words it shows (finding A10).
+                      <ShareOrCopyButton icon="share" path={household.path} title={view.plan.title} copied="Copied" aria-label={`Send link: ${household.name}`}>
                         Send link
                       </ShareOrCopyButton>
                     }

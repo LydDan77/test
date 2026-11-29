@@ -83,6 +83,18 @@ describe("searchPlaces", () => {
     ]);
   });
 
+  it("typed part of the way, puts the great city before a village that happens to have that very name (finding D24)", async () => {
+    const town = (id: number, name: string, population: number, country: string, admin1: string, tz: string) => ({ id, name, latitude: 10 + id, longitude: 20 + id, timezone: tz, feature_code: "PPL", country_code: country, admin1, population });
+    // The service's own order for "Lond": the village first.
+    serve({ body: JSON.stringify({ results: [town(1, "Lond", 4200, "PK", "Khyber Pakhtunkhwa", "Asia/Karachi"), town(2, "London", 8_961_989, "GB", "England", "Europe/London"), town(3, "London", 422_324, "CA", "Ontario", "America/Toronto"), town(4, "Londrina", 520_238, "BR", "Paraná", "America/Sao_Paulo")] }) });
+    const found = await searchPlaces("Lond");
+    expect(found.places.map(placeLabel)).toEqual(["London, England, United Kingdom", "Londrina, Paraná, Brazil", "London, Ontario, Canada", "Lond, Khyber Pakhtunkhwa, Pakistan"]);
+    // A name typed in full still wins over longer names of far larger places.
+    serve({ body: JSON.stringify({ results: [town(5, "Parishville", 900_000, "US", "New York", "America/New_York"), town(6, "Paris", 2_138_551, "FR", "Île-de-France", "Europe/Paris"), town(7, "Paris", 25_171, "US", "Texas", "America/Chicago")] }) });
+    const paris = await searchPlaces("Paris");
+    expect(paris.places.map(placeLabel)).toEqual(["Paris, Île-de-France, France", "Paris, Texas, United States", "Parishville, New York, United States"]);
+  });
+
   it("understands one qualifier after a comma, keeps towns ahead of parks, and leaves airports to the airport table", async () => {
     serve({ body: fixture("open-meteo-geocoding-qualifier-springfield-il") });
     const found = await searchPlaces("Springfield, IL");

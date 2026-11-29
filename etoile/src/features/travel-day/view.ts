@@ -44,13 +44,13 @@ export type TravelDayLeave = {
   timeText: string;
   /** "28 min from now", "1 hr 18 min from now", "Now", "20 min ago": how far off it is at `now`. */
   fromNow: string;
-  /** "For your 11:45 AM flight: 2 hours 30 minutes at the airport, 30 minutes' drive." */
+  /** "For your 11:45 AM flight: 2 hours 30 minutes at the airport, 30 minutes' drive, 5 minutes to spare." */
   reason: string;
   /** Live directions for the drive to the airport, when there is a link to give. */
   directions: { label: string; href: string } | null;
   /**
    * What "Tell everyone" sends, when there is anyone to tell: the button's words ("Tell
-   * everyone: 8:40") and the message for the phone's share sheet. Null for a trip of one.
+   * everyone: 8:40 AM") and the message for the phone's share sheet. Null for a trip of one.
    */
   tell: { label: string; title: string; text: string; path: string | null } | null;
 };
@@ -258,12 +258,11 @@ export function travelDayFrom(data: PlanData, viewer: PlanViewer, now: Date): Tr
   if (leavePlan) {
     const { leg, leaveBy } = leavePlan;
     const flightTime = clockText(leg.departs.at, leg.departs.tz, wording);
-    const [, atAirport, drive] = leaveBy.steps;
-    const reason = `For your ${flightTime} flight: ${[atAirport?.label, drive?.label].filter(Boolean).join(", ")}.`;
+    // every minute taken off is named, so the reason adds up to the time on the plate (finding P8)
+    const [, atAirport, drive, spare] = leaveBy.steps;
+    const reason = `For your ${flightTime} flight: ${[atAirport?.label, drive?.label, spare?.label].filter(Boolean).join(", ")}.`;
     const others = expected.length > household.length;
     const landing = myLegs.filter((entry) => entry.bookingId === leg.bookingId && entry.way === leg.way && entry.departDate >= leg.departDate).sort((a, b) => toEpochMs(b.arrives.at) - toEpochMs(a.arrives.at))[0] ?? leg;
-    const reading = formatClock(leaveBy.at.at, leaveBy.at.tz, wording);
-    const short = (wording.style ?? "12h_with_24h") === "24h" ? reading.h24.colon : reading.h12.time;
     const we = household.length > 1;
     const from = outbound ? "home" : "for the airport";
     const lands = `${we ? "We land" : "I land"} in ${cityOf(landing.destinationIata)} at ${clockText(landing.arrives.at, landing.arrives.tz, wording)}.`;
@@ -276,7 +275,8 @@ export function travelDayFrom(data: PlanData, viewer: PlanViewer, now: Date): Tr
       directions: leavePlan.directions ? { label: "Get directions", href: leavePlan.directions.url } : null,
       tell: others
         ? {
-            label: `${plan.template === "work" ? "Tell the team" : "Tell everyone"}: ${short}`,
+            // The time as it is written everywhere else, AM or PM included ("Tell everyone: 8:40 AM").
+            label: `${plan.template === "work" ? "Tell the team" : "Tell everyone"}: ${leaveBy.timeText}`,
             title: plan.title,
             text: `${we ? "We’re" : "I’m"} leaving ${from} at ${leaveBy.timeText} for ${we ? "our" : "my"} ${flightTime} flight (${leg.designator}). ${lands}`,
             // The plan's page, when it is up: where everyone can see who lands when.
@@ -445,7 +445,7 @@ export function travelDayFrom(data: PlanData, viewer: PlanViewer, now: Date): Tr
     for (const missing of board.missing) {
       const people = missing.personIds.map((id) => byId.get(id)).filter((person) => person !== undefined);
       const { names, ordered } = namesOf(people, missing.partyName);
-      rows.push({ key: `missing:${missing.partyId}`, people: ordered, names, kind: "wait", words: outbound ? "No arrival on record yet" : "No trip home on record yet", asOf: null });
+      rows.push({ key: `missing:${missing.partyId}`, people: ordered, names, kind: "wait", words: outbound ? "No travel details yet" : "No trip home added yet", asOf: null });
     }
   }
 
@@ -505,13 +505,15 @@ export function travelDayFrom(data: PlanData, viewer: PlanViewer, now: Date): Tr
   }
 
   // --- the one sentence ----------------------------------------------------------------------------
+  // The day is not for chores: what is still open is on the trip's own screen, not in this
+  // sentence (findings D17 and A19).
   const left = view.thingsLeft.count;
   const sentence =
     !outbound
       ? { lead: "You’re heading home.", strong: "Here’s how today goes.", tail: null }
       : left === 0
         ? { lead: "Everything’s booked.", strong: "Here’s how today goes.", tail: null }
-        : { lead: null, strong: "Here’s how today goes.", tail: left === 1 ? "One thing is still open for this trip." : `${left} things are still open for this trip.` };
+        : { lead: null, strong: "Here’s how today goes.", tail: null };
 
   const flights = rows.length;
   return {

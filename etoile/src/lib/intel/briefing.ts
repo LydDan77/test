@@ -30,6 +30,7 @@ import {
   type BriefingConfidence,
   type BriefingInputs,
   type BriefingItem,
+  type BriefingRead,
   type BriefingSection,
   type BriefingSectionKey,
   type BriefingSeverity,
@@ -114,13 +115,26 @@ function isLive(facts: PlanFacts): boolean {
   return facts.phase === "during" || (facts.phase === "upcoming" && facts.daysToStart !== null && facts.daysToStart <= 1);
 }
 
-/** A rule's item is "about today" when its plan is live, it is about what is happening, and its moment is within a day either side of now. */
+/** An official weather alert that asks for more than knowing about it: a watch, a warning. */
+function isOfficialAlert(rule: Pick<RuleItem, "category" | "confidence" | "severity">): boolean {
+  return rule.category === "weather" && rule.confidence === "official" && rule.severity !== "info";
+}
+
+/**
+ * A rule's item is "about today" when its plan is live, it is about what is happening, and its
+ * moment is within a day either side of now. An official weather alert needs no live plan
+ * (finding P19): a wind watch in force today where she goes in two days is today's news about
+ * her trip, and stands above the bookings still to make.
+ */
 function isAboutToday(rule: RuleItem, facts: PlanFacts, now: Date): boolean {
-  if (!isLive(facts) || rule.when === null) return false;
+  if (rule.when === null) return false;
+  const hours = (toEpochMs(rule.when) - now.getTime()) / HOUR_MS;
+  const close = hours <= 24 && hours >= -12;
+  if (isOfficialAlert(rule) && (facts.phase === "upcoming" || facts.phase === "during")) return close;
+  if (!isLive(facts)) return false;
   const landed = rule.subject.startsWith("landed:");
   if (!LIVE_CATEGORIES.has(rule.category) && !landed) return false;
-  const hours = (toEpochMs(rule.when) - now.getTime()) / HOUR_MS;
-  return hours <= 24 && hours >= -12;
+  return close;
 }
 
 /** True for the plan's own things to do: a thing left, a box to send, a search left open. */
@@ -280,6 +294,79 @@ function pickForHome(ranked: readonly BriefingItem[], severalPlans: boolean): Br
   return picked;
 }
 
+/** The kinds of note the world outside sends: the weather, an airport's status, a travel advisory. */
+const OUTSIDE_CATEGORIES: ReadonlySet<BriefingCategory> = new Set(["weather", "airport", "advisory"]);
+
+/**
+ * True for a note whose facts came from outside the plan: an official alert, an airport's
+ * status, a forecast. A date in the holiday calendar is not one, and nor is "check-in is open".
+ */
+function isFromOutside(item: Pick<BriefingItem, "confidence" | "category">): boolean {
+  return OUTSIDE_CATEGORIES.has(item.category) && (item.confidence === "official" || item.confidence === "forecast");
+}
+
+/**
+ * One of a short list's places goes to the highest-ranked note that came from outside (an
+ * alert, an airport, a forecast) when there is one and none made the list by rank (finding
+ * P19: a wind watch for the place she goes in two days was on neither Home nor the trip's own
+ * rows, behind three bookings still to make). It takes the last place that is not a plan's
+ * next thing; a list with room simply gains it.
+ */
+export function withOneFromOutside(picked: readonly BriefingItem[], ranked: readonly BriefingItem[], limit: number): BriefingItem[] {
+  if (picked.some(isFromOutside)) return [...picked];
+  const outside = ranked.find((item) => item.showOnHome && isFromOutside(item));
+  if (!outside) return [...picked];
+  if (picked.length < limit) return [...picked, outside].sort(alertsFirst);
+  let give = -1;
+  for (let index = picked.length - 1; index >= 0; index--) {
+    if (picked[index].section !== "needs_you") {
+      give = index;
+      break;
+    }
+  }
+  if (give < 0) return [...picked];
+  const list = [...picked];
+  list[give] = outside;
+  return list.sort(alertsFirst);
+}
+
+/** What was read to make the list, and what was not: for the one honest line at the foot of Heads up (decision 15). */
+function readFor(perPlan: readonly { facts: PlanFacts; signals: PlanSignals }[], found: number, now: Date): BriefingRead {
+  // The made-up example is not hers: what is read for it is not "her" news.
+  const own = perPlan.filter(({ facts }) => !facts.plan.isExample);
+  const mine = own.length > 0 ? own : perPlan;
+  const dated = mine
+    .filter(({ facts }) => (facts.phase === "upcoming" || facts.phase === "during") && facts.plan.destination)
+    .sort((a, b) => (a.facts.daysToStart ?? 0) - (b.facts.daysToStart ?? 0));
+  const asked = dated.filter(({ signals }) => signals.news !== undefined && signals.news !== null);
+  const answer = asked.map(({ signals }) => signals.news).find((news) => news?.ok);
+  let headlines: BriefingRead["headlines"] = null;
+  if (answer?.ok) {
+    const publishers = answer.data.sources.filter((source) => source.ok).map((source) => source.name);
+    const places = [...new Set(asked.map(({ facts }) => facts.plan.destination?.name).filter((name): name is string => Boolean(name)))];
+    if (publishers.length > 0) headlines = { publishers, at: new Date(toEpochMs(answer.fetchedAt)).toISOString(), found, places };
+  }
+
+  const codes = new Set<string>();
+  let checkedAt: string | null = null;
+  let flightAhead = false;
+  for (const { facts, signals } of mine) {
+    if (facts.flights.some((leg) => leg.booked && toEpochMs(leg.arrives.at) > now.getTime())) flightAhead = true;
+    const status = signals.airportStatus;
+    if (status === undefined || status === null) continue;
+    for (const leg of facts.flights) {
+      const hours = (toEpochMs(leg.departs.at) - now.getTime()) / HOUR_MS;
+      if (leg.booked && hours <= 24 && toEpochMs(leg.arrives.at) > now.getTime()) {
+        codes.add(leg.originIata);
+        codes.add(leg.destinationIata);
+      }
+    }
+    if (status.ok) checkedAt = new Date(toEpochMs(status.fetchedAt)).toISOString();
+  }
+  const airports: BriefingRead["airports"] = codes.size > 0 ? { state: "now", codes: [...codes], at: checkedAt } : flightAhead ? { state: "later" } : { state: "no_flights" };
+  return { headlines, watchingNews: asked.length > 0, airports };
+}
+
 // --- the whole thing ------------------------------------------------------------------------------
 
 /**
@@ -399,7 +486,7 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
 
   const ranked = [...visible].sort(alertsFirst);
   const plansWithItems = new Set(visible.map((item) => item.planId)).size;
-  const home = pickForHome(ranked, plansWithItems > 1);
+  const home = withOneFromOutside(pickForHome(ranked, plansWithItems > 1), ranked, HOME_LIMIT);
   const needsYou = sections[0].items.length;
   // What there is of hers to watch: the example is not hers, so with only the example the
   // all-clear line says "Make a plan to switch it on".
@@ -420,7 +507,7 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
       planId: facts.plan.id,
       planTitle: facts.plan.title,
       items: mine,
-      top: mine.filter((item) => item.showOnHome).slice(0, PLAN_HUB_LIMIT),
+      top: withOneFromOutside(mine.filter((item) => item.showOnHome).slice(0, PLAN_HUB_LIMIT), mine, PLAN_HUB_LIMIT),
       todayLine,
       allClear: hasNext ? null : allClearFor([look], facts.phase === "draft" ? "no_dates" : "dated"),
     };
@@ -450,5 +537,6 @@ export function buildBriefing(inputs: BriefingInputs): Briefing {
     allClear: needsYou === 0 ? allClearFor(own.map((entry) => entry.look), watching) : null,
     unavailable: [...unavailable],
     credits: [...credits.values()],
+    read: readFor(perPlan, sections[2].items.length, now),
   };
 }

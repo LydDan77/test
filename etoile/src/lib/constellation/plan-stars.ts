@@ -199,6 +199,8 @@ export type PeopleStars = {
  *   coming                        lit
  *   no reply, maybe, can't come   hollow
  *   the guest who is looking      ringed and tagged "You" until they say yes, then lit
+ * Each star also carries the person's answer in words (`said`), for the plain list under the
+ * picture: "coming", "can’t make it", "maybe", "no reply yet".
  *
  * Slot order: the organizer first (the brightest star), then everyone else in the order of
  * their ids. An id never changes and is on every view of the plan, a share page included, so
@@ -227,10 +229,23 @@ export function planPeopleStars(input: PeopleStarsInput): PeopleStars {
     if (!person) return { id, state: "gone", mag };
     const coming = person.rsvpStatus === "yes";
     const you = !!viewerId && person.id === viewerId;
-    return { id, name: names.get(id), state: coming ? "lit" : you ? "next" : "hollow", mag, ...(you ? { you: true } : {}) };
+    return { id, name: names.get(id), state: coming ? "lit" : you ? "next" : "hollow", mag, ...(you ? { you: true } : {}), said: answerWords(person.rsvpStatus, you || !viewerId) };
   });
   const coming = stars.filter((star) => star.state === "lit").length;
   return { stars, slots: order, coming, waiting: stars.filter((star) => star.state === "hollow" || star.state === "next").length };
+}
+
+/**
+ * A person's answer as the plain list under the picture says it (constellationList()).
+ * `whole` is false for somebody else's star on a guest's page: there the page itself only
+ * tells who is coming, who cannot, and who it is "still waiting on", so a maybe is not told
+ * apart from no answer: both are "yet to say".
+ */
+function answerWords(status: PersonForStar["rsvpStatus"], whole: boolean): string {
+  if (status === "yes") return "coming";
+  if (status === "no") return "can’t make it";
+  if (!whole) return "yet to say";
+  return status === "maybe" ? "maybe" : "no reply yet";
 }
 
 /** The stars of a figure with every one of them lit: travel day's plate, "Every star is lit". */

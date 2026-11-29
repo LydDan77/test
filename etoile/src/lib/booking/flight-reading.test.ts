@@ -162,14 +162,14 @@ describe("a delay entered by hand", () => {
 
   it("moves the car, the ride and the reasons given, as it moves the board", () => {
     const onTime = ctxFor(build(false), now, MINNEAPOLIS);
-    expect(because(proposeSearch("car", onTime)[0], "pickup")).toBe("about 45 minutes after you land at 4:00 PM");
+    expect(because(proposeSearch("car", onTime)[0], "pickup")).toBe("about 1 hour after you land at 4:00 PM");
 
     const data = build(true);
     const ctx = ctxFor(data, now, MINNEAPOLIS);
     expect(resolveArrivals(data, now).arrivals.rows.map((row) => row.timeText)).toEqual(["7:30 PM", "9:05 PM"]);
     const car = proposeSearch("car", ctx)[0];
     expect([car.query.pickupDate, car.query.pickupTime]).toEqual(["2026-12-19", "20:30"]);
-    expect(because(car, "pickup")).toBe("about 45 minutes after you land, now due 7:30 PM");
+    expect(because(car, "pickup")).toBe("about 1 hour after you land, now due 7:30 PM");
     const seattle = proposeSearch("ride", ctx).find((p) => p.title === "Ride from the airport for the Seattle Hartleys");
     expect([seattle?.query.pickupTime, seattle && because(seattle, "pickup")]).toEqual(["21:35", "30 minutes after they land, now due 9:05 PM"]);
     const runs = airportRuns(ctx).filter((run) => run.direction === "arrival");

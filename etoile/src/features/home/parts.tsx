@@ -8,9 +8,11 @@ import { NoteIcon, noteIcon, noteIsAboutAPlace } from "@/components/ui/note-icon
 import { NoteRow, RowList } from "@/components/ui/rows";
 import { Section, SectionHead } from "@/components/ui/section";
 import { Loading, Skeleton, SkeletonRows } from "@/components/ui/states";
+import { HomeQuestion } from "@/features/clock/home-question";
+import { homeLine } from "@/features/clock/words";
 import type { SessionUser } from "@/lib/auth";
 import { countWord, type ConstellationStar } from "@/lib/constellation";
-import type { PlaceRef } from "@/lib/domain";
+import { hasCoordinates, type PlaceRef } from "@/lib/domain";
 import type { BriefingItem } from "@/lib/intel/briefing-types";
 import type { CurrentConditionsSignal, SourceResult } from "@/lib/intel/signals";
 import { skyPlace } from "@/lib/sky";
@@ -45,6 +47,15 @@ export function starsToDraw(stars: readonly ConstellationStar[]): ConstellationS
   return stars.map(({ id, name, state, mag, href, you, show, at }) => ({ id, name, state, mag, href, you, show, at }));
 }
 
+/**
+ * The same figure only to look at: every star in its place, lit or not, and nothing that asks
+ * for anything. No names, no ringed star with its gold tag, nothing to press. For the made-up
+ * example, whose things are never hers to do (decision 1).
+ */
+export function starsToLookAt(stars: readonly ConstellationStar[]): ConstellationStar[] {
+  return stars.map(({ id, state, mag }) => ({ id, state: state === "next" ? ("hollow" as const) : state, mag }));
+}
+
 /** A plan's place as a sky is drawn for it. Before a place is chosen: home's own sky. */
 export function placeFor(destination: PlaceRef | null, home: PlaceRef, startDate: string | null, gathering = false) {
   return skyPlace(destination ?? home, { date: startDate ?? undefined, gathering });
@@ -65,7 +76,8 @@ function Clocks({ user, clocks, now, readings }: { user: SessionUser; clocks: re
           name={item.name}
           home={item.isHome}
           homeTz={user.home.tz}
-          who={item.who?.line ?? (item.isHome && clocks.length === 1 ? "You’re here" : null)}
+          // her own clock always has its line: "You're here", or the question while home is only a guess (finding D9)
+          who={item.who?.line ?? (item.isHome ? homeLine(user.home) : null)}
           reading={readings?.[index] ?? null}
           now={now}
           clock={clock}
@@ -101,22 +113,26 @@ export function ClockSection({ user, clocks, now, className }: { user: SessionUs
       ) : (
         plain
       )}
+      {/* Her home is asked, never assumed (decision 12): once, on paper under her clocks. */}
+      {hasCoordinates(user.home) ? null : <HomeQuestion guess={user.home.name} className="mt-2.5" />}
     </Section>
   );
 }
 
 /* ---------- Heads up ---------- */
 
-type NotePlan = { id: string; destination: PlaceRef | null; startDate: string | null };
+type NotePlan = { id: string; destination: PlaceRef | null; startDate: string | null; isExample?: boolean };
 
 /** One Heads up note. The thing that needs you leads with the gold circle; a note about a place, with that place's sky at the moment it is about. */
-function Note({ item, plans, home, now, glows }: { item: BriefingItem; plans: readonly NotePlan[]; home: PlaceRef; now: Date; glows: boolean }) {
+function Note({ item, plans, home, now, glows, named }: { item: BriefingItem; plans: readonly NotePlan[]; home: PlaceRef; now: Date; glows: boolean; /** Say which trip the note is about: she has more than one. */ named: boolean }) {
   // A note with something to do inside the app goes straight there; the rest open Heads up.
   const href = (item.action && !item.action.external ? item.action.href : HEADS_UP) as Route;
   const words = (
     <>
       <strong>{item.headline}</strong>
       {item.detail ? ` ${item.detail}` : null}
+      {/* with several trips under way, every row says whose it is (findings F2 and T14) */}
+      {named && item.planTitle ? ` For ${item.planTitle}.` : null}
     </>
   );
   // One thing glows per paper screen: the first thing that needs her. A second one is a plain note.
@@ -152,11 +168,13 @@ async function HeadsUpNotes({ user, now, plans, leaveOut }: { user: SessionUser;
   const headsUp = await loadHomeHeadsUpPart(user, { now });
   const notes = headsUp.items.filter((item) => item.showOnHome && !leaveOut?.includes(item.ruleId)).slice(0, 3);
   const first = notes.find((item) => item.section === "needs_you");
+  // One trip of her own: every note is plainly about it. More than one: each row names its trip.
+  const named = plans.filter((plan) => !plan.isExample).length > 1 || new Set(notes.map((item) => item.planId)).size > 1;
   return (
     <>
       <RowList>
         {notes.map((item) => (
-          <Note key={item.key} item={item} plans={plans} home={user.home} now={now} glows={item === first} />
+          <Note key={item.key} item={item} plans={plans} home={user.home} now={now} glows={item === first} named={named} />
         ))}
         {notes.length === 0 ? (
           <NoteRow href={HEADS_UP} icon={Bell}>
@@ -187,7 +205,7 @@ async function HeadsUpNotes({ user, now, plans, leaveOut }: { user: SessionUser;
 export function HeadsUpSection({ user, now, plans, leaveOut }: { user: SessionUser; now: Date; plans: readonly NotePlan[]; leaveOut?: readonly string[] }) {
   return (
     <Section gap="roomy" aria-labelledby="h-heads">
-      <SectionHead roomy id="h-heads" title="Heads up" link={{ href: HEADS_UP, label: "See all" }} />
+      <SectionHead roomy id="h-heads" title="Heads up" link={{ href: HEADS_UP, label: "See all", "aria-label": "See all of Heads up" }} />
       <Suspense
         fallback={
           <Loading label="Loading Heads up">
@@ -246,7 +264,7 @@ async function KeptStrip({ user, now, coming }: { user: SessionUser; now: Date; 
 export function SkySection({ user, now, coming, className }: { user: SessionUser; now: Date; coming?: string; className?: string }) {
   return (
     <Section gap="roomy" className={className} aria-labelledby="h-sky">
-      <SectionHead roomy id="h-sky" title="Your sky" link={{ href: YOUR_SKY, label: "Open" }} />
+      <SectionHead roomy id="h-sky" title="Your sky" link={{ href: YOUR_SKY, label: "Open", "aria-label": "Open your sky" }} />
       <Suspense
         fallback={
           <Loading label="Loading your sky">

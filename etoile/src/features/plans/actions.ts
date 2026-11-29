@@ -1,10 +1,11 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
+import { isUniqueViolation } from "@/db/errors";
 import type { NewPerson, NewTask, Plan } from "@/db/schema";
 import { syncPlanClocks } from "@/features/clock/sync";
 import { fail, formText, invalid, ok, type ActionFailure, type ActionResult } from "@/lib/action";
@@ -16,25 +17,31 @@ import {
   WORK_MODES,
   bookingKindListSchema,
   currencySchema,
+  hasCoordinates,
   localDateSchema,
   parseMoneyInput,
   type BookingKind,
   type PlaceRef,
 } from "@/lib/domain";
 import { isId, newId } from "@/lib/ids";
+import { slugify } from "@/lib/slugs";
 import { defaultReplyDeadline, seededTasksFor, templateConfig } from "@/lib/templates";
-import { localDateOf } from "@/lib/time";
+import { addDays, diffDays, localDateOf, utcToZoned, zonedToUtc } from "@/lib/time";
 import {
+  adoptHome,
   defaultUnpublishOn,
   draftSite,
+  freeSiteSlug,
   neededBooking,
+  originIsAGuess,
+  plansTakeHome,
   readPlaceField,
   seededTaskRows,
   startingPeople,
   typedPlace,
   withFreeSlug,
 } from "./internal";
-import { MAX_PEOPLE, parseNameLines, suggestPlanTitle } from "./new-plan";
+import { MAX_PEOPLE, MAX_PLANS, parseNameLines, planDate, suggestPlanTitle } from "./new-plan";
 import { seedExamplePlan } from "./seed";
 
 // Creating and changing plans. Every action checks who is asking, loads the plan only if that
@@ -77,6 +84,13 @@ function readDates(formData: FormData, values: Record<string, string>): DatesRea
   });
   if (!parsed.success) return { ok: false, failure: invalid(parsed.error, values) };
   const { startDate, endDate } = parsed.data;
+  // A real day in a year nobody plans for (0202, 9999) is a slip of the keyboard, not a date.
+  if (startDate && !planDate(startDate)) {
+    return { ok: false, failure: fail("Check the year of the first day.", { fieldErrors: { startDate: ["Check the year of the first day"] }, values }) };
+  }
+  if (endDate && !planDate(endDate)) {
+    return { ok: false, failure: fail("Check the year of the last day.", { fieldErrors: { endDate: ["Check the year of the last day"] }, values }) };
+  }
   if (!startDate && endDate) {
     return { ok: false, failure: fail("Choose the first day too.", { fieldErrors: { startDate: ["Choose the first day too"] }, values }) };
   }
@@ -109,6 +123,18 @@ const createSchema = z
 
 const given = (value: string | undefined) => (value === undefined || value === "" ? undefined : value);
 
+const TOO_MANY_PLANS = `You have ${MAX_PLANS} plans, which is as many as one account holds. Delete one you no longer need, then try again.`;
+
+/** True when the account already holds as many plans as it may (the example is not counted). Finding S12. */
+async function atPlanLimit(userId: string): Promise<boolean> {
+  const db = await getDb();
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(schema.plans)
+    .where(and(eq(schema.plans.ownerId, userId), eq(schema.plans.isExample, false)));
+  return (row?.count ?? 0) >= MAX_PLANS;
+}
+
 /**
  * Makes a plan from the three questions of the new-plan flow.
  *
@@ -122,10 +148,18 @@ const given = (value: string | undefined) => (value === undefined || value === "
  *   people        how many, the organizer included; default: the template's usual count  (who)
  *   names         optional, one per line; "Name <email>" is understood
  *   title         optional; default: a suggestion such as "Christmas in Orlando"
+ *   named         "1" when the name was on screen (the flow's last step): an empty title is
+ *                 then a mistake ("Give the plan a name"), not a wish for the suggestion
  *
  * It creates the plan; the organizer and everyone named, in their households; a "Needs you"
  * booking for each tool the template switches on; the template's tasks; a draft share page at a
  * free address; and the destination's clock on Home. Returns the new plan's id.
+ *
+ * While her home is only the guess made from her phone's clock, a starting place chosen from
+ * the list is the answer to "Where are you starting from?": it is saved as her home, and any
+ * earlier plan of hers that started from the guess takes it too (decision 12).
+ *
+ * An account holds at most MAX_PLANS plans (finding S12): past that it gets a sentence, not a plan.
  */
 export async function createPlan(_prev: PlanResult | null, formData: FormData): Promise<PlanResult> {
   const user = await requireUser();
@@ -144,10 +178,19 @@ export async function createPlan(_prev: PlanResult | null, formData: FormData): 
   };
   const parsed = createSchema.safeParse({ ...values, workMode: given(values.workMode), people: given(values.people) });
   if (!parsed.success) return invalid(parsed.error, values);
+  if (formText(formData, "named") === "1" && parsed.data.title === "") {
+    return fail("Give the plan a name.", { fieldErrors: { title: ["Give the plan a name."] }, values });
+  }
+  if (await atPlanLimit(user.id)) return fail(TOO_MANY_PLANS, { values });
 
   const originRead = readPlace(formData, "origin", user.home.tz, values);
   if (!originRead.ok) return originRead.failure;
-  const origin = originRead.place ?? user.home;
+  // Her home is known once she has chosen it from the list. Until then a starting place chosen
+  // here becomes her home; one typed by hand is no better than the guess, and the guess stands.
+  const homeIsAGuess = originIsAGuess(user.home);
+  const chosenOrigin = originRead.place;
+  const newHome = homeIsAGuess && chosenOrigin !== null && hasCoordinates(chosenOrigin) ? chosenOrigin : null;
+  const origin: PlaceRef = newHome ? { ...newHome, kind: "home" } : homeIsAGuess ? user.home : (chosenOrigin ?? user.home);
 
   const placeRead = readPlace(formData, "place", origin.tz, values);
   if (!placeRead.ok) return placeRead.failure;
@@ -192,18 +235,27 @@ export async function createPlan(_prev: PlanResult | null, formData: FormData): 
   plan.expectedPeople = Math.max(count, people.length);
 
   const db = await getDb();
-  await withFreeSlug(db, plan.title, (slug) =>
-    db.transaction(async (tx) => {
-      await tx.insert(schema.plans).values(plan);
-      await tx.insert(schema.parties).values(parties);
-      await tx.insert(schema.people).values(people);
-      if (plan.kindsInUse.length > 0) await tx.insert(schema.bookings).values(plan.kindsInUse.map((kind) => neededBooking(plan, kind)));
-      const tasks = seededTaskRows(plan, today);
-      if (tasks.length > 0) await tx.insert(schema.tasks).values(tasks);
-      await tx.insert(schema.sites).values(draftSite(plan, slug, user.name, today));
-    }),
+  let home = user.home;
+  await withFreeSlug(
+    db,
+    plan.title,
+    (slug) =>
+      db.transaction(async (tx) => {
+        await tx.insert(schema.plans).values(plan);
+        await tx.insert(schema.parties).values(parties);
+        await tx.insert(schema.people).values(people);
+        if (plan.kindsInUse.length > 0) await tx.insert(schema.bookings).values(plan.kindsInUse.map((kind) => neededBooking(plan, kind)));
+        const tasks = seededTaskRows(plan, today);
+        if (tasks.length > 0) await tx.insert(schema.tasks).values(tasks);
+        await tx.insert(schema.sites).values(draftSite(plan, slug, user.name, today));
+        if (newHome) {
+          home = await adoptHome(tx, user, newHome);
+          await plansTakeHome(tx, user.id, home, now);
+        }
+      }),
+    user.id,
   );
-  await syncPlanClocks(user, { now });
+  await syncPlanClocks({ id: user.id, home }, { now });
 
   refresh();
   return ok({ planId: plan.id });
@@ -242,11 +294,16 @@ function readKinds(value: string): BookingKind[] | null {
  *   projectCode; purpose (empty to clear);
  *   kindsInUse and kindsNotNeeded (booking kinds separated by commas, empty for none).
  *
- * What follows by itself: the plan's zone follows its destination; a tool switched on for the
+ *   moveSchedule ("1", with new dates): the things she put on the schedule herself move by
+ *   the same number of days as the first day (finding F13). Bookings never move: a flight is
+ *   on the day it was booked for, and the trip then says which ones no longer fit.
+ *
+ * What follows by itself: a name she never typed (the app's own suggestion) follows a new
+ * place or new dates; the plan's zone follows its destination; a tool switched on for the
  * first time gets its "Needs you" booking; dates the person has not touched (the reply deadline,
  * the day the page comes down, the template's task due dates) move with the plan's dates; the
- * share page's title follows the plan's while they are the same; the destination's clock on Home
- * is kept in step.
+ * share page's title follows the plan's while they are the same, and so does its address while
+ * the page has never been put up (finding F27); the destination's clock on Home is kept in step.
  */
 export async function updatePlan(_prev: PlanResult | null, formData: FormData): Promise<PlanResult> {
   const user = await requireUser();
@@ -314,6 +371,14 @@ export async function updatePlan(_prev: PlanResult | null, formData: FormData): 
     next.dateStatus = next.startDate && input.dateStatus === "undecided" ? next.dateStatus : input.dateStatus;
   }
 
+  // A name she never typed follows the plan: "Trip to Denver" does not stay over Honolulu
+  // once the place has moved, nor "Christmas in Orlando" over a week in June. A name of her
+  // own is hers and stays.
+  if (input.title === undefined) {
+    const suggestionFor = (which: Plan) => suggestPlanTitle({ template: which.template, workMode: which.workMode, destination: which.destination, startDate: which.startDate, endDate: which.endDate });
+    if (plan.title === suggestionFor(plan)) next.title = suggestionFor(next);
+  }
+
   if (input.people !== undefined) next.expectedPeople = input.people;
   if (input.currency !== undefined) next.currency = input.currency;
   if (has("budget")) {
@@ -350,6 +415,8 @@ export async function updatePlan(_prev: PlanResult | null, formData: FormData): 
 
   const datesChanged = next.startDate !== plan.startDate || next.endDate !== plan.endDate;
   const newKinds = next.kindsInUse.filter((kind) => !plan.kindsInUse.includes(kind));
+  // How far the first day moved, when she asked for her own schedule to move with it.
+  const scheduleShift = formText(formData, "moveSchedule") === "1" && plan.startDate && next.startDate ? diffDays(plan.startDate, next.startDate) : 0;
 
   const db = await getDb();
   await db.transaction(async (tx) => {
@@ -380,6 +447,26 @@ export async function updatePlan(_prev: PlanResult | null, formData: FormData): 
       if (Object.keys(siteChanges).length > 0) await tx.update(schema.sites).set(siteChanges).where(eq(schema.sites.id, site.id));
     }
 
+    // The things she put on the schedule herself move with the first day, each keeping its
+    // time of day at its own place.
+    if (scheduleShift !== 0) {
+      const items = await tx
+        .select({ id: schema.itineraryItems.id, localDate: schema.itineraryItems.localDate, startsAt: schema.itineraryItems.startsAt, startTz: schema.itineraryItems.startTz, endsAt: schema.itineraryItems.endsAt, endTz: schema.itineraryItems.endTz })
+        .from(schema.itineraryItems)
+        .where(eq(schema.itineraryItems.planId, plan.id));
+      const moved = (at: Date | null, tz: string) => {
+        if (!at) return null;
+        const there = utcToZoned(at, tz);
+        return zonedToUtc(`${addDays(there.date, scheduleShift)}T${there.time}`, tz);
+      };
+      for (const item of items) {
+        await tx
+          .update(schema.itineraryItems)
+          .set({ localDate: addDays(item.localDate, scheduleShift), startsAt: moved(item.startsAt, item.startTz), endsAt: moved(item.endsAt, item.endTz ?? item.startTz) })
+          .where(eq(schema.itineraryItems.id, item.id));
+      }
+    }
+
     // The template's tasks keep the due dates the person gave them and follow the plan in the rest.
     if (datesChanged) {
       // A task still follows the plan while its date is the one the app gave it: the usual
@@ -401,6 +488,24 @@ export async function updatePlan(_prev: PlanResult | null, formData: FormData): 
       }
     }
   });
+
+  // A page that was never put up has an address nobody has been given yet: it follows a new
+  // name, so "Family get-together in Duluth" does not stay in the address of "Grandma June's
+  // 80th" (finding F27). An address she chose herself, or one that has been shared, stays.
+  if (next.title !== plan.title) {
+    const [site] = await db.select().from(schema.sites).where(eq(schema.sites.planId, plan.id)).limit(1);
+    const was = slugify(plan.title);
+    const followsName = site && site.status === "draft" && site.publishedAt === null && was !== "" && (site.slug === was || site.slug.startsWith(`${was}-`));
+    if (site && followsName && slugify(next.title) !== was) {
+      try {
+        const slug = await freeSiteSlug(db, next.title, user.id);
+        await db.update(schema.sites).set({ slug }).where(eq(schema.sites.id, site.id));
+      } catch (error) {
+        // Somebody took that address in the same instant: the page keeps the one it has.
+        if (!isUniqueViolation(error)) throw error;
+      }
+    }
+  }
   await syncPlanClocks(user);
 
   refresh();
@@ -409,34 +514,46 @@ export async function updatePlan(_prev: PlanResult | null, formData: FormData): 
 
 // --- duplicate ------------------------------------------------------------------------------------
 
+/** What a copy is called until she names it: "Grandma June's 80th, next time". Never "… copy". */
+function copyTitle(title: string): string {
+  const suffix = ", next time";
+  const base = title.replace(/(, next time)+$/, "").trimEnd();
+  return `${base.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
+}
+
 /**
  * Starts a plan again ("do it again next year"). Field: `planId`.
  *
- * The copy keeps the name (with "copy"), the kind, the places, the people in their households
- * with what is known about them, the to-do list (nothing ticked off) and the share page's look,
- * sections and questions. It starts fresh in everything that belongs to one occasion: no dates
- * (so it is a draft), nobody invited and no replies, new personal links, "Needs you" bookings,
- * no schedule, no money, and a draft page at a new address.
+ * The copy is called "<name>, next time" until she names it (the button that makes it takes her
+ * straight to that question; finding F49). It keeps the kind, the places, the people in their
+ * households with what is known about them, the to-dos she wrote and the template's (nothing
+ * ticked off, no dates), and the share page's look, sections and questions. It starts fresh in
+ * everything that belongs to one occasion: no dates (so it is a draft), nobody invited and no
+ * replies, new personal links, "Needs you" bookings, no schedule, no money, a draft page at a
+ * new address, and none of the reminders that were written about last time's dates ("USPS can
+ * hold your mail Dec 19–23"): those come back by themselves once the copy has dates.
  */
 export async function duplicatePlan(_prev: PlanResult | null, formData: FormData): Promise<PlanResult> {
   const user = await requireUser();
   const source = await requirePlan(user, formText(formData, "planId"));
+  if (await atPlanLimit(user.id)) return fail(TOO_MANY_PLANS);
   const db = await getDb();
 
-  const [parties, people, tasks, [site]] = await Promise.all([
+  const [parties, people, allTasks, [site]] = await Promise.all([
     db.select().from(schema.parties).where(eq(schema.parties.planId, source.id)).orderBy(schema.parties.sortOrder, schema.parties.createdAt),
     db.select().from(schema.people).where(eq(schema.people.planId, source.id)).orderBy(schema.people.createdAt, schema.people.id),
     db.select().from(schema.tasks).where(eq(schema.tasks.planId, source.id)).orderBy(schema.tasks.sortOrder, schema.tasks.createdAt),
     db.select().from(schema.sites).where(eq(schema.sites.planId, source.id)).limit(1),
   ]);
 
-  const suffix = " copy";
+  // A reminder a rule wrote is about last time's dates; it is not carried.
+  const tasks = allTasks.filter((task) => task.source !== "rule");
   const plan = {
     id: newId(),
     ownerId: user.id,
     template: source.template,
     workMode: source.workMode,
-    title: `${source.title.slice(0, 120 - suffix.length)}${suffix}`,
+    title: copyTitle(source.title),
     destination: source.destination,
     origin: source.origin,
     stops: [],
@@ -506,7 +623,7 @@ export async function duplicatePlan(_prev: PlanResult | null, formData: FormData
 
   await withFreeSlug(db, plan.title, (slug) =>
     db.transaction(async (tx) => {
-      await tx.insert(schema.plans).values(plan);
+      await tx.insert(schema.plans).values({ ...plan, isExample: false });
       if (newParties.length > 0) await tx.insert(schema.parties).values(newParties);
       if (newPeople.length > 0) await tx.insert(schema.people).values(newPeople);
       if (newTasks.length > 0) await tx.insert(schema.tasks).values(newTasks);
@@ -537,6 +654,7 @@ export async function duplicatePlan(_prev: PlanResult | null, formData: FormData
           : fresh,
       );
     }),
+    user.id,
   );
   await syncPlanClocks(user);
 

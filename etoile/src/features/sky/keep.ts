@@ -5,6 +5,12 @@
 //   keepsakeFrom(view, home, now)    the same, with the sky it is drawn on: the picture that is sent
 //   afterTrip(view, viewer)          the week after: welcome home, the money, the page, the keepsake
 //   keptNote(view, now)              "Christmas is in your sky.", as a Heads up note
+//   whoWasThere(view)                after a get-together: who never said for sure, to ask about once
+//
+// What is never kept: the made-up example (decision 1: a trip that did not happen is not in her
+// sky), and a plan in which nothing was done. The star that is lit from the start (Who's coming
+// "1 of 1" on a trip for one; her own star on a get-together nobody else said yes to) is not a
+// reason to keep an otherwise empty plan (finding T11).
 //
 // What is kept (DESIGN.md section 1): a plan that had a guest list is kept as its people, one
 // star for everyone who came, with their first names, and its line may count them ("Nine of
@@ -22,7 +28,7 @@ import { pageName, sayNameFirst } from "@/features/plans/words";
 import { countWord, planPeopleStars, seedFromId, type ConstellationStar } from "@/lib/constellation";
 import type { PlaceRef } from "@/lib/domain";
 import type { BriefingItem } from "@/lib/intel/briefing-types";
-import { firstNameOf } from "@/lib/people/text";
+import { firstNameOf, firstNames, listOf } from "@/lib/people/text";
 import { firstNightAt, moonName, moonPhase, skyPlace, type MoonName, type SkyPlace } from "@/lib/sky";
 import { compareDates, diffDays, formatDate, utcToZoned, type LocalDate } from "@/lib/time";
 
@@ -37,6 +43,9 @@ export const AFTER_PARTS = ["money", "sharePage"] as const;
 export type AfterView = PlanView<(typeof AFTER_PARTS)[number]>;
 
 type HubView = Pick<PlanView, "plan" | "figure" | "data" | "today">;
+
+/** The Who's coming star of a plan's things. On a plan for one it is lit from the start: nobody else to ask. */
+const PEOPLE_STAR = "people";
 
 // --- what is kept ---------------------------------------------------------------------------------
 
@@ -58,7 +67,7 @@ export type KeptPlan = {
    * figure does not draw those). Never filter this list: a star's place is its slot.
    */
   stars: ConstellationStar[];
-  /** How many stars are lit. */
+  /** How many stars are lit: what the kept figure draws. */
   lit: number;
   /** True for a plan that is kept as its people. */
   gathering: boolean;
@@ -115,14 +124,53 @@ function keepOf(view: HubView): Omit<KeptPlan, "daysSinceEnd"> {
 }
 
 /**
- * A finished plan as it stands in Your sky, or null when there is nothing to keep (the plan is
- * not over, or nothing in it was ever lit).
+ * True when something in the plan was really done: a thing settled, or somebody other than
+ * her saying yes. The stars that are lit from the start do not count (finding T11): the Who's
+ * coming star of a plan for one, and her own star on a get-together.
+ */
+export function somethingWasDone(view: HubView): boolean {
+  const { plan, data, figure } = view;
+  const alone = plan.people <= 1 && data.people.length <= 1;
+  const thingDone = figure.stars.some((star) => star.state === "lit" && !(star.id === PEOPLE_STAR && (alone || plan.template === "family_event")));
+  if (plan.template !== "family_event") return thingDone;
+  const othersCame = data.people.some((person) => person.role !== "organizer" && person.rsvpStatus === "yes");
+  return othersCame || thingDone;
+}
+
+/**
+ * A finished plan as it stands in Your sky, or null when there is nothing to keep: the plan
+ * is not over, it is the made-up example (decision 1), or nothing in it was ever done.
  */
 export function keptFrom(view: HubView): KeptPlan | null {
-  if (view.plan.status !== "past") return null;
+  if (view.plan.status !== "past" || view.plan.isExample) return null;
   const kept = keepOf(view);
-  if (kept.lit === 0) return null;
+  if (kept.lit === 0 || !somethingWasDone(view)) return null;
   return { ...kept, daysSinceEnd: kept.endDate ? diffDays(kept.endDate, view.today) : null };
+}
+
+// --- who was there --------------------------------------------------------------------------------
+
+/** A guest who never said for sure: no reply, or "maybe". */
+export type UnsureGuest = { id: string; name: string; /** "Maybe", "No reply" */ said: string };
+
+/**
+ * After a get-together: the guests who never said yes or no. What is kept is who came, so
+ * someone who answered "maybe" and then did come would be missing from the picture for good
+ * (finding F45: "Grandma June's 80th" kept without Grandma June). She is asked once, "Who was
+ * there?", and their answer is hers to give. Empty for a trip of her own, for a plan that is
+ * not over, and when everyone answered.
+ */
+export function whoWasThere(view: HubView): UnsureGuest[] {
+  const { plan, data } = view;
+  if (plan.status !== "past" || plan.isExample || plan.template !== "family_event") return [];
+  return data.people
+    .filter((person) => person.role !== "organizer" && person.rsvpStatus !== "yes" && person.rsvpStatus !== "no")
+    .map((person) => ({ id: person.id, name: person.name, said: person.rsvpStatus === "maybe" ? "Maybe" : "No reply" }));
+}
+
+/** Where "Who was there?" is asked: one step, over the trip. */
+export function whoWasThereHref(planId: string): Route {
+  return `/plans/${planId}/keepsake/who` as Route;
 }
 
 // --- the night it is drawn under --------------------------------------------------------------------
@@ -196,6 +244,11 @@ export type Keepsake = KeptPlan & {
   /** That night's moon, when the plan has dates: the picture draws it, and the line of facts names it. */
   moon: MoonName | null;
   send: SendWords;
+  /**
+   * After a get-together: the guests who never said yes or no, and so are not in the picture.
+   * While there are any, the screen offers "Say who was there" (finding F45). Empty otherwise.
+   */
+  unsure: UnsureGuest[];
   /** A line to send with the picture: "Hartley Family Christmas. Orlando, Florida · Dec 19–27, 2026. Nine of us." */
   line: string;
   /** A name for the saved file: "hartley-family-christmas.png". */
@@ -233,6 +286,7 @@ export function pictureOf(view: HubView, home: PlaceRef, now: Date): Keepsake {
     facts,
     moon: nightDate ? moonName(moonPhase(night)) : null,
     send: sendWords(plan, kept.came),
+    unsure: whoWasThere(view),
     line: [`${kept.name}.`, kept.where ? `${kept.where}.` : "", kept.who ? `${kept.who}.` : ""].filter(Boolean).join(" "),
     fileName: fileNameOf(kept.name),
   };
@@ -345,9 +399,13 @@ export function keptNote(view: HubView, now: Date): BriefingItem | null {
   const days = diffDays(last, view.today);
   if (days < 1 || days > WRAP_UP_DAYS) return null;
   const send = sendWords(plan, kept.came);
+  // Never "Every star is lit" (finding T11): once a trip is over, what was never done drops out
+  // of its figure, so nothing here can know that every star was lit. How many were is always true.
+  const stars = `${countWord(kept.lit)} ${kept.lit === 1 ? "star" : "stars"} lit.`;
+  const unsure = whoWasThere(view);
   const detail = kept.gathering
-    ? `${kept.came > 1 ? `${countWord(kept.came)} of you came, and every star is lit.` : "Every star is lit."} You can send the family its picture from there.`
-    : "Every star is lit. Its constellation is kept there for good.";
+    ? `${kept.came > 1 ? `${countWord(kept.came)} of you came.` : "It is kept there for good."} ${unsure.length > 0 ? `${listOf(firstNames(unsure))} never said for sure: say who was there, and the picture is right.` : "You can send the family its picture from there."}`
+    : `${stars} Its constellation is kept there for good.`;
   return {
     key: keptNoteKey(plan.id),
     planId: plan.id,
@@ -361,7 +419,8 @@ export function keptNote(view: HubView, now: Date): BriefingItem | null {
     why: `For ${plan.title}`,
     explain: `When a trip is over, its constellation is kept in Your sky for good. For a week afterwards Heads up says so${send.offered ? ", in case you would like to send the picture" : ""}.`,
     affects: { date: last },
-    action: { label: "See it in your sky", href: YOUR_SKY, external: false },
+    // Asked once, here: who was there comes before the picture is sent.
+    action: kept.gathering && unsure.length > 0 ? { label: "Say who was there", href: whoWasThereHref(plan.id), external: false } : { label: "See it in your sky", href: YOUR_SKY, external: false },
     source: { name: "Your plan", url: null, asOf: now.toISOString(), stale: false, credit: null },
     confidence: "plan",
     score: 30,

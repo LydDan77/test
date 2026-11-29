@@ -26,6 +26,7 @@ import { settledByTool, tasksModel } from "@/features/tasks/model";
 import type { SessionUser } from "@/lib/auth";
 import { icsForItems } from "@/lib/calendar";
 import { parseBookingDetails } from "@/lib/domain";
+import type { PlanData } from "@/lib/plan-data";
 import { utcToZoned } from "@/lib/time";
 import { addScheduleItem } from "./actions";
 import { calendarChoices, calendarFileName, calendarItemsOf } from "./calendar";
@@ -33,8 +34,11 @@ import { itemFormContext, itemNeeds, pickDays, scheduleModel, type DayModel, typ
 import { dateBlockWords, dayWords, needsWords, whoWords } from "./words";
 
 // The example plan every account starts with, 23 days before it begins: Dec 19 to 27 in
-// Orlando, three households flying in from three cities, a stay, a pickup, three lots of food,
-// and five key moments of which two have a time and a place.
+// Orlando, three households flying in from three cities, a stay, a pickup with its driver,
+// three lots of food, five key moments each with its day and its place, and every essential
+// to-do ticked. It is a demonstration (decision 1): from its first day on it is put away by
+// itself. So a test that needs something still open, or the trip under way, says so with one
+// of the changes below; the rows are the example's own.
 const NOW = new Date("2026-11-26T21:30:00Z");
 const HOME = { kind: "home" as const, name: "Minneapolis", region: "Minnesota", countryCode: "US", lat: 44.97997, lon: -93.26384, tz: "America/Chicago" };
 
@@ -49,6 +53,27 @@ async function viewAt(now: Date = NOW): Promise<ScheduleView> {
 }
 
 const daysOf = (view: ScheduleView) => scheduleModel(view).blocks.filter((block): block is DayModel => block.kind === "day");
+
+type Change = (data: PlanData) => PlanData;
+/** The same rows as a plan of her own: it can be under way, and over. */
+const hers: Change = (data) => ({ ...data, plan: { ...data.plan, isExample: false } });
+/** These moments have a day and nothing else yet: no time, not "all day", no place. */
+const loose =
+  (...titles: string[]): Change =>
+  (data) => ({ ...data, items: data.items.map((item) => (titles.includes(item.title) ? { ...item, allDay: false, startsAt: null, endsAt: null, place: null } : item)) });
+/** The airport pickup is only planned, with no driver; it and two more to-dos are not ticked yet. */
+const unsettled: Change = (data) => ({
+  ...data,
+  bookings: data.bookings.map((booking) => (booking.details.kind === "ride" ? { ...booking, status: "planned" as const, details: { ...booking.details, driverPersonId: undefined } } : booking)),
+  arrivals: data.arrivals.map((arrival) => (arrival.direction === "arrival" ? { ...arrival, driverPersonId: null } : arrival)),
+  tasks: data.tasks.map((task) => (["Arrange airport pickups", "Confirm who cooks what", "Tell Marisol which day the box arrives"].includes(task.title) ? { ...task, done: false, doneAt: null } : task)),
+});
+
+async function viewWith(now: Date, ...changes: Change[]): Promise<ScheduleView> {
+  const data = await findPlanData(lydia, planId);
+  if (!data) throw new Error("The example plan is gone");
+  return planViewFrom(changes.reduce((rows, change) => change(rows), data), lydia, { now, include: ["schedule"] });
+}
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -85,6 +110,21 @@ describe("words", () => {
     expect(whoWords({ personIds: ["gone"], everyone: false }, people)).toBeNull();
   });
 
+  it("leaves out someone who has said they can't make it (F4)", () => {
+    const people = [
+      { id: "a", name: "Ruth Hartley", rsvpStatus: "yes" },
+      { id: "b", name: "Walt Hartley", rsvpStatus: "yes" },
+      { id: "c", name: "Dan Kowalski", rsvpStatus: "no" },
+      { id: "d", name: "Rob Hartley", rsvpStatus: "invited" },
+    ];
+    expect(whoWords({ personIds: ["a", "b", "c"], everyone: false }, people)).toBe("Ruth and Walt");
+    // Everyone who is still coming is "Everyone", with or without the one who said no on the list.
+    expect(whoWords({ personIds: ["a", "b", "c", "d"], everyone: false }, people)).toBe("Everyone");
+    expect(whoWords({ personIds: ["a", "b", "d"], everyone: false }, people)).toBe("Everyone");
+    // Something that was only theirs names nobody.
+    expect(whoWords({ personIds: ["c"], everyone: false }, people)).toBeNull();
+  });
+
   it("says what a key moment still needs, by the same rule as the plan's things left", () => {
     expect(needsWords({ timed: true, allDay: false, hasPlace: true })).toBeNull();
     expect(needsWords({ timed: false, allDay: true, hasPlace: true })).toBeNull();
@@ -97,10 +137,22 @@ describe("words", () => {
 });
 
 describe("the example plan's schedule", () => {
-  it("opens with what the plan says is left, and the button that starts on it", async () => {
+  it("opens on the days when nothing is left for Schedule, with one button to add something", async () => {
     const view = await viewAt();
     const model = scheduleModel(view);
     expect(model.name).toBe("Schedule");
+    // Every key moment has its day and its place: Schedule is not among the things left.
+    expect(view.thingsLeft.items.find((item) => item.kind === "schedule")).toBeUndefined();
+    expect(model.sentence).toMatchObject({ title: "9 days in Orlando, day by day.", next: null });
+    expect(model.action).toEqual({ icon: "add", label: "Add something", href: `/plans/${planId}/schedule/add` });
+    expect(model.empty).toBe(false);
+    expect(model.earlier).toBe(0);
+    expect(model.loose).toEqual([]);
+  });
+
+  it("opens with what the plan says is left, and the button that starts on it", async () => {
+    const view = await viewWith(NOW, loose("Everyone arrives, pizza night", "A day at the parks", "Beach day"));
+    const model = scheduleModel(view);
     // The same sentence the trip shows for Schedule: the two can never disagree.
     const thing = view.thingsLeft.items.find((item) => item.kind === "schedule")!;
     expect(model.sentence.title).toBe(thing.sentence);
@@ -108,9 +160,6 @@ describe("the example plan's schedule", () => {
     expect(model.action).toMatchObject({ icon: "finish", label: "Start with “Everyone arrives, pizza night”" });
     const first = view.data.items.find((item) => item.title === "Everyone arrives, pizza night")!;
     expect(model.action.href).toBe(`/plans/${planId}/schedule/${first.id}`);
-    expect(model.empty).toBe(false);
-    expect(model.earlier).toBe(0);
-    expect(model.loose).toEqual([]);
   });
 
   it("lists the days in order, with days in a row that are empty said once", async () => {
@@ -139,7 +188,10 @@ describe("the example plan's schedule", () => {
     const [first] = daysOf(view);
     const titles = first.stops.map((stop) => stop.title);
     expect(titles).toContain("Check in at Lakeside house");
-    expect(titles[titles.length - 1]).toBe("Everyone arrives, pizza night");
+    // A whole-day moment leads its day; one with no time yet would come last.
+    expect(titles[0]).toBe("Everyone arrives, pizza night");
+    const waiting = daysOf(await viewWith(NOW, loose("Everyone arrives, pizza night")))[0].stops.map((stop) => stop.title);
+    expect(waiting[waiting.length - 1]).toBe("Everyone arrives, pizza night");
 
     const stay = view.data.bookings.find((booking) => booking.kind === "lodging")!;
     const checkIn = first.stops.find((stop) => stop.title === "Check in at Lakeside house")!;
@@ -148,6 +200,28 @@ describe("the example plan's schedule", () => {
 
     // Something only planned says so.
     expect(first.stops.find((stop) => stop.title.startsWith("Groceries"))?.status).toEqual({ shape: "going", label: "Planned" });
+  });
+
+  it("does not name someone who has said no beside the stay they were down for (F4)", async () => {
+    const data = (await findPlanData(lydia, planId))!;
+    const id = (name: string) => data.people.find((person) => person.name === name)!.id;
+    const named = (ids: string[], no: string[]) =>
+      planViewFrom(
+        {
+          ...data,
+          // Only the stay itself says who it is for: no room lists, nobody's own "staying at".
+          people: data.people.map((person) => ({ ...person, lodgingBookingId: null, ...(no.includes(person.id) ? { rsvpStatus: "no" as const } : {}) })),
+          bookings: data.bookings.map((booking) => (booking.details.kind === "lodging" ? { ...booking, personIds: ids, details: { ...booking.details, rooms: [] } } : booking)),
+        },
+        lydia,
+        { now: NOW, include: ["schedule"] },
+      );
+    const checkIn = (view: ScheduleView) => daysOf(view)[0].stops.find((stop) => stop.title === "Check in at Lakeside house")!;
+    const three = [id("Ruth Hartley"), id("Walt Hartley"), id("Dana Hartley")];
+    expect(checkIn(named(three, [])).who).toBe("Ruth, Walt and Dana");
+    expect(checkIn(named(three, [id("Dana Hartley")])).who).toBe("Ruth and Walt");
+    // A booking that lists all nine is still "Everyone" once one of them has said no.
+    expect(checkIn(named(data.people.map((person) => person.id), [id("Dana Hartley")])).who).toBe("Everyone");
   });
 
   it("says a day’s travel once, as a row that opens to who lands when, on the place’s own clocks (D11)", async () => {
@@ -225,7 +299,7 @@ describe("the example plan's schedule", () => {
     const notes = days.flatMap((day) => day.stops).filter((stop) => stop.zoneNote !== null);
     // Landing comes before check-in at the same minute: nobody checks in before they land.
     expect(notes.map((stop) => [stop.title, stop.zoneNote])).toEqual([["Everyone flies in", "Orlando time from here (1 hour ahead of Minneapolis)"]]);
-    expect(days[0].stops.slice(0, 2).map((stop) => stop.title)).toEqual(["Everyone flies in", "Check in at Lakeside house"]);
+    expect(days[0].stops.slice(0, 3).map((stop) => stop.title)).toEqual(["Everyone arrives, pizza night", "Everyone flies in", "Check in at Lakeside house"]);
   });
 
   it("marks what she added: where it is changed, what it still needs, and whether the page shows it", async () => {
@@ -235,9 +309,15 @@ describe("the example plan's schedule", () => {
     const item = view.data.items.find((row) => row.title === "Christmas Eve dinner")!;
     expect(dinner).toMatchObject({ own: true, href: `/plans/${planId}/schedule/${item.id}`, status: null, onPage: true, where: "Lakeside house", who: "Everyone" });
     expect(dinner.until).toMatchObject({ word: "Until", note: null });
+    // A whole day with its place is settled: a day needs no hour.
     const parks = stops.find((stop) => stop.title === "A day at the parks")!;
-    expect(parks).toMatchObject({ own: true, time: { kind: "none" }, status: { shape: "wait", label: "Needs a time and a place" } });
-    expect(stops.filter((stop) => stop.status?.shape === "wait").map((stop) => stop.title)).toEqual(["Everyone arrives, pizza night", "A day at the parks", "Beach day"]);
+    expect(parks).toMatchObject({ own: true, time: { kind: "all_day" }, where: "Lake Buena Vista", status: null });
+    expect(stops.filter((stop) => stop.status?.shape === "wait")).toEqual([]);
+
+    // A key moment with a day and nothing else says what it still needs.
+    const open = daysOf(await viewWith(NOW, loose("Everyone arrives, pizza night", "A day at the parks", "Beach day"))).flatMap((day) => day.stops);
+    expect(open.find((stop) => stop.title === "A day at the parks")).toMatchObject({ own: true, time: { kind: "none" }, status: { shape: "wait", label: "Needs a time and a place" } });
+    expect(open.filter((stop) => stop.status?.shape === "wait").map((stop) => stop.title)).toEqual(["Everyone arrives, pizza night", "A day at the parks", "Beach day"]);
   });
 
   it("offers every day of the plan when adding, what she added leading each summary", async () => {
@@ -268,15 +348,16 @@ describe("the example plan's schedule", () => {
     expect(changing.itemId).toBe(item.id);
     expect(changing.values).toMatchObject({ title: "Christmas Eve dinner", when: "time", startTime: "18:00", endTime: "20:00", who: "everyone", onPage: true, keyMoment: true });
     expect(changing.values.place?.name).toBe("Lakeside house");
-    const loose = view.data.items.find((row) => row.title === "Beach day")!;
-    expect(itemFormContext(view, loose.localDate, loose).values).toMatchObject({ when: "none", startTime: "", endTime: "" });
+    const beach = view.data.items.find((row) => row.title === "Beach day")!;
+    expect(itemFormContext(view, beach.localDate, beach).values).toMatchObject({ when: "all_day", startTime: "", endTime: "" });
+    expect(itemFormContext(view, beach.localDate, { ...beach, allDay: false, startsAt: null, endsAt: null }).values).toMatchObject({ when: "none", startTime: "", endTime: "" });
   });
 });
 
 describe("on a day of the trip", () => {
   it("marks today, folds the days before it away, and puts the line for now between the stops", async () => {
     // 3:00 PM in Orlando on Christmas Eve: before the catering arrives.
-    const afternoon = scheduleModel(await viewAt(new Date("2026-12-24T20:00:00Z")));
+    const afternoon = scheduleModel(await viewWith(new Date("2026-12-24T20:00:00Z"), hers));
     expect(afternoon.sentence).toMatchObject({ title: "Today is Thu Dec 24.", lead: null });
     expect(afternoon.sentence.next?.title).toMatch(/^Catering from/);
     expect(afternoon.action).toMatchObject({ icon: "add", label: "Add something to today", href: `/plans/${planId}/schedule/add?day=2026-12-24` });
@@ -288,12 +369,12 @@ describe("on a day of the trip", () => {
     expect(afternoon.blocks.filter((block) => block.kind === "day" && block.today)).toHaveLength(1);
 
     // 6:30 PM: the catering and the start of dinner are behind her.
-    const evening = scheduleModel(await viewAt(new Date("2026-12-24T23:30:00Z")));
+    const evening = scheduleModel(await viewWith(new Date("2026-12-24T23:30:00Z"), hers));
     expect(evening.blocks.find((block): block is DayModel => block.kind === "day" && block.today)?.nowAfter).toBe(2);
   });
 
   it("keeps an empty today as a day of its own, even inside a run of empty days", async () => {
-    const model = scheduleModel(await viewAt(new Date("2026-12-20T17:00:00Z")));
+    const model = scheduleModel(await viewWith(new Date("2026-12-20T17:00:00Z"), hers));
     const labels = model.blocks.map((block) => (block.kind === "day" ? `${block.label}${block.today ? " (today)" : ""}` : `gap: ${block.label}`));
     expect(labels.slice(0, 4)).toEqual(["Sat Dec 19", "Sun Dec 20 (today)", "gap: Mon Dec 21", "Tue Dec 22"]);
     expect(model.sentence.title).toBe("Today is Sun Dec 20.");
@@ -427,8 +508,17 @@ describe("the calendar", () => {
 });
 
 describe("the things to do", () => {
+  it("as the example opens: one to-do left, the essential ones ticked", async () => {
+    const tasks = tasksModel(await viewAt());
+    expect(tasks.todo.map((task) => [task.title, task.sub, task.essential])).toEqual([["Hold the mail", "By Wed Dec 16", false]]);
+    expect(tasks.pack).toHaveLength(2);
+    expect(tasks.done.map((task) => task.title).sort()).toEqual(["Arrange airport pickups", "Ask about dietary needs", "Confirm who cooks what", "Send everyone the link to the page", "Tell Marisol which day the box arrives"]);
+    expect(tasks.sentence).toEqual({ title: "3 things to do.", lead: "Next: Hold the mail, by Wed Dec 16." });
+    expect(tasks.brief).toBe("3 left. Next: Hold the mail, by Wed Dec 16.");
+  });
+
   it("counts what is open, names the next one, and says who took what from the bring list", async () => {
-    const view = await viewAt();
+    const view = await viewWith(NOW, unsettled);
     const tasks = tasksModel(view);
     expect(tasks.todo.map((task) => task.title)).toEqual(["Arrange airport pickups", "Confirm who cooks what", "Hold the mail", "Tell Marisol which day the box arrives"]);
     expect(tasks.todo[0]).toMatchObject({ sub: "Rob · by Sat Dec 12", essential: true, done: false });
@@ -450,14 +540,35 @@ describe("the things to do", () => {
   });
 
   it("says a day that has passed as what to do, never as a late chore", async () => {
-    const late = tasksModel(await viewAt(new Date("2026-12-14T15:00:00Z")));
+    const late = tasksModel(await viewWith(new Date("2026-12-14T15:00:00Z"), unsettled));
     expect(late.todo[0].sub).toBe("Rob · as soon as you can");
     expect(late.sentence.lead).toBe("Next: Arrange airport pickups, as soon as you can.");
     expect(JSON.stringify(late)).not.toMatch(/was due/i);
   });
 
+  it("a to-do, and a thing to bring, of someone who has said no reads as nobody's again (F4)", async () => {
+    const view = await viewWith(NOW, unsettled);
+    const rob = view.data.people.find((person) => person.name === "Rob Hartley")!;
+    const ruth = view.data.people.find((person) => person.name === "Ruth Hartley")!;
+    const without = (gone: string[]) => tasksModel({ ...view, data: { ...view.data, people: view.data.people.map((person) => (gone.includes(person.id) ? { ...person, rsvpStatus: "no" as const } : person)) } });
+
+    // As stored: Rob has the pickups, Ruth is bringing the board games.
+    expect(tasksModel(view).todo[0]).toMatchObject({ title: "Arrange airport pickups", sub: "Rob · by Sat Dec 12", values: { who: rob.id } });
+
+    const after = without([rob.id, ruth.id]);
+    // The to-do is still there, with its day and nobody's name; the sheet starts from "Nobody yet".
+    expect(after.todo[0]).toMatchObject({ title: "Arrange airport pickups", sub: "By Sat Dec 12", values: { who: "" } });
+    // What Ruth was bringing is open for someone else; Walt's is untouched.
+    expect(after.bring.map((task) => [task.title, task.taken, task.values.who])).toEqual([
+      ["Board games", null, ""],
+      ["Christmas cookies (3)", "Walt’s bringing these", view.data.people.find((person) => person.name === "Walt Hartley")!.id],
+      ["Beach towels (9)", null, ""],
+    ]);
+    expect(JSON.stringify(after)).not.toContain("Rob ·");
+  });
+
   it("never leaves a to-do open beside a tool that says the same thing is settled (F37)", async () => {
-    const view = await viewAt();
+    const view = await viewWith(NOW, unsettled);
     const pickups = view.data.tasks.find((task) => task.ruleKey === "template:airport-pickups")!;
     // The example's pickup is only planned: the to-do is open, and Rides is the way to do it.
     expect(tasksModel(view).todo[0]).toMatchObject({ title: "Arrange airport pickups", byTool: null, go: { label: "Open Rides", href: `/plans/${planId}/rides` } });

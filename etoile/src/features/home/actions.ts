@@ -9,7 +9,7 @@ import { requireUser } from "@/lib/auth";
 //
 // A new account starts with the example plan. A person who removed it and now has nothing on
 // Home is offered it again; taking the offer brings it back (the same rows a new account gets,
-// 23 days out from today) and opens it. A person who still has the example gets that one, not
+// for the next Christmas week) and opens it. A person who still has the example gets that one, not
 // a second. Nothing is sent by the browser: the action is about the person's own account only.
 
 export type ExampleResult = ActionResult;

@@ -9,8 +9,9 @@ import { Checkbox, RadioCards } from "@/components/ui/choice-inputs";
 import { DateInput, FieldStack, MoneyInput, TextInput } from "@/components/ui/field";
 import { PlaceField } from "@/components/ui/place-field";
 import type { PlaceRef } from "@/lib/domain";
-import { formatDate, nightsBetween } from "@/lib/time";
+import { diffDays, formatDate, nightsBetween } from "@/lib/time";
 import { updatePlan, type PlanResult } from "./actions";
+import { planDate } from "./new-plan";
 import { KIND_CHOICES, kindChoice, type KindValue } from "./words";
 
 // One thing about a plan, changed at a time (its settings screen): each form here is one
@@ -100,14 +101,34 @@ export function ChangePlaceForm({ planId, doneHref, place }: Common & { place: P
   );
 }
 
-export function ChangeDatesForm({ planId, doneHref, startDate, endDate, today }: Common & { startDate: string | null; endDate: string | null; /** Today at the plan's place. */ today: string }) {
+export function ChangeDatesForm({
+  planId,
+  doneHref,
+  startDate,
+  endDate,
+  today,
+  scheduled = 0,
+}: Common & {
+  startDate: string | null;
+  endDate: string | null;
+  /** Today at the plan's place. */
+  today: string;
+  /** How many things she has put on the schedule herself: they can move with the first day. */
+  scheduled?: number;
+}) {
   const save = useSave(doneHref, "dates");
   const [unsure, setUnsure] = useState(startDate === null);
-  const [start, setStart] = useState(startDate ?? "");
-  const [end, setEnd] = useState(endDate ?? "");
+  const [typedStart, setStart] = useState(startDate ?? "");
+  const [typedEnd, setEnd] = useState(endDate ?? "");
   const [mistake, setMistake] = useState<{ startDate?: string; endDate?: string }>({});
+  // A date field reports a year half typed ("0002-01-15"): only a real day is counted or written out.
+  const start = planDate(typedStart) ?? "";
+  const end = planDate(typedEnd) ?? "";
   const last = end || start;
   const nights = start && last && last >= start ? nightsBetween(start, last) : 0;
+  // How far the first day is moving: her own schedule can move with it (finding F13).
+  const shift = !unsure && startDate && start && start !== startDate ? diffDays(startDate, start) : 0;
+  const days = Math.abs(shift);
   return (
     <form
       action={save.formAction}
@@ -115,7 +136,9 @@ export function ChangeDatesForm({ planId, doneHref, startDate, endDate, today }:
       className="mt-6"
       onSubmit={(event) => {
         const found: { startDate?: string; endDate?: string } = {};
-        if (!unsure && !start) found.startDate = end ? "Choose the first day too." : "Choose the first day, or tick “Not sure yet”.";
+        if (!unsure && typedStart && !start) found.startDate = "Check the first day. The year looks unfinished.";
+        else if (!unsure && typedEnd && !end) found.endDate = "Check the last day. The year looks unfinished.";
+        else if (!unsure && !start) found.startDate = end ? "Choose the first day too." : "Choose the first day, or tick “Not sure yet”.";
         else if (!unsure && end && end < start) found.endDate = "The last day cannot be before the first.";
         setMistake(found);
         if (found.startDate || found.endDate) event.preventDefault();
@@ -130,11 +153,11 @@ export function ChangeDatesForm({ planId, doneHref, startDate, endDate, today }:
         </>
       ) : null}
       <FieldStack>
-        <DateInput label="First day" name="startDate" value={start} onChange={(event) => setStart(event.target.value)} disabled={unsure} error={mistake.startDate ?? save.error("startDate")} />
+        <DateInput label="First day" name="startDate" value={typedStart} onChange={(event) => setStart(event.target.value)} disabled={unsure} error={mistake.startDate ?? save.error("startDate")} />
         <DateInput
           label="Last day"
           name="endDate"
-          value={end}
+          value={typedEnd}
           min={start || undefined}
           onChange={(event) => setEnd(event.target.value)}
           disabled={unsure}
@@ -146,6 +169,16 @@ export function ChangeDatesForm({ planId, doneHref, startDate, endDate, today }:
           error={mistake.endDate ?? save.error("endDate")}
         />
         <Checkbox label="Not sure yet" sub="The plan keeps everything else and waits for its dates." checked={unsure} onChange={(event) => setUnsure(event.target.checked)} />
+        {/* her own schedule moves with the first day unless she says otherwise; bookings never move */}
+        {shift !== 0 && scheduled > 0 ? (
+          <Checkbox
+            name="moveSchedule"
+            value="1"
+            defaultChecked
+            label={scheduled === 1 ? "Move the 1 thing on the schedule too" : `Move the ${scheduled} things on the schedule too`}
+            sub={`Each keeps its time of day, ${days} ${days === 1 ? "day" : "days"} ${shift > 0 ? "later" : "earlier"}. Untick to leave them where they are.`}
+          />
+        ) : null}
       </FieldStack>
       <Save busy={save.busy}>Save the dates</Save>
       <Trouble failed={save.failed} fields={["startDate", "endDate"]} />

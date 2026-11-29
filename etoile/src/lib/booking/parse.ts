@@ -198,6 +198,8 @@ function readByKind(kind: ParsedKind, prepared: Prepared, hint: ParseHint, sentD
         if (!segment.arriveTime) warnings.push(`We couldn't find when ${name} lands. ${ADD_BELOW}`);
         else if (!segment.arriveDate) warnings.push(`We couldn't tell which day ${name} lands. ${ADD_BELOW}`);
       }
+      // A line that reads like a flight and became none is said, never dropped in silence.
+      for (const route of flight.unread) warnings.unshift(`It looks like there is another flight, ${route}, that we couldn't read. Add it below.`);
       if (!confirmationCode) warnings.push("We couldn't find the confirmation code. Add it below, or choose No code.");
       warnings.push(...notes(flight, flight.segments.flatMap((segment) => [segment.departDate, segment.arriveDate])));
       const complete = flight.segments.filter((s) => s.airlineIata && s.originIata && s.destinationIata && s.departDate && s.departTime && s.arriveDate && s.arriveTime);

@@ -25,12 +25,16 @@ export function pageInSentence(plan: { template: PlanTemplate; workMode: WorkMod
 /**
  * Who something is for, in a few words: "Everyone", "Ruth and Walt", "Ruth, Walt and June",
  * "5 people". Null when it names people who are no longer on the list.
+ *
+ * Someone who has said they can't make it is not named beside a bed, a dinner or a ride they
+ * were down for (finding F4): they are left out, and "everyone" means everyone still coming.
  */
-export function whoWords(item: { personIds: readonly string[]; everyone: boolean }, people: readonly { id: string; name: string }[]): string | null {
+export function whoWords(item: { personIds: readonly string[]; everyone: boolean }, people: readonly { id: string; name: string; rsvpStatus?: string }[]): string | null {
   if (item.everyone) return "Everyone";
-  const names = item.personIds.map((id) => people.find((person) => person.id === id)).filter((person): person is { id: string; name: string } => person !== undefined);
+  const coming = people.filter((person) => person.rsvpStatus !== "no");
+  const names = item.personIds.map((id) => coming.find((person) => person.id === id)).filter((person): person is (typeof coming)[number] => person !== undefined);
   if (names.length === 0) return null;
-  if (names.length >= people.length && people.length > 1) return "Everyone";
+  if (names.length >= coming.length && coming.length > 1) return "Everyone";
   if (names.length > 3) return `${names.length} people`;
   return listOf(names.map((person) => firstNameOf(person.name)));
 }

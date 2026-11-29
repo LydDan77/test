@@ -87,7 +87,7 @@ import { allLit, pendingStars } from "@/lib/constellation";
 import { SKY_PRESETS, placeOptions } from "@/lib/sky";
 import type { PlanTool } from "@/lib/templates";
 import { PLACES, SEEDS, WHEN, christmasPeople, christmasThings, kickoffThings } from "../sky/samples";
-import { BusyDemo, ControlledChoices, DeleteSheetDemo, PlaceSheetDemo, SheetDemo, ToastDemo } from "./demos";
+import { BusyDemo, ControlledChoices, DeleteSheetDemo, HeldChoicesDemo, PlaceSheetDemo, SheetDemo, ToastDemo } from "./demos";
 import { Group, Row, Specimen, Stack } from "./parts";
 
 export const metadata: Metadata = { title: "The kit" };
@@ -967,6 +967,9 @@ export default function KitPage() {
         </Specimen>
         <Specimen label="Working together" note="The same controls, held by a client component.">
           <ControlledChoices />
+        </Specimen>
+        <Specimen label="Held through a save" note="React resets a form after its action runs. A choice a component holds stays as it is, on screen and in the next save.">
+          <HeldChoicesDemo />
         </Specimen>
         <Specimen label="Light or dark" note="The theme, as three big choices with the current one ticked. A choice always wins over the system.">
           <ThemeChoice />

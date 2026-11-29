@@ -56,3 +56,20 @@ export function replyNote(input: { members: readonly Pick<Member, "first" | "rep
   if (maybe.length > 0) return [`You said maybe, ${names(maybe)}.`, byDay ? `Tell us by ${byDay} if you can.` : "Tell us when you know."];
   return [soFar, sayYes];
 }
+
+/**
+ * What is said once, the moment a reply has been saved (a toast: heard as well as seen, finding
+ * A6). `star` is true when somebody is coming: a star is a yes, and only a yes.
+ *
+ *   replySaid(members, { ruth: "yes", walt: "yes" })   // { text: "You’re coming, Ruth and Walt.", star: true }
+ */
+export function replySaid(members: readonly Pick<Member, "id" | "first">[], replies: Readonly<Record<string, "yes" | "no" | "maybe">>): { text: string; star: boolean } {
+  const answered = members.filter((member) => replies[member.id] !== undefined);
+  const names = (list: readonly Pick<Member, "first">[]) => listOf(list.map((member) => member.first));
+  const all = (reply: "yes" | "no" | "maybe") => answered.length > 0 && answered.every((member) => replies[member.id] === reply);
+  if (all("yes")) return { text: `You’re coming, ${names(answered)}.`, star: true };
+  if (all("no")) return { text: `Sorry you can’t make it, ${names(answered)}.`, star: false };
+  const yes = answered.filter((member) => replies[member.id] === "yes");
+  if (yes.length > 0) return { text: `${names(yes)} ${yes.length === 1 ? "is" : "are"} coming. Your reply is saved.`, star: true };
+  return { text: "Your reply is saved.", star: false };
+}

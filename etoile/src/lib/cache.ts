@@ -60,6 +60,15 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 /** "Keep it for good" is spelled as a very long lifetime; a date further out than this is not one Postgres and JavaScript agree on. */
 const MAX_LIFETIME_MS = 100 * 365 * DAY_MS;
 const DEFAULT_PRUNE_AFTER_MS = 30 * DAY_MS;
+/**
+ * How far ahead of the clock a stored time may be and still be believed. Two servers' clocks
+ * differ by seconds. A row stamped further ahead than this was written by a clock that was not
+ * telling the time: a development server asked to look at another day (the `etoile_now` cookie),
+ * or a machine whose clock was wrong for a while. Such a row is never fresh, whatever its
+ * expiry says: left alone it would be served to everyone as current until that day really came
+ * (finding P20: "From the FAA, checked 6:00 AM" at 7:24 PM, for three weeks).
+ */
+const AHEAD_TOLERANCE_MS = 5 * 60_000;
 
 type Stored = { ok: boolean; payload: unknown; fetchedAt: Date; expiresAt: Date };
 
@@ -84,6 +93,28 @@ function remember(key: string, value: Stored): void {
 }
 
 /**
+ * True when `at`, a time read from the cache, is further ahead of `now` than two honest clocks
+ * can differ: whatever carries it was stored by a clock that was ahead, and is not to be
+ * believed. cached() applies this itself; it is exported for the few places that read a stored
+ * row directly with peekCached() and go by its times (a source's pause, a kept document).
+ */
+export function isStampedAhead(at: Date, now: Date): boolean {
+  return at.getTime() - now.getTime() > AHEAD_TOLERANCE_MS;
+}
+
+/**
+ * True while a stored row still answers for its key at `now`: it has not expired, and it was
+ * not written by a clock that was ahead of this one. A good value says when it was fetched; a
+ * note of a failure only says when to try again, which can never be further off than the wait
+ * itself.
+ */
+function stillStands(row: Stored, now: Date, retryMs: number): boolean {
+  const left = row.expiresAt.getTime() - now.getTime();
+  if (left <= 0) return false;
+  return row.ok ? !isStampedAhead(row.fetchedAt, now) : left <= retryMs + AHEAD_TOLERANCE_MS;
+}
+
+/**
  * Returns the cached value for `key`, fetching it when it is missing or older than `lifetimeMs`.
  *
  *   const forecast = await cached(`weather:${lat},${lon}`, 30 * 60_000, () => fetchForecast(lat, lon));
@@ -97,6 +128,9 @@ function remember(key: string, value: Stored): void {
  *    `stale: true`, however old it is. With no last good value the result is `{ ok: false, reason }`.
  *  - Never throws, not even when the database cannot be read or written. With the table out of
  *    reach there is no cache: each call asks the source, and nothing is remembered.
+ *  - A value stamped more than five minutes ahead of `now` was stored by a clock that was
+ *    ahead (a development server looking at another day): it is fetched again, and until that
+ *    succeeds it is only ever given back as stale.
  *
  * `fetcher` must return something JSON can hold, and what comes back is always the JSON form
  * of it, on the first call as on every later one: a Date is a string, `undefined` fields and
@@ -156,7 +190,7 @@ async function readThrough<T>(
     if (kept && (!row || kept.expiresAt.getTime() > row.expiresAt.getTime())) row = kept;
   }
 
-  if (row && row.expiresAt.getTime() > now.getTime()) {
+  if (row && stillStands(row, now, retryMs)) {
     const waiting = answerFrom<T>(row, now);
     // The last attempt failed a moment ago and there is nothing to show: do not call the source again yet.
     return waiting ?? { ok: false, data: null, fetchedAt: null, stale: true, reason: "The source failed recently" };
@@ -179,7 +213,7 @@ async function readThrough<T>(
 function answerFrom<T>(row: Stored, now: Date): Cached<T> | null {
   // payload is null only when nothing has ever been fetched successfully.
   if (row.payload === null || row.payload === undefined) return null;
-  const fresh = row.ok && row.expiresAt.getTime() > now.getTime();
+  const fresh = row.ok && row.expiresAt.getTime() > now.getTime() && !isStampedAhead(row.fetchedAt, now);
   return { ok: true, data: row.payload as T, fetchedAt: row.fetchedAt, stale: !fresh };
 }
 
@@ -281,8 +315,11 @@ async function noteFailure(
       .onConflictDoUpdate({
         target: t.key,
         set: { ok: false, expiresAt, updatedAt: sql`now()` },
-        // Leave a row alone that someone else has just refreshed.
-        setWhere: sql`${t.expiresAt} <= ${now.toISOString()}::timestamptz`,
+        // Leave a row alone that someone else has just refreshed. One written by a clock that
+        // was ahead (see stillStands) is not that: it takes the note like an expired one.
+        setWhere: sql`${t.expiresAt} <= ${now.toISOString()}::timestamptz
+          or (${t.ok} and ${t.fetchedAt} > ${new Date(now.getTime() + AHEAD_TOLERANCE_MS).toISOString()}::timestamptz)
+          or (not ${t.ok} and ${t.expiresAt} > ${new Date(now.getTime() + retryMs + AHEAD_TOLERANCE_MS).toISOString()}::timestamptz)`,
       })
       .returning();
     remembered.delete(key);

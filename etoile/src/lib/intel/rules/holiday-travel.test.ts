@@ -44,7 +44,7 @@ describe("holiday roads and airports", () => {
       confidence: "rule",
       confidenceFactor: 0.7,
       directness: "place",
-      source: { name: "Holiday travel patterns", asOf: "2026-11-26T00:00:00.000Z" },
+      source: { name: "Holiday travel patterns", asOf: "2026-11-26T12:00:00.000Z", revised: true },
     });
     expect(items[0].action ?? null).toBeNull();
   });

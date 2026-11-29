@@ -20,9 +20,10 @@ import { ordinal, reasonSaved, type PlaceIcon, type PlaceRowWords } from "./word
 //                    `pane`), and under it on paper who is there, with Change. Change asks one
 //                    question in a sheet, with three answers: "Someone's there", "A trip of
 //                    mine", "Just keep it".
-//   being put        "Change the order" turns the clocks into rows with up, down and Remove.
-//   in order         Three real buttons a row; nothing is dragged. Each move is saved as it is
-//                    made and said in words under the list.
+//   being put        "Change the order", a quiet button at the foot (finding D24: the screen
+//   in order         opens on her places, not on taking one away), turns the clocks into rows
+//                    with up, down and Remove. Three real buttons a row; nothing is dragged.
+//                    Each move is saved as it is made and said in words under the list.
 //
 // A client component because it holds which of the two is showing and which sheet is open. The
 // clocks themselves, their weather and every word of the rows come from the server.
@@ -45,6 +46,11 @@ export type BoardPlace = {
   trip: { sub: string; canTie: boolean; title: string | null };
   /** The clock itself, drawn on the server (its weather streams in by itself). */
   pane: ReactNode;
+  /**
+   * In place of the row under the clock: a question the place itself has to ask first. The
+   * home clock's "Is Chicago home?", while her home is only a guess (decision 12).
+   */
+  ask?: ReactNode;
 };
 
 const ICONS: Record<PlaceIcon, LucideIcon> = { home: House, people: UsersRound, trip: Luggage, keep: MapPin };
@@ -77,34 +83,57 @@ export function PlacesBoard({ places }: { places: readonly BoardPlace[] }) {
   /** What was just saved, and beside which place it is said. */
   const [saved, setSaved] = useState<{ id: string; words: string } | null>(null);
   const toggleRef = useRef<HTMLDivElement>(null);
+  // The button that switches between the two stands at the foot of the clocks and at the head
+  // of the rows: wherever it is after a press, the keyboard goes with it.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    toggleRef.current?.querySelector("button")?.focus();
+  }, [ordering]);
   const others = places.filter((place) => !place.isHome);
   const asked = sheet ? places.find((place) => place.id === sheet.id) : undefined;
 
+  // One button, in one place, for both ways the screen can stand: it keeps the keyboard's focus
+  // when it is pressed. As clocks it is the last thing on the list, quiet; while the places are
+  // being put in order it is the way back, filled, directly above the rows it brought.
+  const toggle =
+    ordering || others.length > 0 ? (
+      <div ref={toggleRef} className="mt-5 flex">
+        {ordering ? (
+          <Button
+            key="toggle"
+            kind="primary"
+            size="main"
+            icon={Check}
+            onClick={() => {
+              pressed.current = true;
+              setOrdering(false);
+            }}
+          >
+            Back to the clocks
+          </Button>
+        ) : (
+          <Button
+            key="toggle"
+            block
+            icon={others.length > 1 ? ArrowUpDown : undefined}
+            onClick={() => {
+              pressed.current = true;
+              setSaved(null);
+              setOrdering(true);
+            }}
+          >
+            {/* with one place there is no order to change: the button says the one thing it can do */}
+            {others.length > 1 ? "Change the order" : "Remove a place"}
+          </Button>
+        )}
+      </div>
+    ) : null;
+
   return (
     <>
-      {/* One button, in one place, for both ways the screen can stand: it keeps the keyboard's
-          focus when it is pressed, and the rows it brings follow it in the page. */}
-      {ordering || others.length > 0 ? (
-        <div ref={toggleRef} className="mt-5 flex">
-          {ordering ? (
-            <Button key="toggle" kind="primary" size="main" icon={Check} onClick={() => setOrdering(false)}>
-              Back to the clocks
-            </Button>
-          ) : (
-            <Button
-              key="toggle"
-              block
-              icon={others.length > 1 ? ArrowUpDown : undefined}
-              onClick={() => {
-                setSaved(null);
-                setOrdering(true);
-              }}
-            >
-              {others.length > 1 ? "Change the order or remove a place" : "Remove a place"}
-            </Button>
-          )}
-        </div>
-      ) : null}
+      {ordering ? toggle : null}
 
       {ordering ? (
         <PlacesInOrder places={places} focusWayOut={() => toggleRef.current?.querySelector("button")?.focus()} />
@@ -113,34 +142,37 @@ export function PlacesBoard({ places }: { places: readonly BoardPlace[] }) {
           {places.map((place) => (
             <li key={place.id} aria-label={place.name}>
               {place.pane}
-              <LookList className="mt-2.5">
-                <LookRow
-                  icon={ICONS[place.row.icon]}
-                  label={place.row.label}
-                  value={<span className="[overflow-wrap:anywhere]">{place.row.value}</span>}
-                  sub={place.row.sub ?? undefined}
-                  change={
-                    place.isHome
-                      ? { href: "/you/home", "aria-describedby": `place-${place.id}` }
-                      : {
-                          "aria-describedby": `place-${place.id}`,
-                          onClick: () => {
-                            setSaved(null);
-                            setSheet({ id: place.id, step: "ask" });
-                          },
-                        }
-                  }
-                />
-              </LookList>
-              {/* the Change pill says which place it is for: "Change who's there, in London" */}
-              <span id={`place-${place.id}`} hidden>
-                {place.isHome ? "your home city" : `in ${place.name}`}
-              </span>
+              {place.ask ? (
+                <div className="mt-2.5">{place.ask}</div>
+              ) : (
+                <LookList className="mt-2.5">
+                  <LookRow
+                    icon={ICONS[place.row.icon]}
+                    label={place.row.label}
+                    value={<span className="[overflow-wrap:anywhere]">{place.row.value}</span>}
+                    sub={place.row.sub ?? undefined}
+                    change={
+                      place.isHome
+                        ? { href: "/you/home", "aria-label": "Change your home city" }
+                        : {
+                            // Every row has a Change: each says which place it is for (finding T40).
+                            "aria-label": `Change who’s there in ${place.name}`,
+                            onClick: () => {
+                              setSaved(null);
+                              setSheet({ id: place.id, step: "ask" });
+                            },
+                          }
+                    }
+                  />
+                </LookList>
+              )}
               <SavedNote>{saved?.id === place.id ? saved.words : null}</SavedNote>
             </li>
           ))}
         </ol>
       )}
+
+      {ordering ? null : toggle}
 
       <Sheet
         open={Boolean(asked)}
@@ -333,7 +365,7 @@ function PlacesInOrder({ places, focusWayOut }: { places: readonly BoardPlace[];
         ))}
       </OrderList>
       <SavedNote>{said}</SavedNote>
-      {rows.length === 0 ? <p className="mt-2.5 px-1 text-15 text-ink-2">Only home is left. Add a place below whenever you like.</p> : null}
+      {rows.length === 0 ? <p className="mt-2.5 px-1 text-15 text-ink-2">Only home is left. Add a place above whenever you like.</p> : null}
       {error ? <Problem>{error}</Problem> : null}
     </>
   );

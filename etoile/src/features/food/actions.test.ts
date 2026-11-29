@@ -30,7 +30,7 @@ import type { SessionUser } from "@/lib/auth";
 import { instacartGroceries } from "@/lib/booking/fixtures/confirmations";
 import { addDays, formatDate, localDateOf, utcToZoned } from "@/lib/time";
 import { planMeal, saveMeal } from "./actions";
-import { dietLine, foodNights, sortOf } from "./meals";
+import { dietLine, foodNights, mealTitle, sortOf } from "./meals";
 
 // Food: the nights of the trip, the ways to feed one, and an order on the shared booking flow.
 
@@ -153,9 +153,10 @@ describe("planMeal", () => {
     const target = flowModel(loaded, "meal").open.find((entry) => entry.booking?.id === order.id)!;
     const spec = kindSpec("meal")!;
     const ctx = flowContext(loaded, lydia);
-    expect(spec.question(target, ctx).title).toBe("Ready to order groceries for arrival night.");
+    // The window is not open yet: it is planned, not "ready to order" (finding F34).
+    expect(spec.question(target, ctx).title).toBe("Groceries for arrival night are planned.");
     const opens = formatDate(addDays(start, -5), { weekday: true });
-    expect(spec.bookBy?.(target, ctx)).toBe(`Ordering opens ${opens}. We’ll remind you in Heads up.`);
+    expect(spec.bookBy?.(target, ctx)).toBe(`Ordering opens ${opens}. Heads up will say when.`);
     expect(target.links.map((link) => link.provider)).toEqual(["instacart"]);
     expect(target.links[0].note).toContain(`Ordering opens ${opens}`);
     // It is on its night as planned, and the trip counts it as waiting, not as needing her.
@@ -324,5 +325,16 @@ describe("an order on the shared flow", () => {
 
     const mistakes = await saveBooking(null, form({ planId, kind: "meal", target: "new", code: "", vendor: "", date: "", start: "", price: "a lot", mealType: "restaurant_delivery" }));
     expect(mistakes).toMatchObject({ ok: false, fieldErrors: { code: ["Enter the order number, or tick No code."], date: ["Choose the day it arrives."], start: ["Add the time it arrives, like 6:30 PM."], price: ["Enter one amount, like 412.80."] } });
+  });
+});
+
+describe("what someone is bringing, in her words (finding F34)", () => {
+  it("keeps the capital of a name, and lowers a plain first word a phone capitalised", () => {
+    expect(mealTitle("bringing", "Dan", "Dan’s famous chili & cornbread")).toBe("Dan is bringing Dan’s famous chili & cornbread");
+    expect(mealTitle("bringing", "Dan", "Dan's famous chili & cornbread")).toBe("Dan is bringing Dan's famous chili & cornbread");
+    expect(mealTitle("bringing", "Ruth", "Lasagna")).toBe("Ruth is bringing lasagna");
+    expect(mealTitle("bringing", "Ruth", "BBQ ribs")).toBe("Ruth is bringing BBQ ribs");
+    expect(mealTitle("bringing", "Ruth", "Caesar Salad")).toBe("Ruth is bringing Caesar Salad");
+    expect(mealTitle("bringing", null, "")).toBe("Someone’s bringing dinner");
   });
 });

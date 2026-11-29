@@ -79,6 +79,25 @@ describe("who's coming", () => {
     expect(whosComing(makePlanData({ plan, parties: [me], people: crowd }), now, GUESTS).line).toBe("40 guests · 30 coming · 10 not coming");
   });
 
+  it("counts against how many she said are coming until the list is that long (D18)", () => {
+    const TRAVELERS = { ...GUESTS, person: "traveler", people: "travelers" };
+    const plan = { ...makePlan(), expectedPeople: 2 };
+    const me = makeParty(plan.id, "Me");
+    // A trip for two with only her on the list: one place still has no name.
+    const one = whosComing(makePlanData({ plan, parties: [me], people: [makePerson(me, "Lydia Hartley")] }), now, TRAVELERS);
+    expect(one).toMatchObject({ total: 1, coming: 1, planned: 2, toAdd: 1 });
+    expect(one.line).toBe("1 of 2 travelers on the list · 1 coming");
+    // Both named: the list is whole, and the line is the plain one again.
+    const two = whosComing(makePlanData({ plan, parties: [me], people: [makePerson(me, "Lydia Hartley"), makePerson(me, "Rob Hartley")] }), now, TRAVELERS);
+    expect(two).toMatchObject({ total: 2, planned: 2, toAdd: 0 });
+    expect(two.line).toBe("2 travelers · 2 coming");
+    // More names than she first said: the list wins, and nothing is ever "to add" below zero.
+    const three = whosComing(makePlanData({ plan, parties: [me], people: ["A B", "C D", "E F"].map((name) => makePerson(me, name)) }), now, TRAVELERS);
+    expect(three).toMatchObject({ total: 3, planned: 3, toAdd: 0 });
+    // Nobody at all on the list is said as before.
+    expect(whosComing(makePlanData({ plan }), now, GUESTS)).toMatchObject({ total: 0, planned: 2, toAdd: 2, line: "0 guests" });
+  });
+
   it("lists replies the host still has to confirm", () => {
     const { plan, parties, people, portland } = nine();
     const typed = makePerson(portland, "Cousin Vinny", { needsHostConfirmation: true, rsvpVia: "site_form" });

@@ -64,6 +64,17 @@ describe("leaving a source alone", () => {
     expect(await t.db.select().from(schema.signalCache)).toHaveLength(1);
   });
 
+  it("ignores a pause noted by a clock that was ahead, and lets a real one take its place (finding P20)", async () => {
+    // A development server looking at "Dec 19" was refused, and noted an hour's pause from then.
+    const DAY = 24 * 60;
+    await pauseSource("met-norway", "rate_limited", 60 * MINUTE, "HTTP 429 on a pretend day", at(22 * DAY));
+    expect(await sourcePause("met-norway", at(22 * DAY + 1))).toMatchObject({ kind: "rate_limited" });
+    // Today the source may be asked: that pause is three weeks away.
+    expect(await sourcePause("met-norway", NOW)).toBeNull();
+    await pauseSource("met-norway", "failing", 5 * MINUTE, "HTTP 502", NOW);
+    expect(await sourcePause("met-norway", at(1))).toEqual({ kind: "failing", until: at(5), detail: "HTTP 502" });
+  });
+
   it("reads a pause stored before kinds existed as the rate limit it was", async () => {
     await t.db.insert(schema.signalCache).values({
       id: newId(),

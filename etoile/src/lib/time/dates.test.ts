@@ -39,6 +39,17 @@ describe("local dates", () => {
     expect(() => parseLocalDate("soon")).toThrow(RangeError);
   });
 
+  it("takes a year under 100 as that year, the way a date field reports a year half typed (finding A1)", () => {
+    // Typing 2026 into a date field reports 0002, 0020, 0202 and then 2026.
+    for (const typed of ["0002-01-15", "0020-01-15", "0202-01-15", "0099-12-31"]) {
+      expect(isLocalDate(typed)).toBe(true);
+      expect(parseLocalDate(typed)).toEqual({ year: Number(typed.slice(0, 4)), month: Number(typed.slice(5, 7)), day: Number(typed.slice(8)) });
+      expect(addDays(typed, 0)).toBe(typed);
+    }
+    expect(diffDays("0002-01-15", "0002-01-16")).toBe(1);
+    expect(isLocalDate("0002-02-30")).toBe(false);
+  });
+
   it("adds and subtracts days across months, years and leap days", () => {
     expect(addDays("2026-12-19", 7)).toBe("2026-12-26");
     expect(addDays("2026-12-28", 7)).toBe("2027-01-04");

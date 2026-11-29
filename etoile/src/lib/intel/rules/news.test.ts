@@ -90,7 +90,38 @@ describe("news that touches the plan", () => {
     const notice = (hoursAgo: number, now: string) => story("Dengue in Portugal", hoursAgo, now, { publisher: "CDC Travelers' Health", sourceId: "cdc-travel-notices", kind: "official", link: "https://wwwnc.cdc.gov/travel/notices/level1/dengue-portugal" });
     const [item] = run(WEEK_OUT, [notice(20, WEEK_OUT)]);
     expect(item).toMatchObject({ ruleId: "N1", severity: "caution", why: "Because it mentions Portugal", showOnHome: true });
-    expect(item.explain).toBe("An official travel notice names a country on your plan.");
+    expect(item.explain).toBe("An official travel notice names a country on your plan. It is shown for as long as the notice stands.");
+  });
+
+  it("keeps an official notice for as long as it stands in the feed, however old; a headline that old is long gone (finding P6)", () => {
+    const notice = (hoursAgo: number, now: string) => story("Level 2 - Chikungunya in Portugal", hoursAgo, now, { publisher: "CDC Travelers' Health", sourceId: "cdc-travel-notices", kind: "official", link: "https://wwwnc.cdc.gov/travel/notices/level2/chikungunya-portugal" });
+    const FOUR_MONTHS = 122 * 24;
+    // A week out the window for headlines is 48 hours: the notice from last autumn is still shown.
+    const [item] = run(WEEK_OUT, [notice(FOUR_MONTHS, WEEK_OUT), story("Strike grounds flights at Lisbon airport", FOUR_MONTHS, WEEK_OUT)]);
+    expect(item).toMatchObject({ ruleId: "N1", severity: "info", headline: "Level 2 - Chikungunya in Portugal", detail: "CDC Travelers' Health. The notice still stands." });
+    expect(run(WEEK_OUT, [notice(FOUR_MONTHS, WEEK_OUT), story("Strike grounds flights at Lisbon airport", FOUR_MONTHS, WEEK_OUT)])).toHaveLength(1);
+    // During the trip the window is 12 hours, and it is still there.
+    const DURING = "2027-03-12T12:00:00Z";
+    expect(run(DURING, [notice(FOUR_MONTHS, DURING)]).map((entry) => entry.ruleId)).toEqual(["N1"]);
+    // Three weeks out, where one publisher's headline is not enough, an official notice is.
+    const FAR = "2027-02-20T12:00:00Z";
+    expect(run(FAR, [notice(FOUR_MONTHS, FAR)])).toHaveLength(1);
+    // A notice with no date at all is still a notice.
+    expect(run(WEEK_OUT, [{ ...notice(1, WEEK_OUT), publishedAt: null }])).toHaveLength(1);
+  });
+
+  it("shows what a traveller would call news about her trip: delays, storms, people stranded, failures (finding P6)", () => {
+    for (const headline of [
+      "Snowstorm delays hundreds of flights at Heathrow",
+      "Flights delayed at Lisbon airport after power failure",
+      "Thousands stranded as IT failure hits British Airways flights",
+      "Storm warning for Lisbon as Atlantic system nears",
+      "Heavy snow disrupts trains and flights across Lisbon region",
+    ]) {
+      expect(run(WEEK_OUT, [story(headline, 3, WEEK_OUT)]).map((item) => item.headline), headline).toEqual([headline]);
+    }
+    // Still not a news feed: the place with no trouble, or trouble with no place of hers.
+    expect(run(WEEK_OUT, [story("Lisbon named Europe's best city break", 3, WEEK_OUT), story("Snowstorm delays flights at Chicago O'Hare", 3, WEEK_OUT)])).toEqual([]);
   });
 
   it("further out, keeps only what two publishers report or an official notice", () => {

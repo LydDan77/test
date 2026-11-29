@@ -1,28 +1,25 @@
 "use client";
 
-import { BellOff, Check, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Check } from "lucide-react";
+import { unstable_rethrow } from "next/navigation";
+import { useState } from "react";
 import { Problem } from "@/components/ui/asides";
-import { Button } from "@/components/ui/button";
-import { NoteFoot, QuietAction } from "@/components/ui/heads-up-parts";
-import { Sheet } from "@/components/ui/sheet";
-import { Answer } from "@/components/ui/sheet-paper";
-import type { BriefingCategory, BriefingSectionKey } from "@/lib/intel/briefing-types";
-import { dismissHeadsUp, markHeadsUpDone, muteHeadsUpKind, restoreHeadsUp, unmuteHeadsUpKind, type HeadsUpResult, type MuteResult } from "./actions";
+import { Button, RoundButton } from "@/components/ui/button";
+import type { BriefingCategory } from "@/lib/intel/briefing-types";
+import { markHeadsUpDone, restoreHeadsUp, unmuteHeadsUpKind } from "./actions";
 import { useBoard } from "./board";
-import { KIND_NOTES } from "./words";
 
-// What she can do with a Heads up note itself, as the one quiet line at the foot of its card:
+// What she can do with a Heads up note itself: put it away. One round button with a tick, in
+// the corner of its card (finding D15: a card is its picture, its title, one line, the two
+// quiet lines and at most one button; nothing else).
 //
-//   Why am I seeing this?                                   Done
-//
-// "Why am I seeing this?" opens a sheet with the reason and where the fact came from, and the
-// two ways to see less: "Not for me" (put this one away) and "Stop weather notes" (the whole
-// kind, for this plan). "Done" puts the note away at once. Whatever she puts away can be
-// undone in place, and is listed at the foot of the screen (<PutAwayRow>, below).
+// Putting a note away is done at once and can be undone where the card stood: a quiet strip
+// takes its place, with Undo and, for a kind of note that can be stopped, "Stop weather notes"
+// (the whole kind, for that plan). Everything put away is also listed at the foot of the
+// screen (<BringBack>, <ShowAgain> below).
 //
 // A plan's next thing (under "Needs you") cannot be put away: it leaves when the thing is
-// done. Its card has the question and nothing else.
+// done. Its card has no corner button.
 
 export type NoteFacts = {
   key: string;
@@ -34,121 +31,42 @@ export type NoteFacts = {
   category: BriefingCategory;
 };
 
-export function NoteControls({
-  note,
-  section,
-  index,
-  glow = false,
-  putAway,
-  mute,
-  kicker,
-  why,
-  source,
-  children,
-}: {
-  note: NoteFacts;
-  /** Where its card stands, so that the Undo strip can stand there after it. */
-  section: BriefingSectionKey;
-  index: number;
-  /** On the gold card. */
-  glow?: boolean;
-  /** False for a plan's next thing. */
-  putAway: boolean;
-  /** False when stopping the kind would not hide this note. */
-  mute: boolean;
-  /** The sheet's quiet first line: the note's level and kind, made on the server. */
-  kicker: ReactNode;
-  /** The reason, and where the fact came from and when: made on the server. */
-  why: ReactNode;
-  /** Where she can check for herself, when there is such a place. */
-  source?: { name: string; url: string } | null;
-  /** The card's own button, above the line. */
-  children?: ReactNode;
-}) {
-  const { setLast } = useBoard();
-  const [mounted, setMounted] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<"done" | "dismissed" | "kind" | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+/** What to say when the answer never came back (no signal, a server that is down): nothing was stored. */
+const NOT_SAVED = "We couldn’t put that away just now. Nothing changed. Try again in a moment.";
 
-  async function put(how: "done" | "dismissed", formData: FormData) {
-    setBusy(how);
-    setProblem(null);
-    const result: HeadsUpResult = how === "done" ? await markHeadsUpDone(null, formData) : await dismissHeadsUp(null, formData);
-    setBusy(null);
-    if (!result.ok) return setProblem(result.error);
-    setOpen(false);
-    setLast({ what: "note", how, key: note.key, section, index, headline: note.headline });
+/**
+ * The tick in a note's corner: "Put this away". `group` and `index` say where its card stands,
+ * so that the Undo strip can stand there after it; `mute` is false when stopping the whole
+ * kind would not hide this note (an official warning is never stopped).
+ */
+export function PutAwayButton({ note, group, index, mute }: { note: NoteFacts; group: string; index: number; mute: boolean }) {
+  const { setLast, setFailed } = useBoard();
+  const [busy, setBusy] = useState(false);
+
+  async function putAway(formData: FormData) {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    let error: string | null = null;
+    try {
+      const result = await markHeadsUpDone(null, formData);
+      if (!result.ok) error = result.error;
+    } catch (thrown) {
+      // Next's own signals (a redirect to sign-in when the session has ended) travel as errors: let them through.
+      unstable_rethrow(thrown);
+      error = NOT_SAVED;
+    }
+    setBusy(false);
+    if (error) return setFailed({ key: note.key, message: error });
+    setLast({ what: "note", key: note.key, group, index, headline: note.headline, stop: mute ? { planId: note.planId, planTitle: note.planTitle, category: note.category } : null });
   }
-
-  async function stopKind(formData: FormData) {
-    setBusy("kind");
-    setProblem(null);
-    const result: MuteResult = await muteHeadsUpKind(null, formData);
-    setBusy(null);
-    if (!result.ok) return setProblem(result.error);
-    setOpen(false);
-    setLast({ what: "kind", key: note.key, section, index, headline: note.headline, planId: note.planId, planTitle: note.planTitle, category: note.category });
-  }
-
-  const marks = (
-    <>
-      <input type="hidden" name="key" value={note.key} />
-      <input type="hidden" name="bucket" value={note.bucket} />
-    </>
-  );
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col items-start">
-      {children}
-      <NoteFoot glow={glow} className={children ? "mt-3.5" : undefined}>
-        <QuietAction
-          on={glow ? "glow" : "card"}
-          aria-haspopup="dialog"
-          onClick={() => {
-            setMounted(true);
-            setOpen(true);
-          }}
-        >
-          Why am I seeing this?
-        </QuietAction>
-        {putAway ? (
-          <form action={put.bind(null, "done")}>
-            {marks}
-            <QuietAction kind="pill" type="submit" busy={busy === "done"} aria-label={`Done: ${note.headline}`}>
-              Done
-            </QuietAction>
-          </form>
-        ) : null}
-      </NoteFoot>
-      {problem && !open ? <Problem>{problem}</Problem> : null}
-
-      {/* made the first time it is asked for: thirty notes are not thirty dialogs */}
-      {mounted ? (
-        <Sheet open={open} onClose={() => setOpen(false)} focus="first" kicker={kicker} title="Why am I seeing this?" sub={why}>
-          <Answer likely icon={Check} title="Got it" sub="Leave this note where it is" onClick={() => setOpen(false)} />
-          {putAway ? (
-            <form action={put.bind(null, "dismissed")}>
-              {marks}
-              <Answer type="submit" icon={X} title="Not for me" sub="Put this note away" aria-busy={busy === "dismissed" || undefined} />
-            </form>
-          ) : null}
-          {putAway && mute ? (
-            <form action={stopKind}>
-              <input type="hidden" name="planId" value={note.planId} />
-              <input type="hidden" name="category" value={note.category} />
-              <Answer type="submit" icon={BellOff} title={`Stop ${KIND_NOTES[note.category]}`} sub={`For ${note.planTitle} only. You can turn them back on at the foot of Heads up.`} aria-busy={busy === "kind" || undefined} />
-            </form>
-          ) : null}
-          {source ? (
-            <QuietAction href={source.url} external className="self-start">
-              Check it yourself at {source.name}
-            </QuietAction>
-          ) : null}
-          {problem ? <Problem>{problem}</Problem> : null}
-        </Sheet>
-      ) : null}
-    </div>
+    <form action={putAway}>
+      <input type="hidden" name="key" value={note.key} />
+      <input type="hidden" name="bucket" value={note.bucket} />
+      <RoundButton kind="quiet" icon={Check} type="submit" label={`Put this away: ${note.headline}`} aria-busy={busy || undefined} />
+    </form>
   );
 }
 

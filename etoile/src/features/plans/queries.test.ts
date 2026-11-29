@@ -77,7 +77,7 @@ describe("loadPlanData", () => {
     expect(data.plan.id).toBe(exampleId);
     expect(data.plan.title).toBe("Hartley Family Christmas");
     expect([data.parties.length, data.people.length, data.arrivals.length, data.bookings.length, data.handoffs.length, data.items.length, data.tasks.length, data.expenses.length, data.settlements.length]).toEqual([3, 9, 6, 10, 0, 5, 11, 5, 0]);
-    expect(data.site?.slug).toBe("hartley-christmas");
+    expect(data.site?.slug).toMatch(/^hartley-christmas-[0-9a-z]{6}$/);
     // The plan is a plan row and nothing else: no lists hanging off it.
     expect("people" in data.plan).toBe(false);
     expect("itineraryItems" in data.plan).toBe(false);
@@ -187,8 +187,9 @@ describe("listPlans", () => {
       people: 9,
       peopleAdded: 9,
       isExample: true,
-      site: { slug: "hartley-christmas", status: "published" },
+      site: { status: "published" },
     });
+    expect(example.site?.slug).toMatch(/^hartley-christmas-[0-9a-z]{6}$/);
     expect(example.destination).toMatchObject({ name: "Orlando", region: "Florida" });
   });
 
@@ -205,7 +206,11 @@ describe("listPlans", () => {
     const status = async (now: string) => Object.fromEntries((await listPlans(lydia, { now: new Date(now) })).map((plan) => [plan.id, plan.status]));
     const spring = await status("2027-04-12T12:00:00Z");
     expect(spring[ids.later]).toBe("in_progress");
-    expect(spring[exampleId]).toBe("past");
+    // The example is never under way and never finished: from its first day on it is put away (decision 1).
+    expect(spring[exampleId]).toBe("archived");
+    const eve = await status("2026-12-24T17:00:00Z");
+    expect(eve[exampleId]).toBe("archived");
+    expect((await status("2026-12-18T17:00:00Z"))[exampleId]).toBe("upcoming");
     expect(spring[ids.draft]).toBe("draft");
     expect(spring[ids.archived]).toBe("archived");
     // With no time given it uses the present, and still answers.

@@ -26,7 +26,7 @@ export type ParsedFlightSegment = {
 
 // Three capitals that are not airports when they stand alone.
 const NOT_AIRPORTS = new Set([
-  "THE", "AND", "FOR", "YOU", "ARE", "NOT", "ALL", "ANY", "NEW", "OUR", "VIA", "PER", "TAX", "FEE", "USD", "CAD", "EUR", "GBP",
+  "THE", "AND", "FOR", "YOU", "ARE", "NOT", "ALL", "ANY", "NEW", "OUR", "VIA", "PER", "TAX", "FEE", "USD", "CAD", "EUR", "GBP", "JPY", "AUD", "NZD", "CHF", "MXN",
   "GMT", "UTC", "EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "HST", "BST", "CET", "TSA", "PNR", "ETA", "ETD", "FAA",
   "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT", "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
 ]);
@@ -109,9 +109,13 @@ function findDesignators(text: string, named: readonly string[]): Designator[] {
   }
 
   // On its own, a code is believed only when that airline is named somewhere in the text.
-  const bare = /(?<![A-Za-z0-9])([A-Z][A-Z0-9]|[0-9][A-Z])\s?(\d{2,4})(?![\d:/%A-Za-z])/g;
+  // A number of one digit is a flight too ("JL 9", "BA 1"), but only where nothing reads on
+  // from it as a count ("UA 2 bags", "AA 1 of 2").
+  const bare = /(?<![A-Za-z0-9])([A-Z][A-Z0-9]|[0-9][A-Z])\s?(\d{1,4})(?![\d:/%A-Za-z])/g;
   while ((m = bare.exec(text))) {
-    if (!named.includes(m[1]) || /^\s?[AP]M\b/i.test(text.slice(m.index + m[0].length))) continue;
+    const after = text.slice(m.index + m[0].length);
+    if (!named.includes(m[1]) || /^\s?[AP]M\b/i.test(after)) continue;
+    if (m[2].length === 1 && (/^[ \t]?[a-z]/.test(after) || /^[.,]\d/.test(after))) continue;
     if (overlaps(m.index, m.index + m[0].length)) continue;
     found.push({ code: m[1], number: m[2], index: m.index, end: m.index + m[0].length });
   }
@@ -129,8 +133,9 @@ function airportCodes(text: string, isAirportCode: ((code: string) => boolean) |
   const ok = (code: string) => (isAirportCode ? isAirportCode(code) : true);
   const plainWord = (code: string) => NOT_AIRPORTS.has(code) && !CALENDAR_WORDS.has(code);
   let m: RegExpExecArray | null;
-  // "Seattle (SEA)": the surest form, and one where SAT or MAY is taken as an airport.
-  const bracketed = /\(([A-Z]{3})\)/g;
+  // "Seattle (SEA)": the surest form, and one where SAT or MAY is taken as an airport. An
+  // airline may add the airport's own name inside the brackets: "CHICAGO, IL (ORD - O'HARE)".
+  const bracketed = /\(([A-Z]{3})(?:[ \t]*[-–—:/,][ \t]*[^()\n]{1,40})?\)/g;
   while ((m = bracketed.exec(text))) if (!plainWord(m[1]) && ok(m[1])) found.push({ code: m[1], index: m.index + 1 });
   // "SEA to MCO", "SEA → MCO", "SEA-MCO"
   const route = /(?<![A-Za-z])([A-Z]{3})\s*(?:to|TO|→|->|–|—|-|>|➔|✈)\s*([A-Z]{3})(?![A-Za-z])/g;
@@ -251,8 +256,10 @@ function readSegment(reader: Reader, designator: Designator, blockEnd: number): 
   const times = findOwnTimes(block);
   const firstTime = times[0] ? lineStart + times[0].index : undefined;
   const secondTime = times[1] ? lineStart + times[1].index : undefined;
-  segment.originIata = airports[0]?.code;
-  segment.destinationIata = airports.find((hit) => hit.code !== airports[0]?.code)?.code;
+  // One airport alone could be either end: neither is filled in, and she is asked (finding F6).
+  const second = airports.find((hit) => hit.code !== airports[0]?.code);
+  segment.originIata = second ? airports[0]?.code : undefined;
+  segment.destinationIata = second?.code;
   segment.departTime = times[0]?.time;
   segment.arriveTime = times[1]?.time;
   // The flight's own date: on its line, or before its first time. A date further down belongs
@@ -289,6 +296,8 @@ function completeness(segment: ParsedFlightSegment): number {
 
 export type FlightReading = {
   segments: ParsedFlightSegment[];
+  /** Lines that read like a flight (two airports, two times) from which no flight was made: "ORD to NRT". */
+  unread: string[];
   airlineIata?: string;
   airlineName?: string;
   passengerNames: string[];
@@ -335,12 +344,34 @@ export function readFlight(prepared: Prepared, opts: { sentDate?: string; refere
   const first = segments.find((segment) => segment.airlineIata)?.airlineIata ?? named[0];
   return {
     segments,
+    unread: unreadRoutes(reader, segments),
     airlineIata: first,
     airlineName: first ? (airlineName(first) ?? undefined) : undefined,
     passengerNames: findPassengers(prepared.lines),
     yearAssumed: dates.some((hit) => hit.yearAssumed),
     ambiguousDate: dates.find((hit) => hit.ambiguous)?.raw,
   };
+}
+
+/**
+ * Lines that read like a flight and became none: two different airports and two times on one
+ * line, with no flight read between those two airports. A flight left out without a word is
+ * worse than one she has to type (finding T3).
+ */
+function unreadRoutes(reader: Reader, segments: readonly ParsedFlightSegment[]): string[] {
+  const routes = new Set(segments.map((segment) => `${segment.originIata ?? "?"}-${segment.destinationIata ?? "?"}`));
+  // A flight with no airports read may well be the one on this line: say nothing about it twice.
+  const blanks = segments.filter((segment) => !segment.originIata && !segment.destinationIata).length;
+  const unread: string[] = [];
+  for (const line of reader.text.split("\n")) {
+    const airports = airportCodes(line, reader.isAirportCode);
+    const second = airports.find((hit) => hit.code !== airports[0]?.code);
+    if (!second || findOwnTimes(line).length < 2) continue;
+    const route = `${airports[0].code}-${second.code}`;
+    if (routes.has(route) || unread.includes(route)) continue;
+    unread.push(route);
+  }
+  return unread.slice(blanks).map((route) => route.replace("-", " to "));
 }
 
 const PASSENGER_LABEL = /^(?:passengers?|travell?ers?|passenger names?|travell?er names?|names?)(?:\s*\(\d+\))?(?:\s+\d+)?\s*(?:[:\-–]\s*(.*))?$/i;
@@ -381,6 +412,12 @@ function findPassengers(lines: readonly string[]): string[] {
         if (names.length === before) break;
       }
     }
+  }
+  // An airline's own receipt lists each traveler as a ticket: "OBRIEN/ZOE MS   0162441877310".
+  // A name written surname-slash-given with its ticket number beside it is a passenger, label or no label.
+  for (const line of lines) {
+    const ticket = /^\s*([A-Z][A-Z'-]*(?: [A-Z][A-Z'-]*)?\/[A-Z][A-Z'-]*(?: [A-Z][A-Z'-]*)*?)(?:\s+(?:MR|MRS|MS|MISS|MSTR|DR|CHD|INF))?\s+\d{10,14}\b/.exec(line);
+    if (ticket) add(ticket[1], false);
   }
   return names.slice(0, 20);
 }

@@ -60,7 +60,8 @@ export function ItemScreen({ screen, itemId }: { screen: ScheduleScreen; itemId:
                 {link.name}
               </Button>
             ))}
-            <Button href={model.routes.calendarFile(calendar.id)} external download icon={CalendarPlus} aria-label={`A calendar file for ${title}`}>
+            {/* The spoken name starts with the words that are shown (finding A12). */}
+            <Button href={model.routes.calendarFile(calendar.id)} external download icon={CalendarPlus} aria-label={`Apple Calendar: a calendar file for ${title}`}>
               Apple Calendar
             </Button>
           </div>

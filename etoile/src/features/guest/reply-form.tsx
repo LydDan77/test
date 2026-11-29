@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, RadioCards, Segmented } from "@/components/ui/choice-inputs";
 import { FieldFrame, FieldStack, TextArea, TextInput } from "@/components/ui/field";
 import type { RsvpAnswers, RsvpQuestion } from "@/lib/domain";
+import { useToast } from "@/components/ui/toast";
 import { replyAsGuest, type GuestReplyResult } from "./actions";
-import type { Member } from "./reply-words";
+import { replySaid, type Member } from "./reply-words";
 
 // A household's reply, person by person, with the questions the host asks and a note for her.
 // Sent, it goes back to the page, where the stars and the count have changed.
@@ -76,7 +77,16 @@ export function ReplyForm({
   host: string | null;
 }) {
   const router = useRouter();
-  const [state, formAction, pending] = useActionState<GuestReplyResult | null, FormData>(replyAsGuest, null);
+  const toast = useToast();
+  // Sent, the reply is said once as the page comes back (finding A6): the toast outlives the change of screen.
+  const [state, formAction, pending] = useActionState<GuestReplyResult | null, FormData>(async (prev, formData) => {
+    const result = await replyAsGuest(prev, formData);
+    if (result.ok) {
+      const said = replySaid(members, result.replies);
+      toast(said.text, said.star ? undefined : { mark: "tick" });
+    }
+    return result;
+  }, null);
   const failed = state && !state.ok ? state : null;
   useEffect(() => {
     if (state?.ok) router.replace(back);

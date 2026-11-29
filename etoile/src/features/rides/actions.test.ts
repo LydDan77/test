@@ -29,9 +29,9 @@ import type { SessionUser } from "@/lib/auth";
 import { localDateOf, zonedToUtc } from "@/lib/time";
 import { emptyBookingDetails } from "@/lib/domain";
 import { addDays } from "@/lib/time";
-import { addRide, choosePickup, removeRide, settleRides, startCar, theyHaveIt } from "./actions";
+import { addRide, choosePickup, keepRide, removeRide, settleRides, startCar, theyHaveIt } from "./actions";
 import { driverChoices, findSubject, likelyDriver, ridesModel, type RideSubject } from "./model";
-import { airportWords, dayWords, headline, statusOf, tellLines } from "./words";
+import { airportWords, dayWords, detailOf, headline, orphanWords, statusOf, tellLines } from "./words";
 
 const HOME = { kind: "home" as const, name: "Minneapolis", region: "Minnesota", countryCode: "US", lat: 44.97997, lon: -93.26384, tz: "America/Chicago" };
 const ET = "America/New_York";
@@ -69,6 +69,24 @@ const arrivals = async (id: string = planId) => t.db.select().from(schema.arriva
 const person = async (name: string) => (await t.db.select().from(schema.people).where(eq(schema.people.planId, planId))).find((row) => row.name.startsWith(name))!;
 const redirected = (to: RegExp) => expect.objectContaining({ message: expect.stringMatching(to) });
 
+/**
+ * The example plan the way these tests were written for it: its one airport pickup planned,
+ * with nobody named to drive yet. (The example itself now opens with that pickup settled, Rob
+ * driving: finding D2. Rides is tested from the unsettled state, which is where a real plan starts.)
+ */
+async function unsettlePickup(id: string): Promise<void> {
+  for (const row of await rides(id)) {
+    if (row.details.kind !== "ride" || row.details.rideType !== "personal_pickup") continue;
+    const { driverPersonId: _driver, vehicleSeats: _seats, ...details } = row.details;
+    void _driver;
+    void _seats;
+    await t.db.update(schema.bookings).set({ status: "planned", details }).where(eq(schema.bookings.id, row.id));
+  }
+  await t.db.update(schema.arrivals).set({ driverPersonId: null }).where(eq(schema.arrivals.planId, id));
+  await t.db.update(schema.arrivals).set({ rideNeed: "rental_car" }).where(and(eq(schema.arrivals.planId, id), eq(schema.arrivals.direction, "departure"), eq(schema.arrivals.rideNeed, "driver_assigned")));
+  await t.db.update(schema.tasks).set({ done: false, doneAt: null }).where(and(eq(schema.tasks.planId, id), eq(schema.tasks.ruleKey, "template:airport-pickups")));
+}
+
 /** The landing day of the example plan, at Orlando. */
 const landingDay = (subject: RideSubject) => localDateOf(subject.moments[0].at.at, ET);
 
@@ -77,6 +95,7 @@ beforeAll(async () => {
   lydia = await addUser("lydia@example.com", "Lydia Hartley");
   stranger = await addUser("someone.else@example.com", "Someone Else");
   strangerPlanId = (await seedExamplePlan(stranger, { now: new Date() })).planId!;
+  await unsettlePickup(strangerPlanId);
 });
 afterAll(() => t.close());
 beforeEach(async () => {
@@ -84,6 +103,7 @@ beforeEach(async () => {
   await t.db.delete(schema.plans).where(eq(schema.plans.ownerId, lydia.id));
   await t.db.update(schema.users).set({ exampleState: "seeded" }).where(eq(schema.users.id, lydia.id));
   planId = (await seedExamplePlan(lydia, { now: new Date() })).planId!;
+  await unsettlePickup(planId);
 });
 
 describe("the model, read off the example plan", () => {
@@ -172,9 +192,10 @@ describe("choosePickup", () => {
     expect(after.view.tools.find((tool) => tool.tool === "rides")).toMatchObject({ tone: "done" });
 
     const lines = tellLines(after.view, after.model, after.clock).filter((line) => line.direction === "arrival");
-    expect(lines.map((line) => line.name)).toEqual(["Dana", "Chris", "Ruth", "Walt", "Rob"]);
-    expect(lines[0].text).toBe(`Dana: Rob picks you up at door 4, Orlando airport, about 7:20 PM on ${dayWords(day)}.`);
-    expect(lines[4].text).toMatch(/^Rob: You’re picking up Dana, Chris, Ruth and Walt at door 4, Orlando airport, about 7:20 PM on .+\. Leave by 6:30 PM\.$/);
+    // One line for each household on the ride (a couple is told once), and one for the driver.
+    expect(lines.map((line) => line.name)).toEqual(["Dana and Chris", "Ruth and Walt", "Rob"]);
+    expect(lines[0].text).toBe(`Dana and Chris: Rob picks you up at door 4, Orlando airport, about 7:20 PM on ${dayWords(day)}.`);
+    expect(lines[2].text).toMatch(/^Rob: You’re picking up Dana, Chris, Ruth and Walt at door 4, Orlando airport, about 7:20 PM on .+\. Leave by 6:30 PM\.$/);
   });
 
   it("says what is wrong under the field, and writes nothing", async () => {
@@ -299,7 +320,7 @@ describe("startCar", () => {
     const subject = after.model.arrivals.find((entry) => entry.ride?.id === car.id)!;
     expect(subject).toMatchObject({ how: "car", settled: true });
     expect(statusOf(after.view, subject, after.clock)).toEqual({ kind: "done", words: "Uber booked for 7:05 PM" });
-    expect(tellLines(after.view, after.model, after.clock)[0].text).toMatch(/^Dana: An Uber is booked to bring you from Orlando airport to Lakeside house, at 7:05 PM on /);
+    expect(tellLines(after.view, after.model, after.clock)[0].text).toMatch(/^Dana and Chris: An Uber is booked to bring you from Orlando airport to Lakeside house, at 7:05 PM on /);
   });
 
   it("refuses another account's plan", async () => {
@@ -322,7 +343,7 @@ describe("theyHaveIt", () => {
     const after = await load();
     expect(after.model.arrivals.map((entry) => entry.how)).toEqual(["rental", "own", "own"]);
     expect(statusOf(after.view, after.model.arrivals[1], after.clock)).toEqual({ kind: "done", words: "They’ve got it" });
-    expect(tellLines(after.view, after.model, after.clock)[0].text).toMatch(/^Dana: You’re making your own way from Orlando airport on .+\. We’re at Lakeside house, 418 Lakeshore Loop, Windermere, Florida 34786\.$/);
+    expect(tellLines(after.view, after.model, after.clock)[0].text).toMatch(/^Dana and Chris: You’re making your own way from Orlando airport on .+\. We’re at Lakeside house, 418 Lakeshore Loop, Windermere, Florida 34786\.$/);
   });
 
   it("walks on to the next landing still to choose for", async () => {
@@ -365,7 +386,7 @@ describe("theyHaveIt", () => {
     expect((await arrivals()).find((row) => row.id === danaAndChris.rows[0].arrivalId)).toMatchObject({ rideNeed: "rental_car", rideBookingId: null });
     const after = await load();
     expect(after.model.arrivals.map((subject) => subject.how)).toEqual(["rental", "rental", "undecided"]);
-    expect(tellLines(after.view, after.model, after.clock)[0].text).toMatch(/^Dana: You’re riding in the rental car from Orlando airport on /);
+    expect(tellLines(after.view, after.model, after.clock)[0].text).toMatch(/^Dana and Chris: You’re riding in the rental car from Orlando airport on /);
   });
 
   it("refuses the rental car when none is booked for them, an answer it does not know, and another account's plan", async () => {
@@ -509,5 +530,90 @@ describe("a new plan, which starts out waiting for a ride to be arranged", () =>
     await expect(settleRides(null, form({ planId: strangerPlanId, none: "1" }))).rejects.toThrow("NOT_FOUND");
     const [theirs] = await t.db.select().from(schema.plans).where(eq(schema.plans.id, strangerPlanId));
     expect(theirs.kindsNotNeeded).not.toContain("ride");
+  });
+});
+
+describe("a pickup the guests no longer count on (finding F5)", () => {
+  /** She arranges the pickup, then the guests say on their own page that they have a ride after all. */
+  async function arrangedThenWavedAway() {
+    const { model } = await load();
+    const subject = model.nextOpen!;
+    const rob = await person("Rob");
+    await expect(choosePickup(null, form({ planId, ride: subject.key, driver: rob.id, door: "", date: landingDay(subject), time: "19:20" }))).rejects.toThrow(/REDIRECT/);
+    const [ride] = await rides();
+    // What their own page writes when they answer "No, we're set": the landing needs no ride and points at none.
+    await t.db.update(schema.arrivals).set({ rideNeed: "not_needed", rideBookingId: null, driverPersonId: null }).where(and(eq(schema.arrivals.planId, planId), eq(schema.arrivals.rideBookingId, ride.id)));
+    return ride;
+  }
+
+  it("is asked about, in plain words, instead of sitting on the schedule in silence", async () => {
+    const ride = await arrangedThenWavedAway();
+    const { view, model, clock } = await load();
+    expect(model.arrivals[1]).toMatchObject({ how: "own" });
+    expect(model.orphans.map((subject) => subject.ride?.id)).toEqual([ride.id]);
+    // It is not one of the "other rides" (dinner out): it was made for their landing.
+    expect(model.others).toEqual([]);
+    expect(model.allSettled).toBe(false);
+    const words = orphanWords(view, model.orphans[0], clock);
+    expect(words.title).toBe("Dana, Chris, Ruth and Walt no longer need this pickup.");
+    expect(words.sub).toMatch(/^They said they’ve got their own ride\. Rob was driving at 7:20 PM on .+\. It’s still on the schedule until you take it off\.$/);
+  });
+
+  it("comes off the schedule when she takes it off", async () => {
+    const ride = await arrangedThenWavedAway();
+    const before = await load();
+    expect(before.view.schedule.timeline.some((item) => item.bookingId === ride.id)).toBe(true);
+    await expect(removeRide(null, form({ planId, ride: before.model.orphans[0].key }))).rejects.toEqual(redirected(/\/rides$/));
+    expect(await rides()).toHaveLength(0);
+    const after = await load();
+    expect(after.model.orphans).toEqual([]);
+    expect(after.view.schedule.timeline.some((item) => item.bookingId === ride.id)).toBe(false);
+  });
+
+  it("stays as a ride of its own when she keeps it, and is not asked about again", async () => {
+    const ride = await arrangedThenWavedAway();
+    const before = await load();
+    await expect(keepRide(null, form({ planId, ride: before.model.orphans[0].key }))).rejects.toEqual(redirected(/\/rides$/));
+    const [kept] = await rides();
+    expect(kept.id).toBe(ride.id);
+    expect(kept.details.kind === "ride" && kept.details.arrivalIds).toEqual([]);
+    const after = await load();
+    expect(after.model.orphans).toEqual([]);
+    expect(after.model.others.map((subject) => subject.ride?.id)).toEqual([ride.id]);
+  });
+
+  it("only answers for a ride that is really one of these, on her own plan", async () => {
+    await arrangedThenWavedAway();
+    const { model } = await load();
+    expect((await keepRide(null, form({ planId, ride: model.arrivals[0].key }))).ok).toBe(false);
+    await expect(keepRide(null, form({ planId: strangerPlanId, ride: model.orphans[0].key }))).rejects.toThrow("NOT_FOUND");
+  });
+
+  it("says so when a flight's time moved after the pickup was set", async () => {
+    const { model } = await load();
+    const subject = model.nextOpen!;
+    const rob = await person("Rob");
+    await expect(choosePickup(null, form({ planId, ride: subject.key, driver: rob.id, door: "", date: landingDay(subject), time: "19:20" }))).rejects.toThrow(/REDIRECT/);
+    expect((await load()).model.arrivals[1].timeOff).toBe(false);
+    // Both flights now land three hours later than the pickup was set for.
+    const [ride] = await rides();
+    const met = (await arrivals()).filter((row) => row.rideBookingId === ride.id);
+    for (const row of met) await t.db.update(schema.arrivals).set({ expectedAt: new Date(row.scheduledAt!.getTime() + 3 * 3_600_000) }).where(eq(schema.arrivals.id, row.id));
+    const after = await load();
+    const late = after.model.arrivals[1];
+    expect(late.timeOff).toBe(true);
+    expect(detailOf(after.view, late, after.clock)).toMatch(/The flight’s time has changed: the ride is still set for 7:20 PM\. Change it\./);
+  });
+});
+
+describe("the way back is counted in what the screen says (finding F48)", () => {
+  it("lists the flights home nobody has chosen a ride for", async () => {
+    const { model } = await load();
+    // In the example every way back is answered (the rental car).
+    expect(model.backToChoose).toEqual([]);
+    await t.db.update(schema.arrivals).set({ rideNeed: "unknown" }).where(and(eq(schema.arrivals.planId, planId), eq(schema.arrivals.direction, "departure")));
+    const after = await load();
+    expect(after.model.backToChoose.length).toBeGreaterThan(0);
+    expect(after.model.backToChoose.every((subject) => subject.direction === "departure" && subject.how === "undecided")).toBe(true);
   });
 });

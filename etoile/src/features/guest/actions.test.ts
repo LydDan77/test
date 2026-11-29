@@ -420,6 +420,23 @@ describe("takeBringItem", () => {
     expect((await taskNow(task.id)).claimedByPersonId).toBe(task.claimedByPersonId);
   });
 
+  it("lets another household take what someone who has since said no was bringing (F4)", async () => {
+    const task = taken(mine);
+    const was = task.claimedByPersonId!;
+    const who = link(mine, "Dana and Chris");
+    await t.db.update(schema.people).set({ rsvpStatus: "no" }).where(eq(schema.people.id, was));
+    try {
+      // Nobody who is coming has it: it cannot be "given back" by a stranger, but it can be taken.
+      expect(await takeBringItem(null, form({ ...who, taskId: task.id, take: "0" }))).toMatchObject({ ok: false, error: expect.stringContaining("Nobody had taken") });
+      expect(await takeBringItem(null, form({ ...who, taskId: task.id, take: "1" }))).toMatchObject({ ok: true, taken: true });
+      const household = mine.people.filter((person) => person.partyId === partyOf(mine, "Dana and Chris").id).map((person) => person.id);
+      expect(household).toContain((await taskNow(task.id)).claimedByPersonId);
+    } finally {
+      await t.db.update(schema.people).set({ rsvpStatus: "yes" }).where(eq(schema.people.id, was));
+      await t.db.update(schema.tasks).set({ claimedByPersonId: was, claimedByName: null }).where(eq(schema.tasks.id, task.id));
+    }
+  });
+
   it("refuses a thing from another plan’s list, a to-do, and a token from another plan", async () => {
     const who = link(mine, "Dana and Chris");
     const foreign = open(theirs);

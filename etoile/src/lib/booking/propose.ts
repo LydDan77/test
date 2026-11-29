@@ -8,6 +8,7 @@
 import type { Party, Person } from "@/db/schema";
 import { clockText } from "@/lib/calendar";
 import type { LodgingType, MealType, PlaceRef } from "@/lib/domain";
+import { leaveBy } from "@/lib/itinerary/travel-day";
 import { checkOutDayFor, firstNightFor, flightPassengerIds, inSmallHours, rentalCarFor } from "@/lib/people/shared";
 import { firstNameOf } from "@/lib/people/text";
 import { distanceKm } from "@/lib/places/distance";
@@ -20,6 +21,7 @@ import {
   groupText,
   headCount,
   isBooked,
+  isOwnRun,
   mainArrival,
   mainDeparture,
   organizerParty,
@@ -52,6 +54,13 @@ import { clockAt, dateText, durationWords, listOf, placeLabel } from "./wording"
 
 // --- small helpers --------------------------------------------------------------------------------
 
+// Why a value was chosen, said from her side of the table, never the system's (finding D21):
+// "the day your trip starts", not "the day the plan starts"; "all 5 of you", not "everyone
+// who's coming".
+const FIRST_DAY = "the day your trip starts";
+const LAST_DAY = "the day your trip ends";
+const everyoneWords = (count: number) => (count === 1 ? "just you" : `all ${count} of you`);
+
 const MINUTE = 60_000;
 
 // Rounding is done on the clocks of the place, not on the instant: in a zone 45 minutes off the
@@ -81,7 +90,7 @@ function localAt(ms: number, tz: string): { date: string; time: string } {
  * Okafor household" for "Okafor household" (what a new plan calls a family). A person's own
  * name, or "Aunt Carol", is left as it is.
  */
-function inSentence(name: string): string {
+export function inSentence(name: string): string {
   if (/^The\s/.test(name)) return name.replace(/^The\s/, "the ");
   return /\shousehold$/i.test(name) ? `the ${name}` : name;
 }
@@ -237,8 +246,8 @@ function proposeFlights(ctx: BookingContext): FlightProposal[] {
 
   const departDate = bookedStay?.details.checkInDate ?? plan.startDate ?? undefined;
   const returnDate = bookedStay?.details.checkOutDate ?? plan.endDate ?? undefined;
-  const departBecause = bookedStay?.details.checkInDate ? "the day you check in" : "the day the plan starts";
-  const returnBecause = bookedStay?.details.checkOutDate ? "the day you check out" : "the day the plan ends";
+  const departBecause = bookedStay?.details.checkInDate ? "the day you check in" : FIRST_DAY;
+  const returnBecause = bookedStay?.details.checkOutDate ? "the day you check out" : LAST_DAY;
   const roundTrip = Boolean(departDate && returnDate && compareDates(returnDate, departDate) > 0);
 
   const bookedFlights = bookingsOf(data, "flight").filter((flight) => isBooked(flight) && flight.details.segments.length > 0);
@@ -246,7 +255,18 @@ function proposeFlights(ctx: BookingContext): FlightProposal[] {
   // on it, or everyone in a one-household plan. With several households and nobody ticked the
   // answer is not known, and the flight covers nobody until someone says.
   const passengers = new Map(bookedFlights.map((flight) => [flight.id, new Set(flightPassengerIds(flight, data))]));
-  const coveredBy = (person: Person) => bookedFlights.find((flight) => passengers.get(flight.id)?.has(person.id));
+  const bookedFor = (person: Person) => bookedFlights.find((flight) => passengers.get(flight.id)?.has(person.id));
+  // A household that has told her its flight (typed on their own page, or by her under Who's
+  // coming) is sorted too: its travel is known and there is nothing left to book for it. The
+  // trip's own tile counts it so, and the tool must not go on saying it "still needs flights"
+  // (finding F22).
+  const told = new Map<string, string>();
+  for (const arrival of data.arrivals) {
+    // A row that was read from a flight booking is not something they told her: with the booking gone it says nothing.
+    if (arrival.direction !== "arrival" || arrival.mode !== "flight" || arrival.status === "cancelled" || arrival.bookingId || arrival.source === "booking" || !arrival.scheduledAt) continue;
+    told.set(arrival.partyId, [arrival.carrier, arrival.number].filter(Boolean).join(" ") || "their own flight");
+  }
+  const coveredBy = (person: Person): { title: string } | undefined => bookedFor(person) ?? (told.has(person.partyId) ? { title: told.get(person.partyId) as string } : undefined);
   const organizer = data.people.find((person) => person.role === "organizer");
 
   const groups = flightGroups(ctx, destination.iata);
@@ -326,7 +346,7 @@ function proposeFlights(ctx: BookingContext): FlightProposal[] {
             ? words.who
             : open.length < group.people.length && !everyoneCovered
               ? "everyone who isn't booked yet"
-              : "everyone who's coming";
+              : everyoneWords(count.total);
     const covering = everyoneCovered ? [...new Set(group.people.map((person) => coveredBy(person)?.title).filter(Boolean))] : [];
 
     return build<FlightQuery>({
@@ -344,7 +364,8 @@ function proposeFlights(ctx: BookingContext): FlightProposal[] {
       notes,
       personIds: flying.map((person) => person.id),
       partyIds: group.parties.map((party) => party.id),
-      coveredBy: everyoneCovered ? `Booked: ${listOf(covering as string[])}` : undefined,
+      // "Booked: AS 1054 SEA to MCO" for flights on record; "Their own flight: DL 2210" when all she has is what they told her.
+      coveredBy: everyoneCovered ? `${group.people.some((person) => bookedFor(person)) ? "Booked" : "Their own flight"}: ${listOf(covering as string[])}` : undefined,
     });
   });
   return openFirst(proposals);
@@ -422,14 +443,14 @@ function proposeStay(ctx: BookingContext): StayProposal[] {
     title: "A place to stay",
     query,
     reasons: {
-      where: "where the plan is",
-      checkIn: landsOvernight ? "you land in the small hours, so the room starts the night before" : firstLanding ? "the night you arrive" : "the day the plan starts",
+      where: "where you're going",
+      checkIn: landsOvernight ? "you land in the small hours, so the room starts the night before" : firstLanding ? "the night you arrive" : FIRST_DAY,
       checkOut: leavesOvernight && lastLeaving
         ? `your flight home leaves at ${clockAt(lastLeaving.at)}, so the last night is the one before`
         : lastLeaving
           ? "the day you fly home"
-          : "the day the plan ends",
-      guests: coming.length === 0 ? "the number you gave when you made the plan" : unnamed > 0 ? plannedForWords(data) : "everyone who's coming",
+          : LAST_DAY,
+      guests: coming.length === 0 ? "the number you gave when you made the plan" : unnamed > 0 ? plannedForWords(data) : everyoneWords(count.total),
       type: typeBecause,
       rooms: rooms.because,
     },
@@ -446,7 +467,7 @@ function proposeStay(ctx: BookingContext): StayProposal[] {
       key: `lodging:stop:${index}`,
       title: `A place to stay in ${stop.place.name}`,
       query: { ...query, place: stop.place, checkInDate: stop.arriveOn, checkOutDate: compareDates(stop.leaveOn, stop.arriveOn) > 0 ? stop.leaveOn : undefined },
-      reasons: { where: "a stop on your trip", checkIn: "the day you reach this stop", checkOut: "the day you move on", guests: "everyone who's coming", type: typeBecause, rooms: rooms.because },
+      reasons: { where: "a stop on your trip", checkIn: "the day you reach this stop", checkOut: "the day you move on", guests: everyoneWords(count.total), type: typeBecause, rooms: rooms.because },
       missing: [],
       notes,
       personIds: coming.map((person) => person.id),
@@ -469,8 +490,18 @@ function proposeCar(ctx: BookingContext): CarProposal[] {
 
   const pickupPlace = landing?.airportPlace ?? airport.place;
   const returnAirport = leaving?.airportPlace;
-  const pickup = landing ? localAt(roundUp(Date.parse(landing.at.at) + TIMINGS.carAfterLandingMinutes * MINUTE, 30, landing.at.tz), landing.at.tz) : undefined;
-  const back = leaving ? localAt(roundDown(Date.parse(leaving.at.at) - TIMINGS.carReturnBeforeFlightMinutes * MINUTE, 30, leaving.at.tz), leaving.at.tz) : undefined;
+  // At least 45 minutes after landing and two and a half hours before the flight home, each on
+  // the half hour. The reason says the gap that comes out, not the rule: 12:30 PM after an
+  // 11:18 AM landing is "about 1 hour 10 minutes after you land", never "about 45" (finding F32).
+  const pickupMs = landing ? roundUp(Date.parse(landing.at.at) + TIMINGS.carAfterLandingMinutes * MINUTE, 30, landing.at.tz) : undefined;
+  const backMs = leaving ? roundDown(Date.parse(leaving.at.at) - TIMINGS.carReturnBeforeFlightMinutes * MINUTE, 30, leaving.at.tz) : undefined;
+  const pickup = landing && pickupMs !== undefined ? localAt(pickupMs, landing.at.tz) : undefined;
+  const back = leaving && backMs !== undefined ? localAt(backMs, leaving.at.tz) : undefined;
+  const gapWords = (ms: number) => durationWords(Math.round(ms / (5 * MINUTE)) * 5);
+  const afterLanding = landing && pickupMs !== undefined ? gapWords(pickupMs - Date.parse(landing.at.at)) : "";
+  const backGap = leaving && backMs !== undefined ? Math.round((Date.parse(leaving.at.at) - backMs) / MINUTE) : 0;
+  // Exactly the rule when the half hour falls on it; "about" when rounding moved it.
+  const beforeFlight = backGap === TIMINGS.carReturnBeforeFlightMinutes ? durationWords(backGap) : `about ${gapWords(backGap * MINUTE)}`;
 
   // Who rides in it: the people on the landing it meets, else the organizer's household when
   // households arrive separately, else everyone. Friends who each came as a party of one share
@@ -495,12 +526,15 @@ function proposeCar(ctx: BookingContext): CarProposal[] {
     coming.length === 0
       ? "the number you gave when you made the plan"
       : unnamed > 0
-        ? plannedForWords(data)
+        ? // Everyone the plan is for, or the ones landing with her and the people still to name.
+          riders.length >= coming.length
+          ? plannedForWords(data)
+          : `everyone landing with you, and ${unnamed} not named yet`
         : onLanding.length > 0 && onLanding.length < coming.length
           ? "everyone landing with you"
           : household.length > 0 && onLanding.length === 0
             ? "your household"
-            : "everyone who's coming";
+            : everyoneWords(count.total);
 
   const query: CarQuery = {
     kind: "car",
@@ -534,12 +568,12 @@ function proposeCar(ctx: BookingContext): CarProposal[] {
       reasons: {
         pickupPlace: landing ? "where you land" : airport.because,
         pickup: landing
-          ? `about ${durationWords(TIMINGS.carAfterLandingMinutes)} after you land${landing.changed ? `, now due ${clockAt(landing.at)}` : ` at ${clockAt(landing.at)}`}`
-          : "the day the plan starts",
+          ? `about ${afterLanding} after you land${landing.changed ? `, now due ${clockAt(landing.at)}` : ` at ${clockAt(landing.at)}`}`
+          : FIRST_DAY,
         returnPlace: leaving ? "where your flight home leaves from" : "the same place you pick it up",
         return: leaving
-          ? `${durationWords(TIMINGS.carReturnBeforeFlightMinutes)} before your ${clockAt(leaving.at)} flight`
-          : "the day the plan ends",
+          ? `${beforeFlight} before your ${clockAt(leaving.at)} flight`
+          : LAST_DAY,
         // With children along, the count itself is the reason: "4 of you: 2 adults, 2 children".
         seats: count.children + count.infants > 0 ? groupText(count) : ridersBecause,
         childSeats: `children ${TIMINGS.childSeatMaxAge} and under`,
@@ -613,7 +647,6 @@ function proposeRides(ctx: BookingContext): RideProposal[] {
   const stayAt = stay?.details.place;
   const whereStaying: PlaceRef | undefined = stayAt ?? plan.destination ?? undefined;
   const stayBecause = stayAt ? "where you're staying" : "your destination, until you add where you're staying";
-  const organizer = data.people.find((person) => person.role === "organizer");
   const coming = comingPeople(data);
 
   if (runs.length === 0) {
@@ -639,7 +672,7 @@ function proposeRides(ctx: BookingContext): RideProposal[] {
         key: "ride:arrival:plan",
         title: "Ride from the airport",
         query,
-        reasons: { from: airport.because, to: stayBecause, pickup: "the day the plan starts", riders: "everyone who's coming" },
+        reasons: { from: airport.because, to: stayBecause, pickup: FIRST_DAY, riders: everyoneWords(count.total) },
         missing,
         notes: rideNotes(ctx, query.pickupDate, whereStaying?.tz ?? plan.tz),
         personIds: query.passengerIds,
@@ -651,7 +684,7 @@ function proposeRides(ctx: BookingContext): RideProposal[] {
   const proposals = runs.map((run) => {
     const landing = run.direction === "arrival";
     const people = coming.filter((person) => run.personIds.includes(person.id));
-    const yours = !organizer || run.personIds.length === 0 || run.personIds.includes(organizer.id);
+    const yours = isOwnRun(data, run);
     // The people she planned for and has not named yet land with her.
     const unnamed = yours ? unnamedPeople(data) : 0;
     const count = headCount(people, unnamed);
@@ -670,12 +703,19 @@ function proposeRides(ctx: BookingContext): RideProposal[] {
       const airportMinutes =
         ctx.airportLeadMinutes?.({ departs: run.at, airport: run.airportPlace, international: run.international }) ??
         (run.international ? TIMINGS.airportMinutesInternational : TIMINGS.airportMinutesDomestic);
-      const estimate = estimateDriveMinutes(whereStaying, run.airportPlace);
+      // One arithmetic for "leave by" in the whole app (finding F15: Rides said 9:20 and Home
+      // 9:35 for the same flight): the flight, less the time at the airport, the drive and five
+      // minutes to spare, worked out by leaveBy() exactly as Heads up and travel day do. The
+      // drive starts where they are staying; a stay with no place on the map yet is taken to
+      // be at the plan's own place, never 45 minutes away by default.
+      const from = stayAt && stayAt.lat !== undefined && stayAt.lon !== undefined ? stayAt : (plan.destination ?? stayAt);
+      const estimate = estimateDriveMinutes(from, run.airportPlace);
       const drive = estimate ?? TIMINGS.defaultDriveMinutes;
       const leaveTz = whereStaying?.tz ?? run.at.tz;
-      const leaveMs = roundDown(Date.parse(run.at.at) - (airportMinutes + drive) * MINUTE, 5, leaveTz);
-      pickup = localAt(leaveMs, leaveTz);
-      pickupBecause = `to be at the airport ${durationWords(airportMinutes)} before the ${clockAt(run.at)} flight, with about ${durationWords(drive)} for the drive`;
+      const roadFactor = ctx.roadFactor?.({ departs: run.at, airport: run.airportPlace, driveMinutes: drive }) ?? 1;
+      const leave = leaveBy(run.at, { driveMinutes: drive, airportLeadMinutes: airportMinutes, roadFactor });
+      pickup = localAt(Date.parse(leave.at.at), leaveTz);
+      pickupBecause = `to be at the airport ${durationWords(airportMinutes)} before the ${clockAt(run.at)} flight, with about ${durationWords(Math.ceil(drive * roadFactor))} for the drive and 5 minutes to spare`;
     }
 
     const query: RideQuery = {
@@ -851,7 +891,7 @@ function proposeFood(ctx: BookingContext): FoodProposal[] {
       reasons: {
         deliverTo: "where you're staying",
         when: window.because,
-        headcount: coming.length === 0 ? "the number you gave when you made the plan" : unnamed > 0 ? plannedForWords(data) : count.children + count.infants > 0 ? groupText(count) : "everyone who's coming",
+        headcount: coming.length === 0 ? "the number you gave when you made the plan" : unnamed > 0 ? plannedForWords(data) : count.children + count.infants > 0 ? groupText(count) : everyoneWords(count.total),
         dietary: "from people's replies",
         note: "hotels hold deliveries at the front desk",
       },

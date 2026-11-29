@@ -513,7 +513,17 @@ export async function takeBringItem(_prev: BringResult | null, formData: FormDat
   if (!task) return fail("That’s no longer on the list.");
 
   const mine = task.claimedByPersonId !== null && members.some((member) => member.id === task.claimedByPersonId);
-  const taken = task.claimedByPersonId !== null || Boolean(task.claimedByName);
+  // Taken means taken by someone still coming: what a guest who has since said "Can't make it"
+  // was bringing is open again, and another household may take it (decision 9).
+  let taken = task.claimedByPersonId !== null || Boolean(task.claimedByName);
+  if (task.claimedByPersonId !== null && !mine) {
+    const [by] = await db
+      .select({ rsvpStatus: schema.people.rsvpStatus })
+      .from(schema.people)
+      .where(and(eq(schema.people.id, task.claimedByPersonId), eq(schema.people.planId, guest.plan.id)))
+      .limit(1);
+    if (!by || by.rsvpStatus === "no") taken = false;
+  }
   if (take) {
     if (taken && !mine) return fail("Someone else has that one now.");
     if (!mine) {

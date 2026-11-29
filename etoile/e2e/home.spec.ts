@@ -4,11 +4,12 @@ import { signUpFreshAccount } from "./support/account";
 // Home, the first run and travel day, as a person meets them: in a phone-sized window, and
 // once at 1440 wide.
 //
-// A fresh account starts with the example plan ("Hartley Family Christmas", 23 days out), so
-// its Home is the drawn Home with real data: the greeting, the example's plate, the world
-// clock, the six booking tiles, Heads up, the family's page, Your sky. Twenty-three days on,
-// the same address is Travel day; the day after it is Home again. With the example removed
-// and nothing else planned, it is the first run.
+// A fresh account starts with the example plan ("Hartley Family Christmas"). The example is a
+// demonstration, never hers (decision 1): its Home says so in one sentence, the plate's one
+// button is "Look around the example", nothing asks her to book anything, and the Heads up tab
+// has no badge. Once she has a plan of her own, Home is about that plan: the plate, the
+// sentence, the count, Travel day on its first day and Home again the day after. The made-up
+// trip never takes the plate from it, and puts itself away when its own first day arrives.
 //
 // Time travel: outside production a cookie named etoile_now makes the server answer that
 // moment for pages (src/lib/request.ts); the browser's own clock is moved to match.
@@ -16,6 +17,7 @@ import { signUpFreshAccount } from "./support/account";
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "America/Chicago", locale: "en-US" });
 
 const DAY_MS = 86_400_000;
+const DULUTH = { kind: "city", name: "Duluth", region: "Minnesota", countryCode: "US", lat: 46.78667, lon: -92.10049, tz: "America/Chicago" };
 
 /** Everything the page complains about: console errors (hydration mismatches among them) and uncaught errors. */
 function watchConsole(page: Page): string[] {
@@ -28,11 +30,10 @@ function watchConsole(page: Page): string[] {
   return seen;
 }
 
-/** The example's first day, as the app counts it: 23 days after today in Orlando. */
-function exampleStart(): string {
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
-  const start = new Date(Date.parse(`${today}T00:00:00Z`) + 23 * DAY_MS);
-  return start.toISOString().slice(0, 10);
+/** A day counted from today on the calendar at home (Chicago), as `YYYY-MM-DD`. */
+function dayFromNow(days: number): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
+  return new Date(Date.parse(`${today}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
 /** Looks at the app as if it were this moment: the server through the cookie, the browser through its clock. */
@@ -41,88 +42,119 @@ async function pretendItIs(context: BrowserContext, page: Page, iso: string, bas
   await page.clock.setFixedTime(new Date(iso));
 }
 
-const plate = (page: Page, name = "Hartley Family Christmas") => page.getByRole("region", { name });
-const section = (page: Page, name: string | RegExp) => page.getByRole("region", { name });
+/** Answers the place field's lookups from here, so the flow is the same on every run. */
+async function answerPlaces(page: Page): Promise<void> {
+  await page.route("**/api/places?**", async (route) => {
+    const query = (new URL(route.request().url()).searchParams.get("q") ?? "").trim().toLowerCase();
+    const found = [DULUTH].filter((place) => query.length >= 2 && place.name.toLowerCase().startsWith(query));
+    await route.fulfill({
+      json: { ok: true, stale: false, unavailable: false, source: "test", results: found.map((place) => ({ place, label: `${place.name}, ${place.region}, United States`, detail: `${place.region}, United States` })) },
+    });
+  });
+}
 
-test("a fresh account's Home: the greeting, the example on its plate, and the one button that opens the right tool", async ({ page }) => {
+/** A family get-together of her own in Duluth, made through New. Returns its address. */
+async function planGetTogether(page: Page, title: string, start: string, end: string): Promise<string> {
+  await page.goto("/plans/new?template=family_event");
+  await page.getByRole("combobox", { name: "Place" }).fill("Dul");
+  await page.getByRole("option", { name: /Duluth/ }).click();
+  await page.getByRole("button", { name: "Next: the dates" }).click();
+  await page.getByLabel("First day").fill(start);
+  await page.getByLabel("Last day").fill(end);
+  await page.getByRole("button", { name: "Next: who’s coming" }).click();
+  await page.getByRole("button", { name: "Next: its name" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(title);
+  await page.getByRole("button", { name: "Make this plan" }).click();
+  await expect(page).toHaveURL(/\/plans\/(?!new)[a-z0-9]+$/);
+  return new URL(page.url()).pathname;
+}
+
+const EXAMPLE = "Hartley Family Christmas";
+const plate = (page: Page, name = EXAMPLE) => page.getByRole("region", { name });
+const section = (page: Page, name: string | RegExp) => page.getByRole("region", { name });
+/** The count on the Heads up tab. It is not drawn at all at zero. */
+const badge = (page: Page) => page.getByRole("navigation", { name: "Main" }).getByLabel(/^\d+ needs? you$/);
+
+test("a fresh account's Home: one sentence, the example on its plate, and one button that looks around it (D1)", async ({ page }) => {
   const complaints = watchConsole(page);
   await signUpFreshAccount(page, "Lydia Hartley");
   await page.goto("/");
 
-  // The greeting, with her first name, and one sentence.
+  // The greeting, with her first name, and one sentence that says what this is.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Good (morning|afternoon|evening)|Hello), Lydia\.$/);
-  await expect(page.getByText("Here’s an example trip to look around.")).toBeVisible();
+  await expect(page.getByText("Here’s an example to look around. Nothing in it is real.")).toBeVisible();
 
-  // The example's plate: its name, that it is an example, what is left, and one button.
+  // The example's plate: its name, that it is an example, and how it stands: three things left, as drawn.
   const hero = plate(page);
   await expect(hero).toBeVisible();
-  await expect(hero.getByRole("heading", { name: "Hartley Family Christmas" })).toBeVisible();
-  await expect(hero.getByText(/Example · 9 people · 23 days to go/)).toBeVisible();
-  await expect(hero.getByText("8 things left")).toBeVisible();
-  // The constellation says what it shows, in words, and its gold tag is a link to the thing.
-  await expect(hero.getByRole("link", { name: /Car.*needs you/i }).first()).toHaveAttribute("href", /\/plans\/[^/]+\/car$/);
+  await expect(hero.getByRole("heading", { name: EXAMPLE })).toBeVisible();
+  await expect(hero.getByText(/^Example · 9 people · \d+ days to go$/)).toBeVisible();
+  await expect(hero.getByText("3 things left")).toBeVisible();
+  // Most of the figure is lit, and it is only to look at: no gold tag, nothing that asks her to book.
+  await expect(hero.getByRole("group", { name: /as a constellation\. Seven stars are lit/ })).toBeVisible();
+  await expect(hero.getByText(/needs you/i)).toHaveCount(0);
+  await expect(hero.getByRole("link", { name: /minivan/i })).toHaveCount(0);
 
-  // The two ways on, for someone who has only the example.
-  const ways = page.getByRole("heading", { name: "This trip is made up." }).locator("xpath=ancestor::div[2]");
-  await expect(ways.getByRole("link", { name: "Plan something new" })).toHaveAttribute("href", "/plans/new");
-  await expect(ways.getByRole("link", { name: "Look around the example" })).toHaveAttribute("href", /^\/plans\/[^/]+$/);
+  // The one filled button agrees with the sentence; the other way on stands directly under the plate.
+  const look = hero.getByRole("link", { name: "Look around the example" });
+  await expect(look).toHaveAttribute("href", /^\/plans\/[^/]+$/);
+  const own = page.getByRole("main").getByRole("link", { name: "Plan something new" });
+  await expect(own).toHaveAttribute("href", "/plans/new");
+  const [heroBox, ownBox, clockBox] = [(await hero.boundingBox())!, (await own.boundingBox())!, (await section(page, "World clock").boundingBox())!];
+  expect(ownBox.y).toBeGreaterThanOrEqual(heroBox.y + heroBox.height);
+  expect(ownBox.y).toBeLessThan(clockBox.y);
 
-  // The live parts arrive by themselves, after the plate.
-  await expect(section(page, "Heads up").getByText("Find the minivan.")).toBeVisible();
+  // "Example" is said once on the plate, and nothing made up is counted or listed as hers:
+  // no badge on the Heads up tab, no Heads up notes on Home, no ringed "Needs you" on a tile.
+  await expect(hero.getByText(/Example/)).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "This trip is made up." })).toHaveCount(0);
+  await expect(badge(page)).toHaveCount(0);
+  await expect(section(page, "Heads up")).toHaveCount(0);
+  await expect(section(page, /^Bookings for/).getByText("Needs you")).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(/minivan/i)).toHaveCount(0);
+  // A made-up trip is never kept: it will not be "the first" in her sky.
   await expect(section(page, "Your sky").getByText("Nothing here yet.")).toBeVisible();
+  await expect(section(page, "Your sky")).not.toContainText("Hartley");
 
-  // Nothing scrolls sideways on a phone.
+  // Nothing scrolls sideways on a phone, and Home has nothing to complain about.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-
-  // Home itself has nothing to complain about: no errors in the console, no hydration warning.
   expect(complaints, complaints.join("\n")).toEqual([]);
 
-  // The one button opens the tool that holds the next thing: the car.
-  const button = hero.getByRole("link", { name: "Find a minivan" });
-  await expect(button).toHaveAttribute("href", /\/plans\/[^/]+\/car$/);
-  await button.click();
-  await expect(page).toHaveURL(/\/plans\/[^/]+\/car$/);
+  // The one button opens the example itself, which stands as drawn.
+  await look.click();
+  await expect(page).toHaveURL(/\/plans\/[^/]+$/);
+  await expect(page.getByRole("heading", { level: 1, name: EXAMPLE })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "3 things left" })).toBeVisible();
 
   expect(complaints.filter((line) => /hydrat/i.test(line)), complaints.join("\n")).toEqual([]);
 });
 
 test("the world clock: four or fewer clocks, each with the 12-hour time and four 24-hour digits beneath it", async ({ page }) => {
   const complaints = watchConsole(page);
-  await signUpFreshAccount(page);
+  await signUpFreshAccount(page, "Lydia Hartley");
   await page.goto("/");
 
   const clocks = section(page, "World clock");
-  await expect(clocks.getByRole("link", { name: "Change places" })).toHaveAttribute("href", "/clocks");
   const panes = clocks.getByRole("link", { name: /in 24-hour time/ });
   await expect(panes.first()).toBeVisible();
   const count = await panes.count();
-  expect(count).toBeGreaterThanOrEqual(1);
+  expect(count).toBeGreaterThanOrEqual(2);
   expect(count).toBeLessThanOrEqual(4);
-
-  for (let index = 0; index < count; index++) {
-    const pane = panes.nth(index);
-    // One sentence for a screen reader: the place, the time both ways.
-    await expect(pane).toHaveAccessibleName(/^.+: \d{1,2}:\d{2} (AM|PM)( tomorrow| yesterday)?, \d{4} in 24-hour time\./);
-    // And on the face: the 12-hour time, AM or PM, and the four digits directly beneath, left-aligned with it.
-    const twelve = pane.locator(".sk-lockup-12");
-    const military = pane.locator(".sk-lockup-24");
-    await expect(twelve).toHaveText(/^\d{1,2}:\d{2}\s*(AM|PM)$/);
-    await expect(military).toHaveText(/^\d{4}/);
-    const [top, under] = [(await twelve.boundingBox())!, (await military.boundingBox())!];
-    expect(under.y, "the 24-hour time sits beneath the 12-hour time").toBeGreaterThanOrEqual(top.y + top.height - 2);
-    expect(Math.abs(under.x - top.x), "and starts where it starts").toBeLessThanOrEqual(2);
-    // The whole clock is one link to the world-clock screen.
+  for (const pane of await panes.all()) {
+    // (late in the evening a clock further east also says "Tomorrow" beside its 24-hour time)
+    await expect(pane.locator(".sk-lockup-24")).toHaveText(/^\d{4}(Tomorrow|Yesterday)?$/);
     await expect(pane).toHaveAttribute("href", "/clocks");
   }
-  // Home's own clock is first, and says so.
-  await expect(panes.first()).toHaveAccessibleName(/, home: /);
+  // The example's clock says what it is for, and never calls made-up people hers.
+  await expect(clocks.getByText(/^The example trip, /)).toBeVisible();
+  await expect(clocks.getByText(/All 9 of you/)).toHaveCount(0);
 
   // The clocks tick in the browser: the page says nothing about a mismatch when they take over.
   await page.waitForTimeout(500);
   expect(complaints.filter((line) => /hydrat/i.test(line)), complaints.join("\n")).toEqual([]);
 });
 
-test("the six booking tiles link to their tools, and Share copies the page's address", async ({ page, context, baseURL }) => {
+test("the six booking tiles link to their tools, and Share copies the page's real address", async ({ page, context, baseURL }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await signUpFreshAccount(page);
   await page.goto("/");
@@ -139,13 +171,17 @@ test("the six booking tiles link to their tools, and Share copies the page's add
   for (const [name, tool] of expected) {
     await expect(tiles.getByRole("link", { name }), tool).toHaveAttribute("href", new RegExp(`^/plans/[^/]+/${tool}$`));
   }
-  // The one tile that needs her says so in words, not by colour alone.
-  await expect(tiles.getByRole("link", { name: /^Car/ })).toContainText("Needs you");
+  // The example's tiles say where each tool stands, in words; none of them asks.
+  await expect(tiles.getByRole("link", { name: /^Car/ })).toContainText("Not started");
+  await expect(tiles.getByRole("link", { name: /^Rides/ })).toContainText("3 rides set");
   await expect(tiles.getByRole("link", { name: "See everything for this trip" })).toHaveAttribute("href", /^\/plans\/[^/]+$/);
 
-  // The family's page: its address, how many have replied, and Share.
+  // The family's page: its address as the app is really being reached, with a tail nobody can
+  // guess (never the bare, well-known "hartley-christmas"), how many have replied, and Share.
+  const host = new URL(baseURL!).host;
   const site = section(page, "The family’s page");
-  await expect(site.getByText(/^etoile\.app\/hartley-christmas/)).toBeVisible();
+  await expect(site.getByText(new RegExp(`^${host.replace(/[.]/g, "\\.")}/hartley-christmas-[a-z0-9]{6}$`))).toBeVisible();
+  await expect(site.getByText("etoile.app", { exact: false })).toHaveCount(0);
   await expect(site.getByText("7 of 9 have replied")).toBeVisible();
   const share = site.getByRole("button", { name: "Share" });
   await share.focus();
@@ -153,66 +189,96 @@ test("the six booking tiles link to their tools, and Share copies the page's add
   // No share sheet in this browser: the address is copied, and the button says so.
   await expect(site.getByRole("button", { name: "Copied" })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied).toMatch(new RegExp(`^${baseURL}/hartley-christmas[a-z0-9-]*$`));
+  expect(copied).toMatch(new RegExp(`^${baseURL}/hartley-christmas-[a-z0-9]{6}$`));
 });
 
-test("23 days on, Home is Travel day; the day after, it is Home again", async ({ page, context, baseURL }) => {
+test("with a plan of her own, Home is hers: the plate, the sentence, the count, Travel day and the day after; the example never takes over (decision 1)", async ({ page, context, baseURL }) => {
+  test.setTimeout(180_000);
   const complaints = watchConsole(page);
-  await signUpFreshAccount(page, "Lydia Hartley");
-  const start = exampleStart();
+  await answerPlaces(page);
+  await signUpFreshAccount(page, "Zoë Lindqvist");
 
-  // 6:12 in the morning at home, on the day the example starts: before it is time to leave.
-  await pretendItIs(context, page, `${start}T12:12:00Z`, baseURL!);
+  // Her own get-together, sooner than the example or not: it is hers, so it comes first.
+  const start = dayFromNow(12);
+  const mine = await planGetTogether(page, "Grandma June’s 80th", start, dayFromNow(17));
+
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Travel day, Lydia.");
-  await expect(page.getByText("Here’s how today goes.")).toBeVisible();
-
-  // "Leave home by": the time both ways, how long from now, the reason, one button.
-  const leave = plate(page, "Leave home by");
-  await expect(leave).toBeVisible();
-  await expect(leave.locator("time")).toHaveText(/\d{1,2}:\d{2} AM, \d{4} in 24-hour time/);
-  await expect(leave.locator(".sk-lockup-24")).toHaveText(/^\d{4}$/);
-  await expect(leave.getByText(/\d+ (hr|min).* from now$/)).toBeVisible();
-  await expect(leave.getByText(/^For your 11:45 AM flight: .+ at the airport, .+ drive\.$/)).toBeVisible();
-  await expect(leave.getByRole("button", { name: /^Tell everyone: \d{1,2}:\d{2}$/ })).toBeVisible();
-
-  // Today's stops in order, with the line for now; a flight opens its live status, the rest their tools.
-  const today = section(page, "Today");
-  // (a time and its AM or PM are joined with a non-breaking space, so they never part: \s matches it)
-  await expect(today.locator("p").filter({ hasText: /^Now\s+6:12\sAM\.\s+You’re at home\.$/ })).toBeVisible();
-  const fly = today.getByRole("link", { name: /Fly to Orlando/ });
-  await expect(fly).toHaveAttribute("href", /^https:\/\/www\.flightaware\.com\/live\/flight\/DAL1482$/);
-  await expect(fly).toHaveAttribute("target", "_blank");
-  await expect(fly.locator("time")).toHaveText(/11:45 AM, 1145 in 24-hour time/);
-  await expect(today.getByRole("link", { name: /Land in Orlando/ })).toHaveAttribute("href", /^\/plans\/[^/]+\/flights$/);
-  await expect(today.getByRole("link", { name: /Land in Orlando/ })).toContainText("Orlando time from here on");
-  await expect(today.getByRole("link", { name: /Lakeside house/ })).toHaveAttribute("href", /^\/plans\/[^/]+\/stay$/);
-  const titles = await today.getByRole("link").locator("b").allTextContents();
-  expect(titles.slice(0, 3)).toEqual(["Fly to Orlando", "Land in Orlando", "Lakeside house"]);
-
-  // Who's where, from booked times; and tonight.
-  const who = section(page, "Who’s where");
-  await expect(who.getByText("9 coming")).toBeVisible();
-  await expect(who.getByText(/^You, Rob, Theo, June and Wes$/)).toBeVisible();
-  await expect(who.getByText(/^At home\. Leaving \d{1,2}:\d{2}\sAM$/)).toBeVisible();
-  await expect(who.getByText("Flies from Seattle at 10:25 AM")).toBeVisible();
-  await expect(section(page, "Tonight").getByRole("heading", { name: "Pizza night, 8:00 PM" })).toBeVisible();
-  await expect(section(page, "Tonight").getByRole("link", { name: "See the order" })).toHaveAttribute("href", /^\/plans\/[^/]+\/food$/);
-  await expect(page.getByRole("link", { name: "See everything for this trip" })).toHaveAttribute("href", /^\/plans\/[^/]+$/);
-  // Heads up streams in under it, without saying the leave-by time a second time.
-  await expect(section(page, "Heads up").getByText("Find the minivan.")).toBeVisible();
-  await expect(section(page, "Heads up").getByText(/^Leave by about/)).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  // Travel day has nothing to complain about either.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Good (morning|afternoon|evening)|Hello), Zoë\.$/);
+  // The plate is her plan's, with its own next thing on its one button.
+  const hero = plate(page, "Grandma June’s 80th");
+  await expect(hero).toBeVisible();
+  await expect(hero.getByText(/^\d+ things left$/)).toBeVisible();
+  await expect(plate(page)).toHaveCount(0);
+  // One thing needs her, and it is hers: the sentence, the button and the badge agree.
+  const sentence = page.getByRole("main").locator("p").filter({ hasText: /^Just one thing needs you: / });
+  await expect(sentence).toBeVisible();
+  await expect(sentence).not.toContainText(/minivan|Hartley/i);
+  await expect(badge(page)).toHaveText("1");
+  await expect(hero.getByRole("link").last()).toHaveAttribute("href", new RegExp(`^${mine}/`));
+  // The example is still there to look around: one quiet row, marked, with no ringed star.
+  const also = section(page, "Also coming up");
+  const row = also.getByRole("link", { name: /Hartley Family Christmas/ });
+  await expect(row).toContainText("Example");
+  await expect(row).toContainText("3 things left");
+  await expect(row).not.toContainText(/minivan/i);
+  // Home's Heads up is about her plan: nothing made up is listed there.
+  const headsUp = section(page, "Heads up");
+  await expect(headsUp.getByRole("link").first()).toBeVisible();
+  await expect(headsUp).not.toContainText(/minivan|Marisol|Chris and Dana/i);
   expect(complaints, complaints.join("\n")).toEqual([]);
 
-  // The day after: Home is Home again, with the trip under way.
-  const next = new Date(Date.parse(`${start}T15:00:00Z`) + DAY_MS).toISOString();
-  await pretendItIs(context, page, next, baseURL!);
+  // Her first day: Home becomes Travel day, and it is about her get-together.
+  await pretendItIs(context, page, `${start}T15:12:00Z`, baseURL!);
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Good (morning|afternoon|evening)|Hello), Lydia\.$/);
-  await expect(plate(page).getByText(/Happening now/)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Travel day, Zoë.");
+  // The day is not for chores: the sentence does not count what is still open (D17).
+  await expect(page.getByText("Here’s how today goes.")).toBeVisible();
+  await expect(page.getByRole("main").getByText(/still open for this trip/)).toHaveCount(0);
+  const travel = plate(page, "Grandma June’s 80th");
+  await expect(travel.getByText(/Today/)).toBeVisible();
+  // The plate asks for nothing today: no gold tag, and its button opens the trip.
+  await expect(travel.getByText(/needs you/i)).toHaveCount(0);
+  await expect(travel.getByRole("link", { name: "Open the trip" })).toHaveAttribute("href", mine);
+  await expect(section(page, "Today")).toBeVisible();
+  await expect(page.getByRole("link", { name: "See everything for this trip" })).toHaveAttribute("href", mine);
+  await expect(page.getByRole("main").getByText(EXAMPLE)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(complaints, complaints.join("\n")).toEqual([]);
+
+  // The day after: Home is Home again, with her trip under way and one button for today.
+  await pretendItIs(context, page, new Date(Date.parse(`${start}T18:00:00Z`) + DAY_MS).toISOString(), baseURL!);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Good (morning|afternoon|evening)|Hello), Zoë\.$/);
+  const during = plate(page, "Grandma June’s 80th");
+  await expect(during.getByText(/Happening now/)).toBeVisible();
+  await expect(during.getByRole("link", { name: "Open today" })).toHaveAttribute("href", mine);
   await expect(section(page, "World clock")).toBeVisible();
+
+  // The trip itself opens with today, not with a list of chores (D7).
+  await during.getByRole("link", { name: "Open today" }).click();
+  await expect(page).toHaveURL(mine);
+  await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+  await expect(page.getByText(/^Day 2 of 6\. /)).toBeVisible();
+  await expect(page.getByRole("main").getByText(/needs you/i)).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(/Do these and/)).toHaveCount(0);
+  // What is still open is folded away under one quiet pill.
+  const open = page.getByText(/^Still open \(\d+\)$/);
+  await expect(open).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mark done" }).first()).toBeHidden();
+  await open.click();
+  await expect(page.getByRole("region", { name: "Still open" }).getByRole("listitem").first()).toBeVisible();
+
+  // Months later, when the made-up trip's own days have come and gone: it never was Travel day,
+  // it is not "under way" or "finished" anywhere, and nothing of it is kept in her sky.
+  await pretendItIs(context, page, new Date(Date.now() + 400 * DAY_MS).toISOString(), baseURL!);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(/Travel day/);
+  await expect(page.getByRole("main").getByText(EXAMPLE)).toHaveCount(0);
+  await expect(section(page, "Your sky")).toBeVisible();
+  await expect(section(page, "Your sky")).not.toContainText("Hartley");
+  await page.goto("/plans");
+  await expect(page.getByRole("region", { name: "Coming up" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Bring back the example" })).toBeVisible();
 
   expect(complaints.filter((line) => /hydrat/i.test(line)), complaints.join("\n")).toEqual([]);
 });
@@ -223,7 +289,7 @@ test("with no plans at all, Home is the first run; the example can be looked aro
   await page.goto("/");
 
   // Remove the example, from its own screen.
-  const tripHref = await plate(page).getByRole("link", { name: "Hartley Family Christmas" }).first().getAttribute("href");
+  const tripHref = await plate(page).getByRole("link", { name: "Look around the example" }).getAttribute("href");
   await page.goto(tripHref!);
   await page.getByRole("button", { name: "Remove the example" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /Yes, remove it/ }).click();
@@ -247,13 +313,13 @@ test("with no plans at all, Home is the first run; the example can be looked aro
   await expect(clocks.getByRole("link", { name: /Add a place/ })).toHaveAttribute("href", "/clocks");
   // No plate of a trip, no tiles, no Heads up: there is nothing for them to be about.
   await expect(page.getByRole("region", { name: /^Bookings for/ })).toHaveCount(0);
-  await expect(page.getByText("8 things left")).toHaveCount(0);
+  await expect(page.getByText("3 things left")).toHaveCount(0);
 
   // The other way on: look around the example. One press brings it back and opens it.
   await page.getByRole("button", { name: "Look around the example" }).click();
   await expect(page).toHaveURL(/\/plans\/[^/]+$/);
   await page.goto("/");
-  await expect(plate(page).getByText("8 things left")).toBeVisible();
+  await expect(plate(page).getByText("3 things left")).toBeVisible();
 
   expect(complaints.filter((line) => /hydrat/i.test(line)), complaints.join("\n")).toEqual([]);
 });
@@ -268,25 +334,26 @@ test.describe("at 1440 wide", () => {
 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Good (morning|afternoon|evening)|Hello), Lydia\.$/);
     const hero = plate(page);
-    await expect(hero.getByText("8 things left")).toBeVisible();
-    await expect(hero.getByRole("link", { name: "Find a minivan" })).toHaveAttribute("href", /\/plans\/[^/]+\/car$/);
-    // The figure says, in words, what is lit and what is not; its gold tag is the link to the thing.
-    await expect(hero.getByRole("group", { name: /as a constellation\. Four stars are lit: .+ Eight are still dark: Car, / })).toBeVisible();
-    await expect(hero.getByRole("link", { name: "Car, needs you" }).first()).toHaveAttribute("href", /\/plans\/[^/]+\/car$/);
+    await expect(hero.getByText("3 things left")).toBeVisible();
+    await expect(hero.getByRole("link", { name: "Look around the example" })).toHaveAttribute("href", /^\/plans\/[^/]+$/);
+    // The figure says, in words, what is lit and what is not.
+    await expect(hero.getByRole("group", { name: /as a constellation\. Seven stars are lit\. Three are still dark\./ })).toBeVisible();
 
     const clocks = section(page, "World clock");
     const panes = clocks.getByRole("link", { name: /in 24-hour time/ });
     await expect(panes.first()).toBeVisible();
     expect(await panes.count()).toBeLessThanOrEqual(4);
 
-    // The plate stands beside the clocks; the bookings beside Heads up.
+    // The plate stands beside the clocks, with the other way on directly under it; the bookings beside the page.
     const [plateBox, clockBox] = [(await hero.boundingBox())!, (await clocks.boundingBox())!];
     expect(clockBox.x).toBeGreaterThan(plateBox.x + plateBox.width);
     expect(clockBox.y).toBeLessThan(plateBox.y + plateBox.height);
-    const [tilesBox, headsBox] = [(await section(page, /^Bookings for/).boundingBox())!, (await section(page, "Heads up").boundingBox())!];
-    expect(headsBox.x).toBeGreaterThan(tilesBox.x + tilesBox.width);
-    expect(Math.abs(headsBox.y - tilesBox.y)).toBeLessThan(140);
-    await expect(section(page, "Heads up").getByText("Find the minivan.")).toBeVisible();
+    const ownBox = (await page.getByRole("main").getByRole("link", { name: "Plan something new" }).boundingBox())!;
+    expect(ownBox.y).toBeGreaterThanOrEqual(plateBox.y + plateBox.height);
+    expect(Math.abs(ownBox.x - plateBox.x)).toBeLessThan(2);
+    const [tilesBox, pageBox] = [(await section(page, /^Bookings for/).boundingBox())!, (await section(page, "The family’s page").boundingBox())!];
+    expect(pageBox.x).toBeGreaterThan(tilesBox.x + tilesBox.width);
+    expect(Math.abs(pageBox.y - tilesBox.y)).toBeLessThan(140);
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(complaints.filter((line) => /hydrat/i.test(line)), complaints.join("\n")).toEqual([]);

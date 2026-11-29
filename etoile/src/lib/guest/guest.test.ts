@@ -616,6 +616,15 @@ describe("toPublicPlanData", () => {
     expect(list.tasks).toEqual([{ id: expect.any(String), kind: "bring", title: "Pies", quantity: 2, claimedByPersonId: null, claimedByName: null, claimed: true, done: false, sortOrder: 0 }]);
     expect(JSON.stringify(list)).not.toContain("Aunt Carol");
     expect(toPublicPlanData(bringForAll, "guest").tasks[0]).toMatchObject({ claimedByName: "Aunt Carol", claimed: true });
+
+    // Taken by someone on the list who has since said they can't make it: open again for
+    // everybody else (finding F4), while a guest's copy still says whose it was.
+    const [someone] = bringForAll.people;
+    const byPerson = { ...bringForAll, tasks: bringForAll.tasks.map((task) => ({ ...task, claimedByName: null, claimedByPersonId: someone.id })) };
+    expect(toPublicPlanData(byPerson, "guest").tasks[0]).toMatchObject({ claimedByPersonId: someone.id, claimed: true });
+    const declined = { ...byPerson, people: byPerson.people.map((person) => (person.id === someone.id ? { ...person, rsvpStatus: "no" as const } : person)) };
+    expect(toPublicPlanData(declined, "guest").tasks[0]).toMatchObject({ claimedByPersonId: someone.id, claimed: false });
+    expect(toPublicPlanData(declined, "everyone").tasks[0]).toMatchObject({ claimedByPersonId: null, claimed: false });
   });
 
   it("never hands anyone with only the address the street of a place that was typed by hand (S2)", async () => {

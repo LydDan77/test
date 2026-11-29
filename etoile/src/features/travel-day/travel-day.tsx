@@ -10,8 +10,7 @@ import { ScreenTitle, Section, SectionHead, SectionSub } from "@/components/ui/s
 import { ShareOrCopyButton } from "@/components/ui/share-or-copy";
 import { Status } from "@/components/ui/status";
 import { Time } from "@/components/ui/time";
-import { TOOLS } from "@/components/ui/tools";
-import { HeadsUpSection, peopleCount, placeFor, starsToDraw } from "@/features/home/parts";
+import { HeadsUpSection, peopleCount, placeFor, starsToDraw, starsToLookAt } from "@/features/home/parts";
 import type { HomeBase } from "@/features/home/queries";
 import type { SessionUser } from "@/lib/auth";
 import { seedFromId, starCaption } from "@/lib/constellation";
@@ -44,9 +43,10 @@ export function TravelDay({ user, view, day, now }: { user: SessionUser; view: H
   const night = firstNightAt(place, plan.startDate, now);
   const seed = seedFromId(plan.id);
   const stars = starsToDraw(day.figure.stars);
-  // The trip's next thing, when the plate is the trip's own (there is no time to leave by).
-  const thing = view.next?.plan.id === plan.id ? view.next.thingsLeft.next : null;
-  const thingTool = thing ? TOOLS.find((tool) => tool.key === thing.kind) : undefined;
+  // The leave-by plate lights every star it is handed. So it is handed the plan's figure with
+  // only what is really settled as a star, and everything else as the faint point of its slot:
+  // a lit star is never shown before it is known to be lit (findings D17, A19 and P10).
+  const settled = day.figure.stars.map(({ id, state, mag }) => ({ id, mag, state: state === "lit" ? ("lit" as const) : ("gone" as const) }));
   const plans = [plan, ...(view.next && view.next.plan.id !== plan.id ? [view.next.plan] : []), ...view.alsoComingUp.map((row) => row.plan)];
   const showWho = day.whosWhere.rows.length > 1 || (day.whosWhere.rows.length === 1 && plan.people > 1);
   // Tints are given out by order across the whole list, so two households never share a row of colours.
@@ -69,7 +69,7 @@ export function TravelDay({ user, view, day, now }: { user: SessionUser; view: H
               place={place}
               night={night}
               seed={seed}
-              stars={stars}
+              stars={settled}
               label={leave.label}
               at={leave.at.at}
               tz={leave.at.tz}
@@ -96,7 +96,9 @@ export function TravelDay({ user, view, day, now }: { user: SessionUser; view: H
               place={place}
               night={night}
               seed={seed}
-              stars={stars}
+              // The day is not for chores: the figure stands as it is, with nothing ringed and no tag,
+              // and the one button opens the trip, where today comes first.
+              stars={starsToLookAt(stars)}
               href={tripHref}
               name={plan.title}
               where={[plan.placeText, plan.datesText].filter(Boolean).join(" · ")}
@@ -106,15 +108,9 @@ export function TravelDay({ user, view, day, now }: { user: SessionUser; view: H
               subject={`${plan.title} as a constellation`}
               headingId="h-hero"
               action={
-                thing ? (
-                  <Button kind="light" size="main" href={thing.target.href as Route} icon={thingTool?.icon} iconEnd={ArrowRight}>
-                    {thing.actionLabel}
-                  </Button>
-                ) : (
-                  <Button kind="light" size="main" href={tripHref} iconEnd={ArrowRight}>
-                    Open the trip
-                  </Button>
-                )
+                <Button kind="light" size="main" href={tripHref} iconEnd={ArrowRight}>
+                  Open the trip
+                </Button>
               }
             />
           )}

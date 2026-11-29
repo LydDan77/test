@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { signUpFreshAccount } from "./support/account";
 
 // Who's coming, as a person meets it on a phone: add people by pasting names, send a household
@@ -7,6 +7,25 @@ import { signUpFreshAccount } from "./support/account";
 // two without a reply, and the arrivals in the order they land.
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "America/Chicago", locale: "en-US", permissions: ["clipboard-read", "clipboard-write"] });
+
+// One development server is shared, and its live-reload channel reloads every open page whenever
+// anyone's compile lands (it can loop for minutes). Nothing here tests live reload, so these pages
+// take from that channel only what a page needs to start (React's own data, which is binary, and
+// the two greetings) and never ask it for updates. A production build has no such channel.
+async function keepOffLiveReload(context: BrowserContext): Promise<void> {
+  await context.routeWebSocket(/\/_next\/(webpack-)?hmr/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (typeof message === "string" && /"turbopack-subscribe"|"browser-logs"/.test(message)) return;
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (typeof message === "string" && !/"type":"(sync|turbopack-connected)"/.test(message)) return;
+      socket.send(message);
+    });
+  });
+}
+test.beforeEach(({ context }) => keepOffLiveReload(context));
 
 /** Everything the page complains about: console errors (hydration mismatches among them) and uncaught errors. */
 function watchConsole(page: Page): string[] {
@@ -30,7 +49,11 @@ async function makeNewPlan(page: Page): Promise<string> {
   /** Presses the step's button until the next question shows (the first press can land before the page's scripts have). */
   const goTo = (step: number) =>
     expect(async () => {
-      await next.click();
+      // A place typed and not chosen from the list: when the place search answers, the flow
+      // asks "Which one?" before it goes on. As typed is enough for these tests.
+      const asTyped = page.getByRole("button", { name: /^Use “.+” as typed/ });
+      if (await asTyped.isVisible()) await asTyped.click();
+      else await next.click();
       await expect(form.locator(`[data-step="${step}"]`)).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
   // Where: typed as it is, without choosing from the list (the place search is an outside service).
@@ -72,6 +95,7 @@ async function copyLinkFor(page: Page, who: string | RegExp): Promise<string> {
 // link is looked up, so a link that no longer works answers 200 and then says so on the screen.
 async function openSignedOut(browser: Browser, url: string): Promise<{ status: number; path: string; errors: string[]; gone: boolean }> {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await keepOffLiveReload(context);
   const visitor = await context.newPage();
   const errors: string[] = [];
   visitor.on("pageerror", (error) => errors.push(error.message));
@@ -108,6 +132,9 @@ test("a new plan: add two households by pasting names, send a link, record a rep
   await names.fill("Ruth Vance\nWalt Vance");
   await page.getByRole("button", { name: "Add these 2 as one household" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Ruth and Walt are on the list." })).toBeVisible();
+  // The next household is typed where the last one was: the keyboard is back in Names (A6).
+  await expect(names).toBeFocused();
+  await expect(names).toHaveValue("");
   // … or two whole names pasted on one line.
   await names.fill("Dana Cole, Chris Okafor");
   await page.getByRole("button", { name: "Add these 2 as one household" }).click();
@@ -224,6 +251,19 @@ test("the example plan: 9 people, 7 coming, 2 without a reply, arrivals in order
   await expect(title(page)).toHaveText("7 of 9 are coming.");
   await expect(page.getByText(/^(Chris and Dana|Dana and Chris) haven’t replied\.$/)).toBeVisible();
 
+  // On a computer the list keeps the rail and the wide column; adding people is a guided step (D13).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator("main").filter({ visible: true })).toHaveAttribute("data-layout", "list");
+  await expect(page.locator("nav[data-shell-nav]")).toBeVisible();
+  expect(Math.round((await page.locator("main [class*=rounded-card]").first().boundingBox())!.width)).toBe(720);
+  await page.goto(`${plan}/people/add`);
+  await expect(title(page)).toHaveText("Who are you inviting?");
+  await expect(page.locator("main").filter({ visible: true })).toHaveAttribute("data-layout", "step");
+  await expect(page.locator("nav[data-shell-nav]")).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${plan}/people`);
+  await expect(title(page)).toHaveText("7 of 9 are coming.");
+
   // Nine people in three households, each with a word and a shape.
   const households = page.getByRole("region", { name: "Households" });
   for (const name of ["The Minneapolis Hartleys", "The Seattle Hartleys", "Dana and Chris"]) await expect(households.getByRole("heading", { name })).toBeVisible();
@@ -241,7 +281,9 @@ test("the example plan: 9 people, 7 coming, 2 without a reply, arrivals in order
     /Dana and Chris \(2\).*changing at DEN/,
     /The Seattle Hartleys \(2\).*AS 1054 from SEA/,
   ]);
-  await expect(board.getByRole("link", { name: "Sort out the rides" })).toHaveAttribute("href", `${plan}/rides`);
+  // Every arrival has its ride (Rob drives the one airport run), so the way to Rides is the quiet link beside the heading.
+  await expect(board.getByText(/9 have rides/)).toBeVisible();
+  await expect(board.getByRole("link", { name: "Rides", exact: true })).toHaveAttribute("href", `${plan}/rides`);
   await expect(board.getByRole("button", { name: "Share who lands when" })).toBeVisible();
   await expect(page.getByRole("region", { name: "The way home" }).getByRole("link").filter({ hasText: /\(\d\)/ })).toHaveCount(3);
 
@@ -316,7 +358,11 @@ test("a work event: a pasted list is one person per line, each on their own; a f
   const next = form.locator('button[type="submit"]');
   const goTo = (step: number) =>
     expect(async () => {
-      await next.click();
+      // A place typed and not chosen from the list: when the place search answers, the flow
+      // asks "Which one?" before it goes on. As typed is enough for these tests.
+      const asTyped = page.getByRole("button", { name: /^Use “.+” as typed/ });
+      if (await asTyped.isVisible()) await asTyped.click();
+      else await next.click();
       await expect(form.locator(`[data-step="${step}"]`)).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
   await form.getByRole("combobox").first().fill("Austin");

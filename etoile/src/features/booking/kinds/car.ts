@@ -11,7 +11,7 @@ import { VEHICLE_CLASSES, type CarDetails, type PlaceRef, type VehicleClass } fr
 import { placeLabel } from "@/lib/booking/wording";
 import { sunTimes, zonedToUtc } from "@/lib/time";
 import type { FlowContext, FlowTarget, FormSpec, FormValues, KindSpec, RowSpec } from "../types";
-import { codeFields, datesNeedACheck, dayText, fieldsByKey, formatMoney, localParts, moneyText, placeValue, priceField, readCode, readPeople, readPlace, readPrice, readWhen, upperFirst } from "./shared";
+import { bookedPrice, codeFields, datesNeedACheck, dayText, fieldsByKey, formatMoney, localParts, placeValue, priceField, priceValues, readCode, readPeople, readPlace, readPrice, readWhen, upperFirst } from "./shared";
 
 const CLASS_WORDS: Record<VehicleClass, string> = {
   economy: "An economy car",
@@ -69,7 +69,7 @@ function rows(target: FlowTarget): RowSpec[] {
       value: pickupPlace ? placeLabel(pickupPlace) : NOT_SET,
       sub: line.pickup?.value ? line.pickup.display : pickupPlace ? "Day and time not set yet" : undefined,
       because: line.pickup?.because ? upperFirst(line.pickup.because) : line.pickupPlace?.because ? upperFirst(line.pickupPlace.because) : undefined,
-      becauseIcon: /land/.test(line.pickup?.because ?? line.pickupPlace?.because ?? "") ? "plane-landing" : "calendar",
+      becauseIcon: /you land/.test(line.pickup?.because ?? line.pickupPlace?.because ?? "") ? "plane-landing" : "calendar",
       change: {
         title: "Where and when will you pick it up?",
         // The time first: it is what people change most, and a place field would open the keyboard.
@@ -148,7 +148,7 @@ function form(target: FlowTarget | null, booking: Booking | null, ctx: FlowConte
       pickupTime: pickup.time,
       returnDate: back.date,
       returnTime: back.time,
-      price: settled?.priceAmount != null && settled.priceCurrency ? moneyText({ amount: settled.priceAmount, currency: settled.priceCurrency }) : "",
+      ...priceValues(bookedPrice(settled)),
       driver: details?.driverPersonIds[0] ?? "",
       vehicleClass: details?.vehicleClass ?? "",
     },
@@ -186,10 +186,12 @@ export const carSpec: KindSpec<"car"> = {
     if (!query.pickupPlace || !query.pickupDate) {
       return { title: "Where and when do you need the car?", lead: target.search.missing[0] ?? "Tell us where you’ll pick it up and we’ll fill in the rest." };
     }
-    const fromFlights = target.search.fields.some((field) => /land|flight/.test(field.because ?? ""));
+    // From her flights only when a flight really timed it ("after you land", "before your … flight"):
+    // "the nearest airport to Portland" has "land" in it and is not one (finding A21).
+    const fromFlights = target.search.fields.some((field) => /after you land|before your .*flight|where you land|where your flight/.test(field.because ?? ""));
     return {
       title: `Ready to search for your ${noun}.`,
-      lead: fromFlights ? "We filled this in from your flights. Change anything that looks off." : "We filled this in from your trip. Change anything that looks off.",
+      lead: fromFlights ? "We filled this in from your flights. Change anything that looks off." : "We filled this in from your dates. Change anything that looks off.",
     };
   },
 
@@ -293,7 +295,7 @@ export const carSpec: KindSpec<"car"> = {
       take("pickupTime", found.pickupTime);
       take("returnDate", found.returnDate);
       take("returnTime", found.returnTime);
-      if (found.total) values.price = moneyText(found.total);
+      if (found.total) Object.assign(values, priceValues(found.total));
       if (found.vehicleClass) values.vehicleClass = found.vehicleClass;
       if (datesNeedACheck(parsed.warnings)) for (const name of ["pickupDate", "returnDate"]) if (values[name] && !unsure.includes(name)) unsure.push(name);
       return { values, unsure, notes: parsed.warnings };
@@ -362,7 +364,9 @@ export const carSpec: KindSpec<"car"> = {
     const samePlace = !details.returnPlace || (details.pickupPlace !== undefined && placeLabel(details.returnPlace) === placeLabel(details.pickupPlace));
     if (details.pickupPlace || pickup) out.push({ key: "pickup", icon: "map-pin", label: "Pick up", value: details.pickupPlace ? placeLabel(details.pickupPlace) : (pickup as string), sub: details.pickupPlace ? (pickup ?? undefined) : undefined, moment: Boolean(pickup) });
     if (back) out.push({ key: "return", icon: "calendar-check", label: "Drop off", value: back, sub: samePlace ? "Same place" : placeLabel(details.returnPlace as PlaceRef), moment: true });
-    const car = [details.vehicleClass ? CLASS_WORDS[details.vehicleClass] : null, details.seats ? seatsText(details.seats) : null].filter(Boolean).join(", ");
+    // A booked minivan is a minivan: the seats counted for the search (three people riding)
+    // are not the car's own, so they are said only when no class is known (finding F32).
+    const car = details.vehicleClass ? CLASS_WORDS[details.vehicleClass] : details.seats ? `A car, ${seatsText(details.seats)}` : "";
     if (car || details.company) out.push({ key: "car", icon: "car", label: "Car", value: car || "A car", sub: [details.company, details.childSeats ? `${details.childSeats} child ${details.childSeats === 1 ? "seat" : "seats"}` : null].filter(Boolean).join(" · ") || undefined });
     const driver = ctx.view.data.people.find((person) => details.driverPersonIds.includes(person.id));
     if (driver) out.push({ key: "driver", icon: "users", label: "Driving", value: driver.name });

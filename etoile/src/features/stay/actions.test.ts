@@ -157,7 +157,7 @@ describe("the search", () => {
     expect(spec.ready(target, ctx)).toBe(true);
     expect(spec.question(target, ctx).title).toBe("Ready to look for a place for four.");
     const rows = Object.fromEntries(spec.rows(target, ctx).map((row) => [row.key, row]));
-    expect(rows.where).toMatchObject({ value: "Orlando, Florida", because: "Where the plan is" });
+    expect(rows.where).toMatchObject({ value: "Orlando, Florida", because: "Where you're going" });
     expect(rows.nights).toMatchObject({ value: "8 nights" });
     expect(rows.beds).toMatchObject({ value: "4 people" });
     expect(rows.kind).toMatchObject({ value: "Hotel rooms" });
@@ -331,6 +331,60 @@ describe("saving a stay", () => {
     const [stay] = await stays();
     expect(stay).toMatchObject({ status: "booked", confirmationCode: null, details: { lodgingType: "family_home", checkInTime: "16:00", checkOutTime: "11:00" } });
     expect(spec.onRecord?.(stay, ctx)).toMatchObject({ said: "Your place to stay is set.", noCode: true });
+  });
+
+  it("lets her say who sleeps in which place, and everything agrees about it (finding F10)", async () => {
+    const spec = kindSpec("lodging")!;
+    // The house for the whole trip, for everyone.
+    const target = await stayTarget();
+    const before = flowContext(await view(), lydia);
+    // The question is on the form from the first stay on: it is the one place it can be answered.
+    expect(spec.record.form(target, null, before).fields.map((field) => field.name)).toContain("who");
+    await expect(saveBooking(null, form({ planId, target: target.key, ...stayForm() }))).rejects.toThrow(/^REDIRECT/);
+    const [house] = await stays();
+    expect([...house.personIds].sort()).toEqual([...peopleIds].sort());
+
+    // Ben sleeps at Grandma's instead, the same nights.
+    const grandma = { kind: "lodging", name: "Grandma June’s house", address: "", checkInDate: start, checkInTime: "", checkOutDate: end, checkOutTime: "", access: "", lodgingType: "family_home", who: peopleIds[2] };
+    await expect(saveBooking(null, form({ planId, target: "new", ...grandma }))).rejects.toThrow(/^REDIRECT/);
+
+    const all = await stays();
+    const first = all.find((row) => row.id === house.id) as Booking;
+    const second = all.find((row) => row.id !== house.id) as Booking;
+    // He left the house when he was ticked into Grandma's: nobody sleeps in two places at once.
+    expect(second.personIds).toEqual([peopleIds[2]]);
+    expect(first.personIds).not.toContain(peopleIds[2]);
+    expect(first.personIds).toHaveLength(3);
+    const [ben] = await t.db.select().from(schema.people).where(eq(schema.people.id, peopleIds[2]));
+    expect(ben.lodgingBookingId).toBe(second.id);
+
+    // "Who sleeps where", the stay's own row and the form to change it all say the same.
+    const after = await view();
+    const ctx = flowContext(after, lydia);
+    const sleeping = after.people.sleeping.people.find((person) => person.personId === peopleIds[2])!;
+    expect(new Set(sleeping.nights.map((night) => night.placeName))).toEqual(new Set(["Grandma June’s house"]));
+    expect(spec.bookedRows(second, ctx).find((row) => row.key === "who")?.value).toBe("Ben");
+    expect(spec.bookedRows(first, ctx).find((row) => row.key === "who")?.value).toBe("Ada, Lydia and Rob");
+    const change = spec.record.form(null, first, ctx);
+    expect(change.fields.map((field) => field.name)).toContain("who");
+    expect(change.values.who.split(",").sort()).toEqual([peopleIds[0], peopleIds[1], peopleIds[3]].sort());
+
+    // Changing her mind on the house's own form brings him back, and he leaves Grandma's.
+    await expect(saveBooking(null, form({ planId, target: "", booking: first.id, ...stayForm({ who: peopleIds }) }))).rejects.toThrow(/^REDIRECT/);
+    const again = await stays();
+    expect(again.find((row) => row.id === second.id)?.personIds).toEqual([]);
+    const back = (await view()).people.sleeping.people.find((person) => person.personId === peopleIds[2])!;
+    expect(new Set(back.nights.map((night) => night.placeName))).toEqual(new Set(["Lakefront Family House"]));
+  });
+
+  it("keeps people in a stay on other nights: a hotel the night before is not a second bed for the same night", async () => {
+    const target = await stayTarget();
+    await expect(saveBooking(null, form({ planId, target: target.key, ...stayForm({ checkInDate: addDays(start, 1) }) }))).rejects.toThrow(/^REDIRECT/);
+    const [house] = await stays();
+    const hotel = stayForm({ code: "83124477", name: "Hampton Inn Orlando Airport", address: "", checkInDate: start, checkOutDate: addDays(start, 1), price: "", access: "", lodgingType: "hotel", who: peopleIds });
+    await expect(saveBooking(null, form({ planId, target: "new", ...hotel }))).rejects.toThrow(/^REDIRECT/);
+    const kept = (await stays()).find((row) => row.id === house.id) as Booking;
+    expect([...kept.personIds].sort()).toEqual([...peopleIds].sort());
   });
 
   it("changes a stay on record, and asks who sleeps where once there are two", async () => {

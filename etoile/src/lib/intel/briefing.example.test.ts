@@ -55,16 +55,17 @@ describe("the example plan, 23 days out, with no live signals", () => {
     expect(daysUntil(example.plan.startDate!, example.plan.tz, NOW)).toBe(23);
   });
 
-  it("holds exactly five things, and none of them needs her: the example is a demonstration (decision 1)", () => {
+  it("holds exactly six things, and none of them needs her: the example is a demonstration (decision 1)", () => {
     const briefing = build();
     expect(example.plan.isExample).toBe(true);
     expect(briefing.sections.map((section) => [section.title, section.items.map((item) => `${item.ruleId} ${item.severity}`)])).toEqual([
       ["Needs you", []],
-      ["Good to know", ["D1 caution", "D11 info", "D18 info", "H6 info", "H2 info"]],
+      // P6 is Ruth's note to her from the page (finding F44)
+      ["Good to know", ["D1 caution", "D11 info", "D18 info", "P6 info", "H6 info", "H2 info"]],
       ["In the news", []],
     ]);
     // Nothing is badged, and every row can say which trip it is about and that it is the example.
-    expect(briefing.counts).toEqual({ open: 5, needsYou: 0 });
+    expect(briefing.counts).toEqual({ open: 6, needsYou: 0 });
     expect(all(briefing).every((item) => item.example === true && item.planTitle === EXAMPLE_TITLE)).toBe(true);
     expect(briefing.unavailable).toEqual([]);
     // There is nothing of hers to watch yet, and the line says so.
@@ -77,10 +78,10 @@ describe("the example plan, 23 days out, with no live signals", () => {
     const briefing = build(undefined, hers);
     expect(briefing.sections.map((section) => [section.title, section.items.map((item) => `${item.ruleId} ${item.severity}`)])).toEqual([
       ["Needs you", ["D1 caution"]],
-      ["Good to know", ["D11 info", "D18 info", "H6 info", "H2 info"]],
+      ["Good to know", ["D11 info", "D18 info", "P6 info", "H6 info", "H2 info"]],
       ["In the news", []],
     ]);
-    expect(briefing.counts).toEqual({ open: 5, needsYou: 1 });
+    expect(briefing.counts).toEqual({ open: 6, needsYou: 1 });
     expect(briefing.allClear).toBeNull();
     expect(all(briefing).some((item) => item.example)).toBe(false);
   });
@@ -97,7 +98,7 @@ describe("the example plan, 23 days out, with no live signals", () => {
       expect(briefing.sections[0].items.map((item) => item.planTitle)).toEqual(["Grandma June's 80th"]);
       // The example's own screen still has its notes.
       const hub = briefing.plans.find((plan) => plan.planId === example.plan.id);
-      expect(hub?.items.map((item) => item.ruleId).sort()).toEqual(["D1", "D11", "D18", "H2", "H6"]);
+      expect(hub?.items.map((item) => item.ruleId).sort()).toEqual(["D1", "D11", "D18", "H2", "H6", "P6"]);
       expect(hub?.items.every((item) => item.example && item.section !== "needs_you")).toBe(true);
       expect(hub?.allClear).toBeNull();
     }
@@ -107,7 +108,7 @@ describe("the example plan, 23 days out, with no live signals", () => {
     expect(marked.putAway.filter((item) => item.planId === example.plan.id)).toEqual([]);
     // An archived plan of her own does not count as "a plan of her own".
     const archived: PlanData = { ...own, plan: { ...own.plan, archivedAt: NOW } };
-    expect(buildBriefing({ now: NOW, plans: [{ data: example }, { data: archived }], airports: airportByIata }).counts).toEqual({ open: 5, needsYou: 0 });
+    expect(buildBriefing({ now: NOW, plans: [{ data: example }, { data: archived }], airports: airportByIata }).counts).toEqual({ open: 6, needsYou: 0 });
   });
 
   it("the example is never 'today', even on its first day", () => {
@@ -198,10 +199,10 @@ describe("the example plan, 23 days out, with no live signals", () => {
     expect(byRule(briefing, "W1")).toMatchObject({
       severity: "info",
       section: "good_to_know",
-      headline: "Orlando in mid-December: typically 72° / 52°, rain on about 2 days in 9.",
+      headline: "Orlando is usually about 72° by day in mid-December.",
       source: { name: "Open-Meteo", credit: "Weather data by Open-Meteo.com" },
     });
-    expect(all(briefing)).toHaveLength(6);
+    expect(all(briefing)).toHaveLength(7);
     expect(briefing.credits).toEqual([{ text: "Weather data by Open-Meteo.com", url: "https://open-meteo.com/" }]);
   });
 
@@ -221,7 +222,7 @@ describe("the example plan, 23 days out, with no live signals", () => {
       airportStatus: answered(delays, NOW),
     };
     const briefing = build(signals);
-    expect(all(briefing).map((item) => item.ruleId).sort()).toEqual(["D1", "D11", "D18", "H2", "H6"]);
+    expect(all(briefing).map((item) => item.ruleId).sort()).toEqual(["D1", "D11", "D18", "H2", "H6", "P6"]);
     expect(all(briefing).some((item) => item.category === "airport" || item.category === "weather")).toBe(false);
     const text = all(briefing).map((item) => item.headline).join("\n");
     expect(text).not.toMatch(/watch|warning|delay|held|FAA/i);
@@ -257,8 +258,13 @@ describe("the example plan, 23 days out, with no live signals", () => {
 describe("the same plan as its day comes", () => {
   it("fills in the way the horizon matrix says", () => {
     const rulesAt = (now: string) => all(build(undefined, example, new Date(now))).map((item) => item.ruleId).sort();
-    // Twelve days out: the car is past its last day; the groceries can be ordered; the airport pickup wants a driver.
-    expect(rulesAt("2026-12-13T15:00:00Z")).toEqual(expect.arrayContaining(["A10", "D1", "D14", "D3", "D5", "H2", "H6"]));
+    // Twelve days out: the car is past its last day; the groceries can be ordered.
+    const twelveOut = rulesAt("2026-12-13T15:00:00Z");
+    expect(twelveOut).toEqual(expect.arrayContaining(["A10", "D1", "D5", "H2", "H6"]));
+    // The example opens with most of its stars lit (finding D2): its rides are settled and
+    // its starting to-dos are ticked, so nothing chases a driver or a late chore.
+    expect(twelveOut).not.toContain("D3");
+    expect(twelveOut).not.toContain("D14");
     // The evening before: check-in and when to leave, for the organizer's own flight only.
     const eve = all(build(undefined, example, new Date("2026-12-18T20:00:00Z")));
     expect(eve.filter((item) => item.ruleId === "A8").map((item) => item.headline)).toEqual(["Check-in is open for DL 1482."]);

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { schema } from "@/db";
 import { createTestDb, type TestDb } from "@/db/testing";
 import { eq } from "drizzle-orm";
-import { cached, invalidateCached, peekCached, pruneCached } from "./cache";
+import { cached, invalidateCached, isStampedAhead, peekCached, pruneCached } from "./cache";
 
 let t: TestDb;
 beforeAll(async () => {
@@ -347,6 +347,63 @@ describe("a refresh that fails", () => {
     const result = await cached(key, MINUTE, fails, { now: at(10 * MINUTE) });
     expect(result).toEqual({ ok: true, data: { v: "newer" }, fetchedAt: at(3 * MINUTE), stale: true });
     expect(await peekCached(key)).toMatchObject({ data: { v: "newer" }, fetchedAt: at(3 * MINUTE), ok: false, expiresAt: at(11 * MINUTE) });
+  });
+});
+
+// Finding P20: outside production a page can be looked at "as if it were Dec 21" (the
+// etoile_now cookie), and that pretend time reaches the providers. What it stores is stamped
+// three weeks ahead, and was served to everyone as fresh until that day really came.
+describe("a copy stored by a clock that was ahead", () => {
+  const DAY = 24 * 60 * MINUTE;
+  const later = at(22 * DAY);
+
+  it("is not served as fresh: the next reader on the real clock fetches again", async () => {
+    const key = "ahead:faa";
+    await cached(key, MINUTE, async () => ({ checked: "Dec 21" }), { now: later });
+    expect(await peekCached(key)).toMatchObject({ fetchedAt: later, ok: true });
+
+    const fetcher = vi.fn(async () => ({ checked: "today" }));
+    const result = await cached(key, MINUTE, fetcher, { now: at(0) });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ ok: true, data: { checked: "today" }, fetchedAt: at(0), stale: false });
+    // And it is today's copy that is kept, with today's times.
+    expect(await peekCached(key)).toMatchObject({ data: { checked: "today" }, fetchedAt: at(0), expiresAt: at(MINUTE), ok: true });
+  });
+
+  it("is only ever the last good value, said as stale, while the source is down, and the source is not hammered", async () => {
+    const key = "ahead:down";
+    await cached(key, MINUTE, async () => "from Dec 21", { now: later });
+    const failing = vi.fn(async (): Promise<string> => {
+      throw new Error("503");
+    });
+    expect(await cached(key, MINUTE, failing, { now: at(0) })).toMatchObject({ ok: true, data: "from Dec 21", stale: true });
+    expect(await cached(key, MINUTE, failing, { now: at(30_000) })).toMatchObject({ ok: true, data: "from Dec 21", stale: true });
+    expect(failing).toHaveBeenCalledTimes(1);
+    // Once the wait is over the source is asked again, and a good answer replaces the copy.
+    expect(await cached(key, MINUTE, async () => "today", { now: at(2 * MINUTE) })).toEqual({ ok: true, data: "today", fetchedAt: at(2 * MINUTE), stale: false });
+  });
+
+  it("a note of a failure made by that clock does not keep the source from being asked", async () => {
+    const key = "ahead:failed";
+    const failing = async (): Promise<string> => {
+      throw new Error("down on Dec 21");
+    };
+    expect((await cached(key, 5 * MINUTE, failing, { now: later })).ok).toBe(false);
+    // "Try again in a minute", written on Dec 21, would otherwise read "failed recently" for three weeks.
+    const fetcher = vi.fn(async () => "works");
+    expect(await cached(key, 5 * MINUTE, fetcher, { now: at(0) })).toMatchObject({ ok: true, data: "works", stale: false });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("two servers whose clocks differ by a little still share one copy", async () => {
+    const key = "ahead:skew";
+    await cached(key, 10 * MINUTE, async () => "one copy", { now: at(2 * MINUTE) });
+    const fetcher = vi.fn(async () => "a second fetch");
+    expect(await cached(key, 10 * MINUTE, fetcher, { now: at(0) })).toEqual({ ok: true, data: "one copy", fetchedAt: at(2 * MINUTE), stale: false });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(isStampedAhead(at(5 * MINUTE), at(0))).toBe(false);
+    expect(isStampedAhead(at(5 * MINUTE + 1), at(0))).toBe(true);
+    expect(isStampedAhead(at(-22 * DAY), at(0))).toBe(false);
   });
 });
 

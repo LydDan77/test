@@ -12,7 +12,7 @@
 // the shared save step like any booking, which is why this spec knows their forms too.
 
 import type { Booking } from "@/db/schema";
-import { codeFields, dayText, datesNeedACheck, fieldsByKey, formatMoney, localParts, moneyText, peopleChoices, readCode, readDate, readPeople, readPrice, upperFirst } from "@/features/booking/kinds/shared";
+import { bookedPrice, codeFields, dayText, datesNeedACheck, fieldsByKey, formatMoney, localParts, peopleChoices, priceValues, readCode, readDate, readPeople, readPrice, upperFirst } from "@/features/booking/kinds/shared";
 import type { FlowContext, FlowTarget, FormSpec, FormValues, KindSpec, Moment, RowSpec } from "@/features/booking/types";
 import { hasAddress, oneLine, placeAt } from "@/features/stay/address";
 import { providerName, type FoodQuery } from "@/lib/booking";
@@ -166,7 +166,7 @@ function deliveryForm(target: FlowTarget | null, booking: Booking | null, ctx: F
       date: start.date,
       start: start.time,
       end,
-      price: settled?.priceAmount != null && settled.priceCurrency ? moneyText({ amount: settled.priceAmount, currency: settled.priceCurrency }) : "",
+      ...priceValues(bookedPrice(settled)),
       mealType: type,
       site: "",
     },
@@ -190,6 +190,15 @@ export const foodSpec: KindSpec<"meal"> = {
     if (!query.date) return { title: `When do you want ${what}?`, lead: target.search.missing[0] ?? "Pick the day and we’ll fill in the rest." };
     const place = query.deliverToPlace;
     const timed = ctx.view.booking.meal.proposals.some((proposal) => proposal.query.date === query.date && proposal.fields.some((field) => field.key === "when" && /land|flight/.test(field.because ?? "")));
+    // Nobody takes the order yet: the screen says it is planned, never "Ready to order" over
+    // "Ordering opens Sat Dec 12" (finding F34).
+    const opensOn = target.actBy.opensOn;
+    if (opensOn && compareDates(opensOn, ctx.view.today) > 0) {
+      return {
+        title: `${upperFirst(what)} for ${nightWords(query.date, ctx.view)} ${thing(query.mealType).plural ? "are" : "is"} planned.`,
+        lead: place ? `It goes to ${place.name}${timed ? ", timed for after you land" : ""}. Nothing to order until the window opens.` : "Add where you’re staying and the address fills in. Nothing to order until the window opens.",
+      };
+    }
     return {
       title: `Ready to order ${what} for ${nightWords(query.date, ctx.view)}.`,
       lead: place
@@ -207,7 +216,7 @@ export const foodSpec: KindSpec<"meal"> = {
     const { actBy } = target;
     if (actBy.passed || !actBy.line) return null;
     // Nobody takes the order yet: it waits as planned, and Heads up says when the window opens.
-    if (actBy.opensOn && compareDates(actBy.opensOn, ctx.view.today) > 0) return `Ordering opens ${formatDate(actBy.opensOn, { weekday: true })}. We’ll remind you in Heads up.`;
+    if (actBy.opensOn && compareDates(actBy.opensOn, ctx.view.today) > 0) return `Ordering opens ${formatDate(actBy.opensOn, { weekday: true })}. Heads up will say when.`;
     return `${actBy.line}.`;
   },
 
@@ -301,7 +310,7 @@ export const foodSpec: KindSpec<"meal"> = {
         values.start = found.windowStart;
         values.end = found.windowEnd ?? "";
       } else if (values.start) unsure.push("start");
-      if (found.total) values.price = moneyText(found.total);
+      if (found.total) Object.assign(values, priceValues(found.total));
       if (found.mealType) values.mealType = found.mealType;
       if (found.provider) values.site = found.provider;
       if (datesNeedACheck(parsed.warnings) && values.date && !unsure.includes("date")) unsure.push("date");

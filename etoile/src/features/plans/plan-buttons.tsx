@@ -77,16 +77,17 @@ export function PutAwayButton({ planId, kind = "soft", size = "mid", block, chil
   );
 }
 
-/** "Make a copy": the same plan again, with no dates, and straight to it. */
+/** "Make a copy": the same plan again, with no dates, and straight to the question of what to call it (finding F49). */
 export function CopyPlanButton({ planId, kind = "soft", size = "mid", block, children = "Make a copy" }: Look & { planId: string; children?: ReactNode }) {
   const router = useRouter();
   const [gone, setGone] = useState(false);
   const [state, formAction, pending] = useActionState<PlanResult | null, FormData>(async (prev, formData) => {
     const result = await duplicatePlan(prev, formData);
     if (result.ok) {
-      // The button stays busy until the copy's own screen is showing.
+      // The button stays busy until the copy is showing. It opens on its name: a copy is
+      // called "…, next time" only until she says what it is.
       setGone(true);
-      router.push(`/plans/${result.planId}` as Route);
+      router.push(`/plans/${result.planId}/settings?change=name` as Route);
     }
     return result;
   }, null);

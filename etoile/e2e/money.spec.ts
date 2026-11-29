@@ -53,7 +53,11 @@ async function makeNewPlan(page: Page, kind: "template=family_event" | "template
   /** Presses the step's button until the next question shows (the first press can land before the page's scripts have). */
   const goTo = (step: number) =>
     expect(async () => {
-      await next.click();
+      // A place typed and not chosen from the list: when the place search answers, the flow
+      // asks "Which one?" before it goes on. As typed is enough for these tests.
+      const asTyped = page.getByRole("button", { name: /^Use “.+” as typed/ });
+      if (await asTyped.isVisible()) await asTyped.click();
+      else await next.click();
       await expect(form.locator(`[data-step="${step}"]`)).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
   // Where: typed as it is, without choosing from the list (the place search is an outside service).
@@ -347,6 +351,19 @@ test("a trip splits by person, and the example plan says where it stands in sums
   await expect(settle.getByRole("heading", { name: /^Dana and Chris owe you \$1,410\.4\d\.$/ })).toBeVisible();
   // A planned amount is there, set apart in words.
   await expect(section(page, "Costs").getByRole("link", { name: /^Heron & Oak Catering, \$362\. You’ll pay/ })).toContainText("Not paid yet");
+  // The count beside the heading has its noun: "5 costs", never a bare "5" (A22).
+  await expect(section(page, "Costs").getByText("5 costs", { exact: true })).toBeVisible();
+  // On a computer Money keeps the rail and the wide column; adding a cost is a guided step (D13).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(shown(page.locator("main"))).toHaveAttribute("data-layout", "list");
+  await expect(page.locator("nav[data-shell-nav]")).toBeVisible();
+  expect(Math.round((await shown(page.locator("main [class*=rounded-card]")).first().boundingBox())!.width)).toBe(720);
+  await page.goto(`${example}/money/add`);
+  await expect(shown(page.locator("main"))).toHaveAttribute("data-layout", "step");
+  await expect(page.locator("nav[data-shell-nav]")).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${example}/money`);
+  await expect(title(page)).toHaveText("$4,642 so far.");
   // The trip's Money tile says the same total, beside what is left of the budget.
   await page.goto(example);
   await expect(shown(page.locator(`a[href="${example}/money"]`))).toContainText("$4,642 so far");

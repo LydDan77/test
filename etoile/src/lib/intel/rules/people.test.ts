@@ -230,3 +230,56 @@ describe("someone says they can't make it (decision 9, finding F4)", () => {
     expect(note).toMatchObject({ severity: "info", headline: "Dana and Chris can't make it.", detail: "2 to-dos are yours again. Nobody is bringing the pecan pie now.", action: { label: "Open the trip", href: `/plans/${plan.id}` } });
   });
 });
+
+describe("what her guests told the page (finding F44)", () => {
+  const NOW = "2027-02-10T17:00:00Z";
+  const withSite = (people: (g: ReturnType<typeof gathering>) => PlanData["people"], questions: NonNullable<PlanData["site"]>["rsvpQuestions"] = []) => {
+    const g = gathering();
+    const site = makeSite(g.plan.id, { status: "published", rsvpQuestions: questions });
+    return { g, data: makePlanData({ plan: g.plan, parties: [g.hosts, g.guests], people: people(g), site }) };
+  };
+  const fromGuests = (data: PlanData) => run(data, NOW).filter((item) => ["P5", "P6", "P7"].includes(item.ruleId));
+
+  it("is quiet when nobody has said anything", () => {
+    const { data } = withSite((g) => [g.lydia, g.dana, g.chris]);
+    expect(fromGuests(data)).toEqual([]);
+  });
+
+  it("a reply typed under a name is hers to check, and comes back when another arrives", () => {
+    const { g, data } = withSite((g) => [g.lydia, { ...g.dana, rsvpStatus: "yes", needsHostConfirmation: true }, g.chris]);
+    const [one] = fromGuests(data);
+    expect(one).toMatchObject({
+      ruleId: "P5",
+      subject: "replies-to-check",
+      severity: "caution",
+      headline: "Dana's reply was typed on the page under their name.",
+      detail: "It did not come from their own link. Check with them before you count on it.",
+      action: { label: "Check the reply", href: `/plans/${g.plan.id}/people`, external: false },
+      bucket: { rank: 1 },
+    });
+    const both = { ...data, people: data.people.map((person) => (person.role === "organizer" ? person : { ...person, needsHostConfirmation: true })) };
+    const [two] = fromGuests(both);
+    expect(two).toMatchObject({ headline: "2 replies were typed on the page under a name.", action: { label: "Check the replies" }, bucket: { rank: 2 } });
+  });
+
+  it("a note a guest left her is quoted, once, and a different note is a different item", () => {
+    const { g, data } = withSite((g) => [g.lydia, { ...g.dana, rsvpStatus: "yes", messageToHost: "  We'll bring the high chair, and Chris can drive.  " }, g.chris]);
+    const [note] = fromGuests(data);
+    expect(note).toMatchObject({ ruleId: "P6", severity: "info", headline: "Dana left you a note.", detail: "“We'll bring the high chair, and Chris can drive.”", action: { label: "See who's coming", href: `/plans/${g.plan.id}/people` } });
+    const changed = { ...data, people: data.people.map((person) => (person.messageToHost ? { ...person, messageToHost: "Running late on Friday." } : person)) };
+    expect(fromGuests(changed)[0].subject).not.toBe(note.subject);
+    // The organizer's own words are not a note from a guest.
+    const hers = { ...data, people: data.people.map((person) => (person.role === "organizer" ? { ...person, messageToHost: "Note to self" } : { ...person, messageToHost: null })) };
+    expect(fromGuests(hers)).toEqual([]);
+  });
+
+  it("the answers to her own question are counted by household, on the Heads up tab only", () => {
+    const question = { id: "q-bring", label: "What will you bring?", type: "text" as const, required: false };
+    const { data } = withSite((g) => [g.lydia, { ...g.dana, rsvpAnswers: { "q-bring": "Pie" } }, { ...g.chris, rsvpAnswers: { "q-bring": "Pie" } }], [question]);
+    const [answers] = fromGuests(data);
+    expect(answers).toMatchObject({ ruleId: "P7", subject: "answers:q-bring", headline: "1 household has answered “What will you bring?”", detail: "Dana: Pie.", action: { label: "See the answers" }, showOnHome: false, bucket: { rank: 1 } });
+    // A question nobody has answered says nothing.
+    const { data: silent } = withSite((g) => [g.lydia, g.dana, g.chris], [question]);
+    expect(fromGuests(silent)).toEqual([]);
+  });
+});

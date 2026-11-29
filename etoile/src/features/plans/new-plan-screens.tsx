@@ -100,10 +100,10 @@ const COPY: Record<"family_event" | "trip" | "work_travel" | "work_event", Copy>
   family_event: {
     tool: "A family get-together",
     icon: House,
-    where: { title: "Where is everyone getting together?", lead: "A city is enough. A name works too, like Grandma’s lake house." },
+    where: { title: "Where is everyone getting together?", lead: "A city is enough. A name of your own works too, like Grandma’s lake house." },
     when: { title: "When is it?", lead: "The first day and the last. You can change them later." },
     who: { title: "Who’s coming?", lead: "A rough number is fine. Names help us sort everyone into households." },
-    words: { ...FIELDS, example: "Orlando" },
+    words: { ...FIELDS, example: "Orlando", nextWho: "Next: who’s coming" },
   },
   trip: {
     tool: "A trip",
@@ -111,7 +111,8 @@ const COPY: Record<"family_event" | "trip" | "work_travel" | "work_event", Copy>
     where: { title: "Where are you going?", lead: "A city is enough. You can add more later." },
     when: { title: "When are you going?", lead: "The day you leave and the day you come home." },
     who: { title: "Who’s going?", lead: "A rough number is fine. Add names now or later." },
-    words: { ...FIELDS, example: "Lisbon" },
+    // the button says what the next screen asks: "Who’s going?"
+    words: { ...FIELDS, example: "Lisbon", nextWho: "Next: who’s going" },
   },
   work_travel: {
     tool: "Work travel",
@@ -119,7 +120,7 @@ const COPY: Record<"family_event" | "trip" | "work_travel" | "work_event", Copy>
     where: { title: "Where are you headed?", lead: "The city you will be working in." },
     when: { title: "When are you away?", lead: "The day you leave and the day you come home." },
     who: { title: "Who’s traveling?", lead: "Just you is fine. Add colleagues if you are booking for them too." },
-    words: { ...FIELDS, example: "Chicago" },
+    words: { ...FIELDS, example: "Chicago", nextWho: "Next: who’s traveling" },
   },
   work_event: {
     tool: "A work event",
@@ -127,7 +128,7 @@ const COPY: Record<"family_event" | "trip" | "work_travel" | "work_event", Copy>
     where: { title: "Where is it happening?", lead: "The city is enough for now. The venue can come later." },
     when: { title: "When is it?", lead: "The first day and the last." },
     who: { title: "Who’s coming?", lead: "A rough number is fine. Paste the list if you have it." },
-    words: { ...FIELDS, example: "Austin" },
+    words: { ...FIELDS, example: "Austin", nextWho: "Next: who’s coming" },
   },
 };
 
@@ -145,7 +146,8 @@ export function NewPlanSteps({
 }: {
   template: PlanTemplate;
   workMode: WorkMode | null;
-  home: { name: string; tz: string };
+  /** `known` is false while her home is only the guess made from her phone's clock (decision 12). */
+  home: { name: string; tz: string; known: boolean };
   today: string;
   defaultPeople: number;
 }) {

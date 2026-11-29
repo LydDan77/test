@@ -9,7 +9,7 @@ export async function GET(_request: Request, { params }: RouteContext<"/[slug]/c
   const { slug } = await params;
   const now = new Date();
   const loaded = await loadSharePage(slug, undefined, { now });
-  if (loaded.state !== "open") return new Response("This page isn’t available.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" } });
+  if (loaded.state !== "open") return new Response("This page isn’t available.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "private, no-store", "x-robots-tag": "noindex" } });
   return new Response(calendarFile(loaded.page, await requestOrigin(), now), {
     headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="${slug}.ics"`, "cache-control": "private, no-store", "x-robots-tag": "noindex" },
   });

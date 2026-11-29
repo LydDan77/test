@@ -2,7 +2,7 @@
 // with when to leave home. The leave-by time is worked backward from the flight, and the
 // arithmetic comes back as plain steps so the screen can show it:
 //
-//   "Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive."
+//   "Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive, 5 minutes to spare."
 //
 // Leave-by = departure − airport time − (drive × road factor) − a few spare minutes, rounded
 // down to five minutes (product spec 10.5). The drive time and the airport time are inputs:
@@ -55,7 +55,7 @@ export type LeaveBy = {
   label: string;
   /** The arithmetic, top to bottom: the flight, the airport time, the drive, the spare minutes. */
   steps: LeaveByStep[];
-  /** "Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive." */
+  /** "Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive, 5 minutes to spare." */
   sentence: string;
 };
 
@@ -63,7 +63,7 @@ export type LeaveBy = {
  * When to leave for a flight, with its arithmetic.
  *
  *   leaveBy({ at: "2026-12-19T14:10:00Z", tz: "America/Los_Angeles" }, { driveMinutes: 25 }).sentence
- *   // "Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive."
+ *   // "Leave by about 3:40 AM: 6:10 AM flight, 2 hours at the airport, 25 minutes' drive, 5 minutes to spare."
  *
  * `departs` is the flight's departure in the origin airport's zone; the result is in that zone.
  */
@@ -107,7 +107,8 @@ export function leaveBy(
     timeText,
     label: options.fromHome === false ? "Leave for the airport by" : "Leave home by",
     steps,
-    sentence: `Leave by about ${timeText}: ${clockText(departs.at, tz, wording)} flight, ${durationWords(lead)} at the airport, ${driveLabel}.`,
+    // Every minute that is taken off is named, so the sentence adds up to the time it gives (finding P8).
+    sentence: `Leave by about ${timeText}: ${clockText(departs.at, tz, wording)} flight, ${durationWords(lead)} at the airport, ${driveLabel}${cushion > 0 ? `, ${durationWords(cushion)} to spare` : ""}.`,
   };
 }
 

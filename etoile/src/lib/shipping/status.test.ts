@@ -46,8 +46,9 @@ describe("the tile line", () => {
     expect(at("2026-12-23", parcels("picked_up", "delivered")).line).toBe("1 box picked up, 1 delivered");
   });
 
-  it("says 'due' once the day has passed, and leaves dates out when it has none", () => {
-    expect(at("2026-12-22", parcels("shipped")).line).toBe("1 box on its way, due Dec 21");
+  it("says when it should have arrived once the day has passed (never 'due'), and leaves dates out when it has none", () => {
+    expect(at("2026-12-22", parcels("shipped")).line).toBe("1 box on its way, should have arrived Dec 21");
+    expect(at("2026-12-22", parcels("shipped")).line).not.toMatch(/\bdue\b/);
     expect(at("2026-12-21", parcels("shipped")).line).toBe("1 box on its way, arrives Dec 21");
     expect(shipmentStatus({ parcels: parcels("shipped"), today: "2026-12-12" }).line).toBe("1 box on its way");
     expect(shipmentStatus({ parcels: [], today: "2026-12-12" }).line).toBe("1 box to send");

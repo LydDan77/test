@@ -9,13 +9,15 @@ import "server-only";
 //   sky.coming      // before the first trip is over: the plan that will be the first
 //
 //   const picture = await loadKeepsake(user, planId, { now });    // one plan's picture, for its owner
+//   const { trips, total } = await loadKept(user, { now });       // every kept trip, and the one count of them
 //
 // Both read the database and nothing outside it, so call them inside <Suspense>, after
 // requireUser(). Everything about a plan comes from its plan view, the same wiring its own
 // screens use; what is kept and what is offered afterwards is worked out in ./keep.
 
+import { cache } from "react";
 import { findPlanData, listPlans, type PlanListItem } from "@/features/plans/queries";
-import { planViewFrom } from "@/features/plans/view";
+import { planViewFrom, type PlanViewer } from "@/features/plans/view";
 import type { SessionUser } from "@/lib/auth";
 import type { PlanData } from "@/lib/plan-data";
 import { skyPlace, type SkyPlace } from "@/lib/sky";
@@ -45,7 +47,7 @@ export type YourSkyData = {
   coming: Pick<PlanListItem, "id" | "title" | "daysToGo"> | null;
 };
 
-async function readAll(user: Viewer, plans: readonly PlanListItem[]): Promise<PlanData[]> {
+async function readAll(user: Pick<Viewer, "id">, plans: readonly PlanListItem[]): Promise<PlanData[]> {
   const found: PlanData[] = [];
   for (let start = 0; start < plans.length; start += BATCH) {
     const batch = await Promise.all(plans.slice(start, start + BATCH).map((plan) => findPlanData(user, plan.id)));
@@ -54,10 +56,55 @@ async function readAll(user: Viewer, plans: readonly PlanListItem[]): Promise<Pl
   return found;
 }
 
+/** Her finished plans, newest first. The made-up example is never one of them (decision 1). */
+function finishedPlans(list: readonly PlanListItem[]): PlanListItem[] {
+  return list.filter((plan) => plan.status === "past" && !plan.isExample).sort((a, b) => (b.endDate ?? b.startDate ?? "").localeCompare(a.endDate ?? a.startDate ?? ""));
+}
+
+/**
+ * Every trip that is kept, newest first, and how many that is: the one count that Home, Trips,
+ * You and Your sky all say (finding T12: "Four in your sky", "Four trips so far" and "That
+ * makes three" were three different sets). A finished plan in which nothing was done keeps
+ * nothing and is not counted anywhere.
+ *
+ *   const { trips, total } = await loadKept(user, { now });
+ *
+ * Each finished plan is read in full to know whether it kept anything (at most
+ * YOUR_SKY_LIMIT of them; any beyond that are counted as kept, unseen).
+ */
+export function loadKept(user: PlanViewer, options: { now: Date }): Promise<KeptTrips> {
+  // A screen asks twice (its sentence, and its strip): within one request the plans are read once.
+  const asked = keptThisRequest();
+  const key = `${user.id}@${options.now.getTime()}`;
+  let answer = asked.get(key);
+  if (!answer) {
+    answer = readKept(user, options.now);
+    asked.set(key, answer);
+  }
+  return answer;
+}
+
+export type KeptTrips = { trips: KeptPlan[]; total: number; notShown: number };
+
+/** What loadKept() has been asked in this request. (Outside a request, as in a test, nothing is remembered.) */
+const keptThisRequest = cache(() => new Map<string, Promise<KeptTrips>>());
+
+async function readKept(user: PlanViewer, now: Date): Promise<KeptTrips> {
+  const past = finishedPlans(await listPlans(user, { now }));
+  const rows = await readAll(user, past.slice(0, YOUR_SKY_LIMIT));
+  const trips: KeptPlan[] = [];
+  for (const data of rows) {
+    const kept = keptFrom(planViewFrom(data, user, { now }));
+    if (kept) trips.push(kept); // nothing was done: there is no picture to keep
+  }
+  const notShown = Math.max(0, past.length - YOUR_SKY_LIMIT);
+  return { trips, total: trips.length + notShown, notShown };
+}
+
 export async function loadYourSky(user: Viewer, options: { now: Date; limit?: number }): Promise<YourSkyData> {
   const { now, limit = YOUR_SKY_LIMIT } = options;
   const list = await listPlans(user, { now });
-  const past = list.filter((plan) => plan.status === "past").sort((a, b) => (b.endDate ?? b.startDate ?? "").localeCompare(a.endDate ?? a.startDate ?? ""));
+  const past = finishedPlans(list);
   const rows = await readAll(user, past.slice(0, limit));
 
   let newest: Keepsake | null = null;
@@ -75,7 +122,8 @@ export async function loadYourSky(user: Viewer, options: { now: Date; limit?: nu
   }
   const shown = (newest ? 1 : 0) + earlier.length;
   const notShown = Math.max(0, past.length - rows.length);
-  const coming = list.find((plan) => plan.status === "in_progress" || plan.status === "upcoming") ?? null;
+  // What will be the first: a plan of her own that is under way or coming up. Never the example.
+  const coming = list.find((plan) => !plan.isExample && (plan.status === "in_progress" || plan.status === "upcoming")) ?? null;
   return {
     home: skyPlace(user.home),
     newest,

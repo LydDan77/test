@@ -1,6 +1,6 @@
 import "server-only";
 
-import { cached, invalidateCached, peekCached } from "@/lib/cache";
+import { cached, invalidateCached, isStampedAhead, peekCached } from "@/lib/cache";
 
 // Leaving a source alone for a while.
 //
@@ -41,6 +41,9 @@ export async function sourcePause(source: PausableSource, now: Date): Promise<So
   try {
     const row = await peekCached<StoredPause>(pauseKey(source));
     if (!row || !row.ok || row.data === null || row.expiresAt.getTime() <= now.getTime()) return null;
+    // A pause noted by a clock that was ahead (a development server looking at another day)
+    // would hold the source back until that day really came (finding P20).
+    if (isStampedAhead(row.fetchedAt, now)) return null;
     // A pause stored before kinds existed was always a rate limit.
     return { kind: row.data.kind === "failing" ? "failing" : "rate_limited", until: row.expiresAt, detail: row.data.reason };
   } catch {

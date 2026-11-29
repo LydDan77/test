@@ -8,28 +8,31 @@ import { FlowScaffold } from "@/components/ui/flow";
 import { ErrorState, Loading, Skeleton, SkeletonRows } from "@/components/ui/states";
 import { loadHomeBase, type HomeClockNow } from "@/features/home/queries";
 import { requireUser, type SessionUser } from "@/lib/auth";
+import { hasCoordinates } from "@/lib/domain";
 import type { CurrentConditionsSignal, SourceResult } from "@/lib/intel/signals";
 import { weatherSourceCredit } from "@/lib/intel/sources";
 import { requestNow } from "@/lib/request";
 import { skyPlace } from "@/lib/sky";
 import { clockOptionsFor, localDateOf } from "@/lib/time";
 import { AddPlace } from "./add-place";
+import { HomeQuestion } from "./home-question";
 import { PlacesBoard, type BoardPlace } from "./places-board";
 import { listClockTrips, listClocks, loadClockReading } from "./queries";
 import { MAX_MANUAL_CLOCKS, planWantsClock, tripForClock, type ClockTrip } from "./rules";
-import { placeRowWords, reasonNow, tripAnswerWords, type PlaceFacts } from "./words";
+import { homeLine, placeRowWords, reasonNow, tripAnswerWords, type PlaceFacts } from "./words";
 
 // The world-clock screen (DESIGN.md section 9, "The world-clock screen"; described in words,
 // not drawn): a screen of its own, reached from any clock on Home and from "Change places".
 //
 //   back · World clock · close
 //   "Your places", and one sentence
+//   "Add a place": a field that lists matching cities, within reach at the top (finding D24)
 //   every place as a full-width clock, in her order, home first: that place's sky this minute
 //     with its weather, the 12-hour time with the 24-hour time beneath, the difference from
 //     home, "Tomorrow" or "Yesterday" where the day differs
-//   under each, on paper: who is there, with Change (a sheet with three answers)
-//   under the last: "Add a place", a field that lists matching cities
-//   "Change the order": the clocks become rows with up, down and Remove
+//   under each, on paper: who is there, with Change (a sheet with three answers). Under the
+//     home clock, while her home is only a guess: "Is Chicago home?" (decision 12)
+//   at the foot, quiet: "Change the order": the clocks become rows with up, down and Remove
 //
 // Who is there comes from the Home view (loadHomeBase), so this screen and Home's four clocks
 // always say the same thing. The weather is asked for every clock here (Home asks for four),
@@ -56,7 +59,9 @@ export function ClocksScreen() {
 function ClocksLoading() {
   return (
     <Loading label="Loading your places" className="mt-5">
-      <Skeleton className="h-[52px] w-full rounded-pill" />
+      {/* the "Add a place" field: its label, then the field itself */}
+      <Skeleton className="h-4 w-24" />
+      <Skeleton className="mt-2 h-14 w-full rounded-chip" />
       {[0, 1].map((index) => (
         <div key={index} aria-hidden="true" className="mt-5">
           <Skeleton className="h-[15rem] w-full rounded-card" />
@@ -119,13 +124,11 @@ async function WeatherCredit({ readings }: { readings: readonly Promise<Reading>
   return (
     <div className="mt-5 text-center">
       <FinePrint>
-        {[...credits.values()].map((credit, index) => (
-          <span key={credit.url}>
-            {index > 0 ? " · " : null}
-            <a href={credit.url} target="_blank" rel="noopener noreferrer">
-              {credit.text}
-            </a>
-          </span>
+        {[...credits.values()].map((credit) => (
+          // one to a line: each is a link of its own, 44 tall (finding A16)
+          <a key={credit.url} href={credit.url} target="_blank" rel="noopener noreferrer" className="mx-auto flex min-h-11 w-fit items-center">
+            {credit.text}
+          </a>
         ))}
       </FinePrint>
     </div>
@@ -169,8 +172,9 @@ async function Places() {
       who: clock.who?.line ?? null,
       trip: trip ? { title: trip.title, over: !planWantsClock(trip, today) } : null,
     };
-    // The line on the sky, exactly as Home's clock has it.
-    const who = clock.who?.line ?? (clock.isHome && clocks.length === 1 ? "You’re here" : null);
+    // The line on the sky, exactly as Home's clock has it. Her own clock always has one (finding
+    // D9): "You're here", or, while home is only a guess from her phone's clock, the question.
+    const who = clock.who?.line ?? (clock.isHome ? homeLine(user.home) : null);
     const plain = <Pane clock={clock} user={user} now={now} who={who} reading={null} />;
     return {
       id: clock.id,
@@ -182,6 +186,8 @@ async function Places() {
       row: placeRowWords(facts),
       now: reasonNow(facts),
       trip: { ...tripAnswerWords(facts), title: trip?.title ?? null },
+      // Her home is asked, never assumed: the guess is confirmed, or changed, in one tap from here.
+      ask: clock.isHome && !hasCoordinates(user.home) ? <HomeQuestion guess={user.home.name} /> : undefined,
       pane: user.clockShowsWeather ? (
         <Suspense fallback={plain}>
           <PaneWithWeather clock={clock} user={user} now={now} who={who} reading={readings[index]} />
@@ -195,8 +201,8 @@ async function Places() {
   const byHand = clocks.filter((clock) => clock.source === "manual" && !clock.isHome).length;
   return (
     <>
-      <PlacesBoard places={places} />
       <AddPlace homeTz={user.home.tz} full={byHand >= MAX_MANUAL_CLOCKS} alone={clocks.length <= 1} />
+      <PlacesBoard places={places} />
       {readings.length > 0 ? (
         <Suspense fallback={null}>
           <WeatherCredit readings={readings} />

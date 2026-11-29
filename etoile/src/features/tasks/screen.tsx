@@ -24,6 +24,8 @@ export function TasksScreen({ screen, startAdding = false }: { screen: ScheduleS
   return (
     <ScheduleFlow
       screen={screen}
+      // A list she ticks through and comes back to: on a computer it keeps the rail, as the schedule does.
+      layout="list"
       title={tasks.sentence.title}
       lead={tasks.sentence.lead ?? undefined}
       action={<AddTask planId={planId} people={tasks.people} page={tasks.page} readers={tasks.readers} startOpen={startAdding} />}
@@ -73,7 +75,7 @@ export function TasksScreen({ screen, startAdding = false }: { screen: ScheduleS
 
       {tasks.done.length > 0 ? (
         <Section aria-labelledby="h-done">
-          <SectionHead id="h-done" title="Done" note={`${tasks.done.length}`} />
+          <SectionHead id="h-done" title="Done" note={`${tasks.done.length} done`} />
           <MoreFold more={tasks.done.length === 1 ? "See the one that’s done" : `See the ${tasks.done.length} that are done`} fewer="Hide what’s done" open={tasks.open === 0 && tasks.bring.length === 0}>
             <RowList as="ul" aria-labelledby="h-done" className="mt-2.5">
               {tasks.done.map((task) => (

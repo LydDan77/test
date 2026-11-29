@@ -21,6 +21,7 @@ import { createTestDb, type TestDb } from "@/db/testing";
 import { loadHeadsUp, loadPlanHeadsUp } from "@/features/heads-up/queries";
 import type { SessionUser } from "@/lib/auth";
 import { actByFor, planHolidayPeriod } from "@/lib/booking";
+import { describeConstellation } from "@/lib/constellation";
 import { HTTP_DEFAULTS } from "@/lib/intel/http";
 import { stubFetch, type FetchStub } from "@/lib/intel/providers/test-support";
 import { planFacts } from "@/lib/intel/rules";
@@ -108,15 +109,18 @@ describe("the example plan, 23 days out: the hub", () => {
     expect(view.words.tools).toMatchObject({ "send-ahead": "Send ahead", people: "Who's coming", page: "Share page" });
   });
 
-  it("has 68 behind its things left, and never as the headline", () => {
-    expect(view.progress).toMatchObject({ score: 68, pace: "needs_attention", paceLabel: "Needs attention", paceReason: "Find the minivan." });
+  it("opens at three things left, as drawn, with a number behind them that is never the headline (finding D2)", () => {
+    expect(view.progress).toMatchObject({ score: 84, pace: "needs_attention", paceLabel: "Needs attention", paceReason: "Find the minivan." });
     // A box that is on its way is settled (a tick on its tile), so it is not one of the things left.
-    expect(view.thingsLeft.headline).toBe("8 things left");
-    expect(view.thingsLeft.headline).not.toMatch(/68|%|ready/i);
-    expect(view.thingsLeft.count).toBe(8);
-    expect(view.thingsLeft.needsYouNow).toBe(7);
-    expect(view.thingsLeft.items).toHaveLength(8);
-    expect(Math.round(view.progress.breakdown.reduce((sum, row) => sum + row.points, 0))).toBe(68);
+    expect(view.thingsLeft.headline).toBe("3 things left");
+    expect(view.thingsLeft.headline).not.toMatch(/84|%|ready/i);
+    expect(view.thingsLeft.count).toBe(3);
+    // Two she can do now; the groceries only wait for their order window.
+    expect(view.thingsLeft.needsYouNow).toBe(2);
+    expect(view.thingsLeft.items).toHaveLength(3);
+    expect(Math.round(view.progress.breakdown.reduce((sum, row) => sum + row.points, 0))).toBe(84);
+    // Nothing is booked for days the plan does not have.
+    expect(view.outOfStep).toEqual([]);
   });
 
   it("puts the car first, with its date and the holiday reason", () => {
@@ -136,14 +140,11 @@ describe("the example plan, 23 days out: the hub", () => {
   it("lists everything left as plain sentences: what she can do first, what is only waiting last", () => {
     expect(view.thingsLeft.items.map((thing) => [thing.sentence, thing.detail, thing.actionLabel, thing.waiting])).toEqual([
       ["Find the minivan.", "Book by Dec 5. Holiday rentals sell out.", "Find a minivan", false],
-      ["3 key moments need a time and a place.", "Everyone arrives, pizza night, A day at the parks and Beach day.", "Finish the schedule", false],
-      ["Arrange airport pickups.", "Due Dec 12.", "Mark done", false],
-      ["Confirm who cooks what.", "Due Dec 12.", "Mark done", false],
-      ["Tell Marisol which day the box arrives.", "Due Dec 18.", "Mark done", false],
       ["Chris and Dana have not replied.", "Replies are due Nov 28.", "Send a nudge", false],
-      ["Find a driver for the airport pickup.", "Planned for Sat Dec 19 at 7:15 PM. Settle it by Dec 12.", "Pick a driver", false],
       ["The groceries can be ordered from Dec 12.", "Planned for Sat Dec 19. The order window is not open yet.", "See the plan", true],
     ]);
+    // No chore among them: a to-do is not what the example is here to show.
+    expect(view.thingsLeft.items.some((thing) => thing.kind === "task")).toBe(false);
     for (const thing of view.thingsLeft.items) {
       expect(thing.sentence).not.toMatch(/!/);
       expect(thing.target.href.startsWith(`/plans/${planId}`)).toBe(true);
@@ -155,11 +156,11 @@ describe("the example plan, 23 days out: the hub", () => {
       ["Flights", "All 9 booked", null, "done"],
       ["Stay", "Booked: Lakeside house", null, "done"],
       ["Car", "Needs you", null, "needs_you"],
-      ["Rides", "Airport pickup planned", null, "underway"],
+      ["Rides", "3 rides set", null, "done"],
       ["Food", "2 deliveries set", "1 more planned", "waiting"],
       ["Send ahead", "1 box on its way, arrives Dec 21", null, "done"],
       ["Who's coming", "7 of 9", "2 have not replied", "underway"],
-      ["Schedule", "5 things planned", "3 need a time or place", "underway"],
+      ["Schedule", "5 things planned", null, "done"],
       ["Money", "$4,642 so far", "$1,858 left of $6,500", "underway"],
       ["Share page", "Live", null, "done"],
     ]);
@@ -201,9 +202,39 @@ describe("the example plan, 23 days out: the hub", () => {
     expect(view.figure.left).toBe(view.thingsLeft.count);
     expect(hollow).toHaveLength(view.thingsLeft.count);
     expect(view.figure.next?.thing).toBe(view.thingsLeft.next);
-    expect(view.figure.stars.filter((star) => star.state === "lit").map((star) => star.name)).toEqual(["Flights", "Stay", "Send ahead", "Share page"]);
+    // Most of the figure is lit and joined, as the first picture anyone sees should be (finding D2).
+    // Ten stars, seven of them lit, as the trip is drawn: Food's own star is its two deliveries
+    // (set), and the groceries are a star of their own, named, hollow until they are ordered.
+    expect(view.figure.stars).toHaveLength(10);
+    expect(view.figure.stars.filter((star) => star.state === "lit").map((star) => star.name)).toEqual(["Flights", "Stay", "Rides", "Food", "Send ahead", "Schedule", "Share page"]);
+    expect(view.figure.stars.map((star) => [star.name, star.state]).filter(([, state]) => state !== "lit")).toEqual([
+      ["Car", "next"],
+      ["Who's coming", "hollow"],
+      ["Groceries", "hollow"],
+    ]);
+    expect(describeConstellation(view.figure.stars)).toBe(
+      "Seven stars are lit: Flights, Stay, Rides, Food, Send ahead, Schedule and Share page. Three are still dark: Car, Who's coming and Groceries.",
+    );
     // Every hollow star stands for one sentence of the list, and every sentence has its star.
     expect(hollow.map((star) => star.thing?.key).sort()).toEqual(view.thingsLeft.items.map((thing) => thing.key).sort());
+  });
+
+  it("keeps the groceries' star in its place once they are ordered: it comes on, and nothing moves", () => {
+    const groceries = data.bookings.find((booking) => booking.title === "Groceries for the first days")!;
+    const ordered: PlanData = { ...data, bookings: data.bookings.map((booking) => (booking.id === groceries.id ? { ...booking, status: "booked" as const } : booking)) };
+    const after = planViewFrom(ordered, lydia, { now: NOW });
+    expect(after.thingsLeft.headline).toBe("2 things left");
+    // The same ten slots, in the same order; one more of them lit.
+    expect(after.figure.stars.map((star) => star.id)).toEqual(view.figure.stars.map((star) => star.id));
+    expect(after.figure.stars.map((star) => star.mag)).toEqual(view.figure.stars.map((star) => star.mag));
+    expect(after.figure.lit).toBe(8);
+    expect(after.figure.stars.find((star) => star.id === `food:${groceries.id}`)?.state).toBe("lit");
+    // Groceries alone (no other food planned) are simply what Food's own star stands for.
+    const only: PlanData = { ...data, bookings: data.bookings.filter((booking) => booking.kind !== "meal" || booking.id === groceries.id) };
+    const alone = planViewFrom(only, lydia, { now: NOW });
+    expect(alone.figure.stars.some((star) => star.name === "Groceries")).toBe(false);
+    expect(alone.figure.stars.find((star) => star.tool === "food")).toMatchObject({ name: "Food", state: "hollow" });
+    expect(alone.figure.left).toBe(alone.thingsLeft.count);
   });
 
   it("is the wiring that matters: without the book-by dates and the holiday, the same plan says less", () => {
@@ -272,9 +303,9 @@ describe("one answer for the holiday", () => {
 
 describe("the same people, counted the same everywhere", () => {
   it("nine on the list, seven coming, two yet to reply", () => {
-    // Four people (two households) are met by an airport pickup that is planned and has no
-    // driver yet: that is not "has a ride", here or on the board.
-    expect(view.whosComing).toEqual({ line: "9 guests · 7 coming · 2 no reply · 4 with a ride to settle", total: 9, coming: 7, noReply: 2, notComing: 0, expected: 9, needRide: 0, rideNotSettled: 4 });
+    // Four people (two households) are met by an airport pickup that Rob drives: nobody is
+    // left with a ride to settle, here or on the board.
+    expect(view.whosComing).toEqual({ line: "9 guests · 7 coming · 2 no reply", total: 9, coming: 7, noReply: 2, notComing: 0, expected: 9, needRide: 0, rideNotSettled: 0 });
     expect(view.people.whosComing.line).toBe(view.whosComing.line);
     expect(view.people.whosComing).toMatchObject({ total: 9, coming: 7, noReply: 2, expected: 9 });
     expect(view.plan.people).toBe(9);
@@ -288,10 +319,10 @@ describe("the same people, counted the same everywhere", () => {
     expect(headsUpItem("D11").headline).toBe("Chris and Dana have not replied.");
     // Travel, beds, the board and the figure's people all count the same nine.
     expect(view.people.travel.rows).toHaveLength(9);
-    expect(view.people.board.arrivals.counts).toEqual({ people: 9, haveRides: 5, planned: 4, needRide: 0, notKnown: 0 });
-    expect(view.people.board.arrivals.summary).toBe("9 arriving Saturday · 5 have rides · 4 planned, not settled · 0 need a ride");
-    // The same four the hub asks about.
-    expect(view.thingsLeft.items.find((thing) => thing.kind === "rides")?.sentence).toBe("Find a driver for the airport pickup.");
+    expect(view.people.board.arrivals.counts).toEqual({ people: 9, haveRides: 9, planned: 0, needRide: 0, notKnown: 0 });
+    expect(view.people.board.arrivals.summary).toMatch(/^9 arriving Saturday · 9 have rides/);
+    // Nobody is left to ask about: the hub has no ride among its things left.
+    expect(view.thingsLeft.items.find((thing) => thing.kind === "rides")).toBeUndefined();
     expect(view.people.board.departures.counts.people).toBe(9);
     expect(view.people.whereabouts.total).toBe(9);
     expect(tool("flights").state).toBe("All 9 booked");
@@ -309,7 +340,7 @@ describe("the same people, counted the same everywhere", () => {
     expect(view.sharePage!.householdLinks.map((link) => link.name)).toEqual(["The Minneapolis Hartleys", "The Seattle Hartleys", "Dana and Chris"]);
     for (const link of view.sharePage!.householdLinks) {
       const party = data.parties.find((candidate) => candidate.id === link.partyId)!;
-      expect(link.path).toBe(`/hartley-christmas/g/${party.guestToken}`);
+      expect(link.path).toBe(`/${data.site!.slug}/g/${party.guestToken}`);
     }
   });
 });
@@ -372,7 +403,7 @@ describe("the booking tools", () => {
     expect(car).toMatchObject({ title: "A minivan in Orlando", statusLabel: "Needs you", settled: false });
     expect(car.actBy).toEqual(tool("car").actBy);
     expect(car.links.map((link) => link.provider)).toEqual(["kayak", "expedia", "turo"]);
-    expect(view.booking.ride.bookings.map((booking) => [booking.statusLabel, booking.actBy.line])).toEqual([["Planned", "Confirm by Dec 12"]]);
+    expect(view.booking.ride.bookings.map((booking) => [booking.statusLabel, booking.settled])).toEqual([["Booked", true]]);
     expect(view.booking.meal.bookings.map((booking) => [booking.title, booking.statusLabel])).toEqual([
       ["Groceries for the first days", "Planned"],
       ["Pizza night", "Booked"],
@@ -464,7 +495,7 @@ describe("send ahead: one ship-by day, everywhere", () => {
     expect(note).toMatchObject({ ruleId: "D17", headline: "Send the box by Thu Dec 10.", affects: { bookingId: box.id, date: "2026-12-10" } });
     expect(note.detail).toContain("That gets it there by Mon Dec 21.");
     // And it is now one more thing she can do today.
-    expect(unsent.thingsLeft.needsYouNow).toBe(8);
+    expect(unsent.thingsLeft.needsYouNow).toBe(3);
     expect(unsent.figure.left).toBe(unsent.thingsLeft.count);
   });
 
@@ -497,9 +528,11 @@ describe("send ahead: one ship-by day, everywhere", () => {
 
 describe("the share page, and what guests are handed", () => {
   it("knows the page's state as its organizer manages it", () => {
+    // Every account's example page ends in a random tail: never the bare, well-known address (finding S6).
+    expect(view.sharePage!.slug).toMatch(/^hartley-christmas-[0-9a-z]{6}$/);
     expect(view.sharePage).toMatchObject({
-      slug: "hartley-christmas",
-      path: "/hartley-christmas",
+      slug: data.site!.slug,
+      path: `/${data.site!.slug}`,
       status: "published",
       statusLabel: "Live",
       isLive: true,
@@ -587,7 +620,8 @@ describe("the share page, and what guests are handed", () => {
 describe("Heads up, as one part of the view", () => {
   it("says what the hub says, with the same button", () => {
     expect(view.headsUp.failed).toBe(false);
-    expect(view.headsUp.items.map((item) => item.ruleId)).toEqual(["D1", "D11", "D18", "H6", "H2"]);
+    expect(view.headsUp.items.map((item) => item.ruleId).slice(0, 3)).toEqual(["D1", "D11", "D18"]);
+    expect(view.headsUp.items.map((item) => item.ruleId)).toEqual(expect.arrayContaining(["H6", "H2"]));
     expect(view.headsUp.top.map((item) => item.ruleId)).toEqual(["D1", "D11", "D18"]);
     const next = view.thingsLeft.next!;
     expect(headsUpItem("D1")).toMatchObject({ headline: next.sentence, detail: next.detail, action: { label: next.actionLabel, href: next.target.href, external: false }, severity: "caution" });

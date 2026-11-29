@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Things to do" };
 
 export default function ThingsToDoPage({ params, searchParams }: PageProps<"/plans/[planId]/schedule/to-do">) {
   return (
-    <Suspense fallback={<ScheduleLoading label="Loading the things to do" />}>
+    <Suspense fallback={<ScheduleLoading label="Loading the things to do" layout="list" />}>
       <Things params={params} searchParams={searchParams} />
     </Suspense>
   );

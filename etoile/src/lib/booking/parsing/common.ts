@@ -169,30 +169,20 @@ const TOTAL_LABELS = [
   /\bamount\s+(?:paid|charged|due)\b/i,
   /\btotal\b/i,
 ];
-const CURRENCY = "US\\$|CA\\$|C\\$|USD|CAD|EUR|GBP|[$€£]";
-const AMOUNT = new RegExp(`(${CURRENCY})?\\s?(?<![\\d.,])(\\d[\\d.,]*\\d|\\d)(?![\\d]|[.,]\\d)\\s?(USD|CAD|EUR|GBP)?`, "g");
+// The currencies a confirmation is read in, by their code. A trip abroad is paid in the money
+// of the place: a total in yen or euros is kept in yen or euros (findings T2, T3).
+export const CURRENCY_CODES = ["USD", "CAD", "EUR", "GBP", "JPY", "AUD", "NZD", "CHF", "MXN", "SEK", "NOK", "DKK", "ISK", "PLN", "CZK", "HUF", "INR", "CNY", "HKD", "SGD", "KRW", "THB", "BRL", "ZAR", "ILS", "AED", "TRY"] as const;
+const CODES = CURRENCY_CODES.join("|");
+const CURRENCY = `US\\$|CA\\$|C\\$|A\\$|NZ\\$|${CODES}|[$€£¥]`;
+const AMOUNT = new RegExp(`(${CURRENCY})?\\s?(?<![\\d.,])(\\d[\\d.,]*\\d|\\d)(?![\\d]|[.,]\\d)\\s?(${CODES})?`, "g");
+const SIGNS: Readonly<Record<string, string>> = { "US$": "USD", "CA$": "CAD", "C$": "CAD", "A$": "AUD", "NZ$": "NZD", "€": "EUR", "£": "GBP", "¥": "JPY" };
 
 function currencyOf(before: string | undefined, after: string | undefined, fallback: string): string | null {
   const mark = after ?? before;
-  switch (mark) {
-    case "USD":
-    case "US$":
-      return "USD";
-    case "CAD":
-    case "CA$":
-    case "C$":
-      return "CAD";
-    case "EUR":
-    case "€":
-      return "EUR";
-    case "GBP":
-    case "£":
-      return "GBP";
-    case "$":
-      return fallback;
-    default:
-      return null;
-  }
+  if (!mark) return null;
+  if (mark === "$") return fallback;
+  if ((CURRENCY_CODES as readonly string[]).includes(mark)) return mark;
+  return SIGNS[mark] ?? null;
 }
 
 /** "1,284.40" and "1.482,60" both to "1284.40"; anything that is not clearly an amount to null. */

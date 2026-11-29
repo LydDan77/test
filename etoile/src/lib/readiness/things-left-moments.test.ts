@@ -116,15 +116,37 @@ describe("a brand-new plan says each thing once", () => {
   it("asks her to invite people who were never asked, and never says they have not replied", () => {
     const { data, people } = family();
     const now = noon("2026-12-09");
-    const thing = read(data, now).readiness.thingsLeft.find((entry) => entry.kind === "people");
+    // The page is up: the invite can go out.
+    const live = { ...data, site: { ...data.site!, status: "published" as const } };
+    const thing = read(live, now).readiness.thingsLeft.find((entry) => entry.kind === "people");
     expect([thing?.key, thing?.sentence, thing?.detail, thing?.actionLabel]).toEqual(["people:invite", "Invite your guests.", "3 guests on the list, and nobody has been asked yet.", "Copy the invite"]);
     // One has been asked and has not answered; two have still not been asked.
-    const some = { ...data, people: people.map((person) => (person.name === "Mark Hartley" ? { ...person, rsvpStatus: "invited" as const } : person)) };
+    const some = { ...live, people: people.map((person) => (person.name === "Mark Hartley" ? { ...person, rsvpStatus: "invited" as const } : person)) };
     expect(read(some, noon("2026-11-20")).readiness.thingsLeft.filter((entry) => entry.kind === "people").map((entry) => [entry.key, entry.sentence, entry.detail, entry.actionLabel])).toEqual([
       ["people:invite", "Invite Carol and Dana.", "On the list, and not asked yet.", "Copy the invite"],
       ["people:replies", "Mark has not replied.", "Replies are due Nov 28.", "Send a nudge"],
     ]);
     expect(tile(some, noon("2026-11-20"), "people")).toBe("1 of 4 [underway]");
+  });
+
+  it("says to publish the page first while it is not up: an invite is a link to it (finding D28)", () => {
+    const { data, people } = family();
+    const now = noon("2026-11-20");
+    const invite = (input: PlanData) => {
+      const thing = read(input, now).readiness.thingsLeft.find((entry) => entry.key === "people:invite");
+      return [thing?.sentence, thing?.detail, thing?.actionLabel, thing?.target.href];
+    };
+    const pageHref = `/plans/${data.plan.id}/page`;
+    // A draft, as every new plan has; no page at all; a page she took down.
+    expect(invite(data)).toEqual(["Publish the page, then invite your guests.", "3 guests on the list, and nobody has been asked yet.", "Review and publish", pageHref]);
+    expect(invite({ ...data, site: null })).toEqual(["Publish the page, then invite your guests.", "3 guests on the list, and nobody has been asked yet.", "Review and publish", pageHref]);
+    expect(invite({ ...data, site: { ...data.site!, status: "unpublished" } })[0]).toBe("Put the page back up, then invite your guests.");
+    const some = { ...data, people: people.map((person) => (person.name === "Mark Hartley" ? { ...person, rsvpStatus: "invited" as const } : person)) };
+    expect(invite(some)).toEqual(["Publish the page, then invite Carol and Dana.", "On the list, and not asked yet.", "Review and publish", pageHref]);
+    // Once it is up, the card is the invite itself, in Who's coming.
+    expect(invite({ ...data, site: { ...data.site!, status: "published" } })).toEqual(["Invite your guests.", "3 guests on the list, and nobody has been asked yet.", "Copy the invite", `/plans/${data.plan.id}/people`]);
+    // It is still one thing: the count does not change with the words.
+    expect(read(data, now).readiness.thingsLeftCount).toBe(read({ ...data, site: { ...data.site!, status: "published" } }, now).readiness.thingsLeftCount + 1);
   });
 
   it("is under way, never done, while the plan expects more people than are on the list (finding D18)", () => {
@@ -374,6 +396,17 @@ describe("a plain trip for two (finding D18)", () => {
     expect(kinds).toContain("page:publish");
     expect(kinds).toContain("people:invite");
     expect(tile(group, now, "page")).toBe("Draft [needs_you]");
+  });
+
+  it("a trip for one has no page to publish, on any day, and no note asking her to (finding T20)", () => {
+    const solo = fresh({ expectedPeople: 1 });
+    for (const date of ["2026-12-01", "2027-03-19", "2027-03-20", "2027-03-28"]) {
+      const { readiness } = read(solo, noon(date));
+      expect(readiness.thingsLeft.some((thing) => thing.kind === "page"), date).toBe(false);
+      expect(readiness.leftOut, date).toContain("site");
+      expect(tile(solo, noon(date), "page"), date).toBe("Not needed [off]");
+    }
+    expect(tile(solo, now, "people")).toBe("Just you [done]");
   });
 
   it("a page she put up anyway shows as live, and work travel for one follows the same rule", () => {

@@ -107,7 +107,8 @@ function SectionView({ section, shown }: { section: PageSection; shown: Shown })
     case "announcement":
       return (
         <Section aria-label="A note from the host">
-          <ItemCard icon={Pin} kicker={`${page.host ? `From ${page.host}` : "From the host"} · ${formatDate(dayOf({ at: section.postedAt, tz: page.tz }), { weekday: true })}`} title={section.text} headingLevel="h2" />
+          {/* Her note is a whole sentence: a paragraph to read, not a heading (finding A22). The section itself is the landmark. */}
+          <ItemCard icon={Pin} kicker={`${page.host ? `From ${page.host}` : "From the host"} · ${formatDate(dayOf({ at: section.postedAt, tz: page.tz }), { weekday: true })}`} title={section.text} headingLevel="p" />
         </Section>
       );
     case "details":
@@ -517,7 +518,8 @@ export function SharePage({ page, token, units, extras, now, preview = false, wi
           wide={wide}
         />
       </div>
-      <PaperOverCover className={wide ? "pt-4 pb-6 rail:px-0" : "pt-4 pb-6 rail:px-4"}>
+      {/* With the reply bar at the foot of the window, the page ends with room for it: the closing line is never under the bar. */}
+      <PaperOverCover className={wide ? (reach ? "pt-4 pb-6 rail:px-0 rail:pb-24" : "pt-4 pb-6 rail:px-0") : "pt-4 pb-6 rail:px-4"}>
         {wide ? (
           <PageSpread lead={lead} main={main} aside={aside.length > 0 ? aside : undefined} foot={foot} />
         ) : (

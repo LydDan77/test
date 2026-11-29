@@ -21,6 +21,8 @@ export type FlowContext = {
   view: BookingView;
   /** "6:50 PM" (or "18:50" for someone who reads the 24-hour clock), at the place where it happens. */
   clock: (at: Date | string | number, tz: string) => string;
+  /** The home airport on her account, or null while she has not chosen one. */
+  homeAirportIata: string | null;
 };
 
 // --- icons ------------------------------------------------------------------------------------
@@ -181,6 +183,8 @@ export type BookingDraft = {
   confirmationCode: string | null;
   personIds: string[];
   price: { amount: number; currency: string } | null;
+  /** Who paid, when the form asked: the cost under Money is theirs. Left out, the organizer. */
+  paidByPersonId?: string | null;
   startsAt: Date | null;
   startTz: string | null;
   endsAt: Date | null;
@@ -192,9 +196,36 @@ export type BookingDraft = {
 
 export type DraftResult = { ok: true; draft: BookingDraft } | { ok: false; fieldErrors: Record<string, string> };
 
-/** A change to a search: what to lay over the booking. `details` is merged into what is there. */
-export type SearchPatch = { details?: Record<string, unknown>; personIds?: string[]; title?: string };
+/**
+ * A change to a search: what to lay over the booking. `details` is merged into what is there.
+ * `homeAirportIata` is an airport she asked to have remembered as her own: it is saved on her
+ * account, so her next trip starts from it.
+ */
+export type SearchPatch = { details?: Record<string, unknown>; personIds?: string[]; title?: string; homeAirportIata?: string };
 export type PatchResult = { ok: true; patch: SearchPatch } | { ok: false; fieldErrors: Record<string, string> };
+
+/**
+ * One question to answer before a search can be shown at all, as one screen: its fields on
+ * the page, answers offered as one tap, and one main button (finding D4: Flights opened on a
+ * list of five "Change" pills and no button). Its answer is read by the kind's `change` as the
+ * row `rowKey`.
+ */
+export type AskSpec = {
+  rowKey: string;
+  /** "Which airport are you flying from?" */
+  title: string;
+  lead: string;
+  fields: readonly FieldSpec[];
+  values: FormValues;
+  /** Answers to take with one tap: the airports of the city she sets out from. */
+  suggestions: { key: string; title: string; sub?: string; values: FormValues }[];
+  /** The words over the suggestions: "Airports for Chicago". */
+  suggestionsTitle?: string;
+  /** A tick box sent as "remember": "Remember this as my home airport". */
+  remember?: { label: string; sub?: string };
+  /** The one button: "Next: the search". */
+  button: string;
+};
 
 /** What a read confirmation fills in. */
 export type ReadResult = {
@@ -225,6 +256,11 @@ export type KindSpec<K extends SearchKind = SearchKind> = {
   ready: (target: FlowTarget, ctx: FlowContext) => boolean;
   /** The question of the search step and the sentence under it. */
   question: (target: FlowTarget, ctx: FlowContext) => { title: string; lead: string };
+  /**
+   * The one thing to ask first, while the search lacks what it cannot do without (Flights: the
+   * airport she flies from). Null once there is nothing to ask: the search step follows.
+   */
+  ask?: (target: FlowTarget, ctx: FlowContext) => AskSpec | null;
   /** "Here's what we'll look for": the search as rows, each with its reason and its Change sheet. */
   rows: (target: FlowTarget, ctx: FlowContext) => RowSpec[];
   /** One sentence of reassurance where it helps (sunset before the drive). */
@@ -278,6 +314,12 @@ export type KindSpec<K extends SearchKind = SearchKind> = {
   record: {
     /** Under "Paste your confirmation.": "The email from the rental company. We'll pull out the dates and the pick-up spot." */
     pasteLead: string;
+    /**
+     * The question and the sentence over the form when it is typed in, where "Tell us what you
+     * booked. … Only the confirmation number is a must." does not fit (a stay with family has
+     * no confirmation at all). Null, or left out, for the usual words.
+     */
+    typedWords?: (target: FlowTarget | null, booking: Booking | null, ctx: FlowContext) => { title: string; lead: string } | null;
     /** The fields to check and save, already holding what the search knows (or the booking, when changing one). */
     form: (target: FlowTarget | null, booking: Booking | null, ctx: FlowContext) => FormSpec;
     /** A pasted confirmation, read, as values for those fields. */
@@ -301,6 +343,11 @@ export type KindSpec<K extends SearchKind = SearchKind> = {
 export type AfterSave = {
   /** One per household and direction: linked to the flight they were read from. */
   arrivals?: { partyId: string; personIds: string[]; direction: "arrival" | "departure"; segmentIndex: number }[];
+  /**
+   * The people who sleep in the stay just saved. Each leaves any other stay on the same nights
+   * (nobody sleeps in two places at once), and the stay becomes the one their own page names.
+   */
+  sleepers?: string[];
 };
 
 export type { Booking, BookingDetails, NewBooking };

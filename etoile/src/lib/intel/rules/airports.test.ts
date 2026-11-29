@@ -219,7 +219,7 @@ describe("when to leave for the airport", () => {
       ruleId: "A9",
       severity: "info",
       headline: "Leave by about 3:25 AM for your 6:10 AM flight.",
-      detail: "Leave by about 3:25 AM: 6:10 AM flight, 2 hours at the airport, 40 minutes' drive. The drive is an estimate from the distance.",
+      detail: "Leave by about 3:25 AM: 6:10 AM flight, 2 hours at the airport, 40 minutes' drive, 5 minutes to spare. The drive is an estimate from the distance.",
       why: "For AS 300, leaving SEA at 6:10 AM",
       action: { label: "Directions in Google Maps", external: true },
       bucket: { rank: 1 },

@@ -8,6 +8,7 @@ import { MoreFold, Problem } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
 import { RadioCards, Segmented } from "@/components/ui/choice-inputs";
 import { DateInput, FieldStack, TextArea, TextInput, TimeInput } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
 import { readGuestConfirmation, saveGuestArrival, type GuestArrivalResult, type ReadConfirmationResult } from "./actions";
 
 // "How are you getting there?": one question, then only the lines that way of travelling
@@ -49,9 +50,12 @@ export function ArrivalForm({
   // checked comes back unchecked in the page. So the choice travels in a hidden field, and the
   // cards are drawn afresh after each failed save.
   const [round, setRound] = useState(0);
+  const toast = useToast();
   const [state, formAction, pending] = useActionState<GuestArrivalResult | null, FormData>(async (prev, formData) => {
     const result = await saveGuestArrival(prev, formData);
     if (!result.ok) setRound((count) => count + 1);
+    // Saved: said once as their page comes back, so it is heard as well as seen (finding A6).
+    else toast(`Saved. ${host ? `${host} can see it now.` : "Your host can see it now."}`, { mark: "tick" });
     return result;
   }, null);
   const [read, readAction, reading] = useActionState<ReadConfirmationResult | null, FormData>(readGuestConfirmation, null);

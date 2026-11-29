@@ -465,6 +465,10 @@ describe("telling the kinds apart", () => {
       doordashDinner: "meal",
       ezcaterLunch: "meal",
       notAConfirmation: null,
+      unitedReceipt: "flight",
+      japanAirlinesOneDigit: "flight",
+      tapEuros: "flight",
+      lisbonHotelEuros: "lodging",
     };
     expect(Object.keys(fixtures.ALL_CONFIRMATIONS).length).toBeGreaterThanOrEqual(15);
     for (const [name, text] of Object.entries(fixtures.ALL_CONFIRMATIONS)) {

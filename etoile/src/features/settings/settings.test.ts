@@ -30,6 +30,29 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+// The place search is never asked from tests: each test says what it would find.
+const search: { places: PlaceRef[]; fail: boolean; asked: string[] } = { places: [], fail: false, asked: [] };
+vi.mock("@/lib/places", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/places")>()),
+  searchPlaces: async (query: string) => {
+    search.asked.push(query);
+    if (search.fail) throw new Error("the place service is down");
+    return { ok: true as const, places: search.places, stale: false };
+  },
+}));
+// Password checks can be made to say "busy", as they do when too many are waiting.
+const hashing: { busy: boolean } = { busy: false };
+vi.mock("@/lib/auth/password", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/auth/password")>();
+  return {
+    ...real,
+    verifyPassword: async (password: string, hash: string) => {
+      if (hashing.busy) throw new real.PasswordBusyError();
+      return real.verifyPassword(password, hash);
+    },
+  };
+});
+
 import { and, eq } from "drizzle-orm";
 import { schema } from "@/db";
 import { createTestDb, type TestDb } from "@/db/testing";
@@ -38,8 +61,9 @@ import { hashPassword } from "@/lib/auth/password";
 import { SESSION_COOKIE, hashSessionToken } from "@/lib/auth/session";
 import type { PlaceRef } from "@/lib/domain";
 import { newToken } from "@/lib/ids";
+import { addressIsHeld } from "@/lib/guest";
 import { chosenNewsSourceIds, newsSourceChoiceKey, offeredNewsSources } from "@/lib/intel/sources";
-import { deleteAccount, exportMyData, setNewsSource, updateHome, updatePhone, updateSettings } from "./actions";
+import { confirmHomeGuess, deleteAccount, exportMyData, setNewsSource, updateHome, updatePhone, updateSettings } from "./actions";
 import { exportUserData, loadAccountContents, loadNewsChoices } from "./queries";
 import { accountLosing, phoneProblem, userPhone } from "./words";
 
@@ -84,6 +108,10 @@ beforeEach(async () => {
   session.user = lydia;
   jar.clear();
   refresh.mockClear();
+  search.places = [];
+  search.fail = false;
+  search.asked = [];
+  hashing.busy = false;
 });
 
 describe("updateSettings", () => {
@@ -221,6 +249,93 @@ describe("updateHome", () => {
     // Moving away again brings the plan's clock back.
     await updateHome(null, form({ place: JSON.stringify(minneapolis) }));
     expect((await clocksOf(lydia)).map((clock) => [clock.place.name, clock.source]).sort()).toEqual([["Minneapolis", "manual"], ["Orlando", "plan"]]);
+  });
+});
+
+describe("home is asked, never assumed (decision 12; findings T1, P4, D9)", () => {
+  const lisbon: PlaceRef = { kind: "city", name: "Lisbon", countryCode: "PT", lat: 38.7223, lon: -9.1393, tz: "Europe/Lisbon" };
+  const chicagoIllinois: PlaceRef = { kind: "city", name: "Chicago", region: "Illinois", countryCode: "US", lat: 41.85003, lon: -87.65005, tz: "America/Chicago" };
+
+  /** A trip made while her home was only the guess: it starts from a city's name and a zone, with no country. */
+  async function tripFrom(origin: PlaceRef, title: string) {
+    const [plan] = await t.db
+      .insert(schema.plans)
+      .values({ ownerId: lydia.id, template: "trip", title, origin, destination: lisbon, tz: lisbon.tz, startDate: "2027-03-10", endDate: "2027-03-17", expectedPeople: 2, kindsInUse: ["flight", "lodging"] })
+      .returning();
+    const [party] = await t.db.insert(schema.parties).values({ planId: plan.id, name: "Lydia Hartley", origin }).returning();
+    await t.db.insert(schema.people).values({ planId: plan.id, partyId: party.id, name: "Lydia Hartley", role: "organizer", rsvpStatus: "yes" });
+    return plan.id;
+  }
+  const planOf = async (id: string) => (await t.db.select().from(schema.plans).where(eq(schema.plans.id, id)))[0];
+  const tasksOf = async (id: string) => (await t.db.select().from(schema.tasks).where(eq(schema.tasks.planId, id))).map((task) => task.ruleKey);
+
+  it("when she sets her home, every plan that started from the guess takes it, and what follows is worked out again", async () => {
+    const guessed = await tripFrom(chicago, "Lisbon in spring");
+    const chosen = await tripFrom(orlando, "Lisbon from Orlando");
+    const example = (await seedExamplePlan(lydia)).planId!;
+    const exampleBefore = (await planOf(example)).origin;
+    // Starting from nowhere in particular, the trip could not know it was abroad: no passport to-do.
+    expect(await tasksOf(guessed)).not.toContain("template:passport");
+
+    expect(await updateHome(null, form({ place: JSON.stringify(minneapolis) }))).toEqual({ ok: true, homeAirportIata: "MSP" });
+
+    // The plan made from the guess starts from her home now, and so does her own household in it.
+    const home = { ...minneapolis, kind: "home" };
+    expect((await planOf(guessed)).origin).toEqual(home);
+    expect((await t.db.select().from(schema.parties).where(eq(schema.parties.planId, guessed)))[0].origin).toEqual(home);
+    // Minneapolis to Lisbon is a trip abroad: the passport to-do it never got is there.
+    expect(await tasksOf(guessed)).toContain("template:passport");
+    // A starting point she chose herself is hers: it is not replaced. Nor is anything of the example's.
+    expect((await planOf(chosen)).origin).toEqual(orlando);
+    expect((await planOf(example)).origin).toEqual(exampleBefore);
+    // Nobody else's plans are touched.
+    session.user = mallory;
+    const theirs = (await t.db.insert(schema.plans).values({ ownerId: mallory.id, template: "trip", title: "Theirs", origin: chicago, destination: lisbon, tz: lisbon.tz }).returning())[0];
+    session.user = lydia;
+    await updateHome(null, form({ place: JSON.stringify(orlando) }));
+    expect((await planOf(theirs.id)).origin).toEqual(chicago);
+    // And a second move does not drag along a plan that now has a known start.
+    expect((await planOf(guessed)).origin).toEqual(home);
+  });
+
+  it("'Yes' to the guess looks the city up and saves the one in her own zone, as if she had chosen it", async () => {
+    const guessed = await tripFrom(chicago, "Lisbon in spring");
+    // The search answers with a namesake elsewhere first, then a longer name, then the city itself.
+    search.places = [
+      { kind: "city", name: "Chicago", region: "Somewhere", countryCode: "ZA", lat: -19.9, lon: 30.0, tz: "Africa/Johannesburg" },
+      { kind: "city", name: "Chicago Heights", region: "Illinois", countryCode: "US", lat: 41.506, lon: -87.6356, tz: "America/Chicago" },
+      chicagoIllinois,
+    ];
+    expect(await confirmHomeGuess()).toEqual({ ok: true, chosen: true, name: "Chicago" });
+    expect(search.asked).toEqual(["Chicago"]);
+    const after = await account(lydia);
+    expect(after.home).toEqual({ ...chicagoIllinois, kind: "home" });
+    expect(after.homeAirportIata).toBe("ORD");
+    expect((await clocksOf(lydia))[0].place).toEqual({ ...chicagoIllinois, kind: "home" });
+    // The plan made from the guess starts from there now.
+    expect((await planOf(guessed)).origin).toEqual({ ...chicagoIllinois, kind: "home" });
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    // Asked again once it is known (a second tab): nothing to do, and nothing is looked up.
+    session.user = await account(lydia);
+    search.asked = [];
+    expect(await confirmHomeGuess()).toEqual({ ok: true, chosen: true, name: "Chicago" });
+    expect(search.asked).toEqual([]);
+  });
+
+  it("stores nothing when the guess cannot be found for certain: she is sent to choose it herself", async () => {
+    // Nothing by that name in her zone.
+    search.places = [{ kind: "city", name: "Chicago", countryCode: "ZA", lat: -19.9, lon: 30.0, tz: "Africa/Johannesburg" }];
+    expect(await confirmHomeGuess()).toEqual({ ok: true, chosen: false, name: "Chicago" });
+    // The search is down.
+    search.fail = true;
+    expect(await confirmHomeGuess()).toEqual({ ok: true, chosen: false, name: "Chicago" });
+    expect((await account(lydia)).home).toEqual(chicago);
+    expect((await clocksOf(lydia))[0].label).toBe("Home sweet home");
+    expect(refresh).not.toHaveBeenCalled();
+    // And it needs someone signed in.
+    session.user = null;
+    await expect(confirmHomeGuess()).rejects.toThrow("REDIRECT /sign-in");
   });
 });
 
@@ -460,6 +575,27 @@ describe("deleteAccount", () => {
     expect(await t.db.select().from(schema.people).where(eq(schema.people.planId, theirs))).toHaveLength(9);
     expect(await t.db.select().from(schema.sites).where(eq(schema.sites.planId, theirs))).toHaveLength(1);
     expect(await clocksOf(mallory)).toHaveLength(2);
+  });
+
+  it("says to try again in a moment when the server is busy checking passwords, and deletes nothing (finding S16)", async () => {
+    await seedExamplePlan(lydia);
+    hashing.busy = true;
+    const result = await deleteAccount(null, form({ confirm: "delete", password: PASSWORD }));
+    expect(result).toEqual({ ok: false, error: "We are busy right now. Wait a moment and try again.", values: { confirm: "delete" } });
+    expect(await account(lydia)).toBeDefined();
+    expect(await t.db.select().from(schema.plans).where(eq(schema.plans.ownerId, lydia.id))).toHaveLength(1);
+    // A moment later it goes through.
+    hashing.busy = false;
+    await expect(deleteAccount(null, form({ confirm: "delete", password: PASSWORD }))).rejects.toThrow("REDIRECT /");
+  });
+
+  it("holds the addresses of her pages, so nobody else can take them the moment she leaves (finding S17)", async () => {
+    const mine = (await seedExamplePlan(lydia)).planId!;
+    const [page] = await t.db.select({ slug: schema.sites.slug }).from(schema.sites).where(eq(schema.sites.planId, mine));
+    expect(await addressIsHeld(page.slug, mallory.id)).toBe(false);
+    await expect(deleteAccount(null, form({ confirm: "delete", password: PASSWORD }))).rejects.toThrow("REDIRECT /");
+    expect(await t.db.select().from(schema.sites).where(eq(schema.sites.slug, page.slug))).toEqual([]);
+    expect(await addressIsHeld(page.slug, mallory.id)).toBe(true);
   });
 
   it("stops counting password tries after five in a quarter of an hour", async () => {

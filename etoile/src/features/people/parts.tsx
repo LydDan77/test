@@ -1,6 +1,6 @@
 import { Globe } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { StandaloneScreen } from "@/components/shell/page";
+import { StandaloneScreen, type ScreenLayout } from "@/components/shell/page";
 import { MoreFold } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
 import { ItemCard } from "@/components/ui/card";
@@ -161,10 +161,14 @@ export function GoneScreen({ screen }: { screen: PeopleScreen }) {
   );
 }
 
-/** While a screen of this tool loads: its bar, and paper where its words and cards will be. */
-export function PeopleLoading({ label = `Loading ${PEOPLE.name.toLowerCase()}`, cards = 2 }: { label?: string; cards?: number }) {
+/**
+ * While a screen of this tool loads: its bar, and paper where its words and cards will be.
+ * `layout` is the screen's own ("list" for the list of everyone), so on a computer the rail is
+ * there, or not, from the first frame.
+ */
+export function PeopleLoading({ label = `Loading ${PEOPLE.name.toLowerCase()}`, cards = 2, layout = "step" }: { label?: string; cards?: number; layout?: ScreenLayout }) {
   return (
-    <StandaloneScreen>
+    <StandaloneScreen layout={layout}>
       <FlowBar tool={PEOPLE.name} mark={PEOPLE.icon} backHref="/plans" backLabel="Back to Trips" />
       <Loading label={label}>
         <SkeletonTitle className="mt-[22px]" />

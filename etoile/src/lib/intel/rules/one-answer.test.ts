@@ -96,10 +96,10 @@ describe("leave by, for the flight home", () => {
     const item = a9(near);
     const proposal = ride(near);
     // A Sunday after Christmas is a heavy flying day: two and a half hours at the airport, in both.
-    expect(item.detail).toBe("Leave by about 7:40 AM: 11:05 AM flight, 2 hours 30 minutes at the airport, 50 minutes' drive. The drive is an estimate from the distance.");
-    expect(proposal?.fields.find((field) => field.key === "pickup")?.because).toBe("to be at the airport 2 hours 30 minutes before the 11:05 AM flight, with about 50 minutes for the drive");
-    // The ride is five minutes later only because "Leave by" keeps five minutes to spare.
-    expect(proposal?.query.pickupTime).toBe("07:45");
+    expect(item.detail).toBe("Leave by about 7:40 AM: 11:05 AM flight, 2 hours 30 minutes at the airport, 50 minutes' drive, 5 minutes to spare. The drive is an estimate from the distance.");
+    expect(proposal?.fields.find((field) => field.key === "pickup")?.because).toBe("to be at the airport 2 hours 30 minutes before the 11:05 AM flight, with about 50 minutes for the drive and 5 minutes to spare");
+    // The ride is asked for at the very time "Leave by" says, five minutes to spare included.
+    expect(proposal?.query.pickupTime).toBe("07:40");
     expect(item.action?.href).toContain("origin=418+Lakeshore+Loop");
   });
 
@@ -109,8 +109,8 @@ describe("leave by, for the flight home", () => {
     const proposal = ride(far);
     expect(item.headline).toBe("Leave by about 6:10 AM for your 11:05 AM flight.");
     expect(item.detail).toContain("2 hours 20 minutes' drive");
-    expect(proposal?.fields.find((field) => field.key === "pickup")?.because).toBe("to be at the airport 2 hours 30 minutes before the 11:05 AM flight, with about 2 hours 20 minutes for the drive");
-    expect(proposal?.query.pickupTime).toBe("06:15");
+    expect(proposal?.fields.find((field) => field.key === "pickup")?.because).toBe("to be at the airport 2 hours 30 minutes before the 11:05 AM flight, with about 2 hours 20 minutes for the drive and 5 minutes to spare");
+    expect(proposal?.query.pickupTime).toBe("06:10");
   });
 
   it("falls back to the destination when no stay has a place on record", () => {

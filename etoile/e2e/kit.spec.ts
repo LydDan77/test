@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { signUpFreshAccount } from "./support/account";
 
 // The design system, in a browser (the galleries at /dev/kit and /dev/sky).
@@ -222,6 +222,8 @@ test("a busy button keeps the focus and ignores the press; copy and the toast ar
   // the second of the two buttons that can say "Opening Kayak…": the first is the busy state standing still
   const busy = page.locator("button").filter({ hasText: "Opening Kayak…" }).nth(1);
   await expect(busy).not.toHaveAttribute("aria-busy", "true");
+  // a press before React has the button is a press on nothing (the first visit after the server starts compiles the page)
+  await alive(busy);
   await busy.focus();
   await page.keyboard.press("Enter");
   await expect(busy).toHaveAttribute("aria-busy", "true");
@@ -805,4 +807,49 @@ test("a contrast theme: every word of a chosen option takes the highlight, and a
   });
   for (const colour of colours.got) expect(colour).toBe(colours.want);
   await forced.close();
+});
+
+// Hand-over H-7. React resets a form once its action has run, and a reset puts every box and
+// radio back to its default, which React sets only when the input is first drawn. A choice a
+// component holds came back as it first was, on screen and in the next save, while the
+// component still believed the new one.
+test("a choice a component holds comes through a save as it is, on screen and in the next save (H-7)", async ({ page }) => {
+  await open(page, "/dev/kit");
+  const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Save the choices" }) });
+  const save = form.getByRole("button", { name: "Save the choices" });
+  await alive(save);
+  const status = form.getByRole("status");
+
+  // change every one of the four from what it started as
+  await form.getByRole("radio", { name: "Book them a car" }).check({ force: true });
+  await form.getByRole("radio", { name: "One way" }).check({ force: true });
+  await form.getByRole("switch", { name: "Text me the night before" }).check({ force: true });
+  await form.getByRole("checkbox", { name: "Tell everyone when I leave home" }).uncheck({ force: true });
+
+  const held = async () => ({
+    ride: await form.getByRole("radio", { name: "Book them a car" }).isChecked(),
+    first: await form.getByRole("radio", { name: "We’ll pick them up" }).isChecked(),
+    trip: await form.getByRole("radio", { name: "One way" }).isChecked(),
+    text: await form.getByRole("switch", { name: "Text me the night before" }).isChecked(),
+    tell: await form.getByRole("checkbox", { name: "Tell everyone when I leave home" }).isChecked(),
+  });
+  const chosen = { ride: true, first: false, trip: true, text: true, tell: false };
+  expect(await held()).toEqual(chosen);
+
+  await save.click();
+  await expect(status).toHaveText("Save 1 sent: ride=book, trip=one, text=on, tell=off.");
+  // the form has been reset by now: what is on screen is still what she chose…
+  expect(await held()).toEqual(chosen);
+  // …and so is what the next save carries
+  await save.click();
+  await expect(status).toHaveText("Save 2 sent: ride=book, trip=one, text=on, tell=off.");
+  expect(await held()).toEqual(chosen);
+
+  // a choice changed back after a save is held just the same
+  await form.getByRole("radio", { name: "They’ve got it" }).check({ force: true });
+  await form.getByRole("switch", { name: "Text me the night before" }).uncheck({ force: true });
+  await save.click();
+  await expect(status).toHaveText("Save 3 sent: ride=own, trip=one, text=off, tell=off.");
+  await expect(form.getByRole("radio", { name: "They’ve got it" })).toBeChecked();
+  await expect(form.getByRole("switch", { name: "Text me the night before" })).not.toBeChecked();
 });

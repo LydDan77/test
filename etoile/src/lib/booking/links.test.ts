@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { unfilledListSchema } from "@/lib/domain";
 import { reviseProposal } from "./fields";
-import { AIRPORTS, CAR_NEEDED, contextFor, hartley, LAKESIDE_HOUSE, LAKESIDE_STAY, makeBooking, makeHandoff, makePlan, planData, SEATTLE_FLIGHTS } from "./fixtures/plan";
+import { AIRPORTS, CAR_NEEDED, contextFor, hartley, hartleyBeforePortlandSaid, LAKESIDE_HOUSE, LAKESIDE_STAY, makeBooking, makeHandoff, makePlan, planData, SEATTLE_FLIGHTS } from "./fixtures/plan";
 import { flightStatusLinks, handoffLinks, hasHandoff, mapsLinks, proposalForBooking, providerOrder } from "./links";
 import { proposeSearch } from "./propose";
 import { PROVIDER_IDS, PROVIDERS, type ProviderId } from "./providers";
@@ -10,7 +10,7 @@ const ctx = contextFor(hartley());
 const providers = (links: Array<{ provider: string }>) => links.map((link) => link.provider);
 
 describe("handoffLinks: the shape of a button", () => {
-  const [portland] = proposeSearch("flight", ctx);
+  const [portland] = proposeSearch("flight", contextFor(hartleyBeforePortlandSaid()));
   const links = handoffLinks(portland, ctx);
 
   it("returns every provider that fits, each with a name, a label that says where it goes, a blurb and a link", () => {
@@ -234,7 +234,7 @@ describe("handoffLinks: the order fits the situation", () => {
   });
 
   it("puts Kayak first for a trip with several stops, the only one that takes them", () => {
-    const [flight] = proposeSearch("flight", ctx);
+    const [flight] = proposeSearch("flight", contextFor(hartleyBeforePortlandSaid()));
     const multi = reviseProposal(flight, { tripType: "multi_city", legs: [{ originIata: "MCO", destinationIata: "MIA", date: "2026-12-23" }] });
     const links = handoffLinks(multi, ctx);
     expect(providers(links)).toEqual(["kayak", "google_flights", "skyscanner", "expedia"]);

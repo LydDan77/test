@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { MoreFold, Problem } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
 import { Segmented, Switch } from "@/components/ui/choice-inputs";
@@ -54,6 +54,20 @@ export function AddPeopleForm({
   const failed = state && !state.ok ? state : null;
   const errorOf = (name: string) => failed?.fieldErrors?.[name]?.[0];
 
+  // Added: the next household is typed where the last one was, so the keyboard goes back to
+  // Names (finding A6). The line under the button has already said who is on the list. After
+  // a tap on a phone the field is left alone: focusing it there would raise the keyboard over
+  // the very line that says it worked.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!state?.ok) return;
+    const names = form.current?.querySelector<HTMLTextAreaElement>('textarea[name="names"]');
+    if (!names) return;
+    const byKeyboard = document.activeElement instanceof HTMLElement && document.activeElement.matches(":focus-visible");
+    const touch = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    if (byKeyboard || !touch) names.focus();
+  }, [state]);
+
   // The same reading the server gives, so the count on the button and the extras match what is saved.
   const people = useMemo(() => parseNameLines(splitPastedNames(names, { family })), [names, family]);
   const several = !party && people.length > 1;
@@ -68,7 +82,7 @@ export function AddPeopleForm({
   const skippedWords = added && added.skipped.length > 0 ? ` ${listNames(added.skipped)} ${added.skipped.length === 1 ? "was" : "were"} already there.` : "";
 
   return (
-    <form action={formAction} className="flex flex-col">
+    <form ref={form} action={formAction} className="flex flex-col">
       <input type="hidden" name="planId" value={planId} readOnly />
       {party ? <input type="hidden" name="partyId" value={party.id} readOnly /> : null}
       <input type="hidden" name="details" value={details.length ? JSON.stringify(details) : ""} readOnly />

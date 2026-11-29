@@ -311,6 +311,15 @@ export function hartley(parts: Partial<PlanData> = {}): PlanData {
   });
 }
 
+/**
+ * The same plan before the Portland household typed in its own flight: they are still among
+ * the people whose flights are to book. (Once a household has told her its flight it is
+ * sorted, and no search is proposed for it: finding F22.)
+ */
+export function hartleyBeforePortlandSaid(parts: Partial<PlanData> = {}): PlanData {
+  return hartley({ arrivals: [ARRIVALS.seattleIn, ARRIVALS.seattleOut, ARRIVALS.orlandoIn], ...parts });
+}
+
 /** A context for the plan given: Lydia at home in Seattle, the airport table wired in. */
 export function contextFor(data: PlanData, overrides: Partial<BookingContext> = {}): BookingContext {
   return {

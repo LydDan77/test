@@ -35,6 +35,7 @@ import type { BreakdownRow, Pace, ThingLeft, ToolKey, ToolState } from "@/lib/re
 import type { SendAheadDefaults, ShipByPlan, ShipmentStatus } from "@/lib/shipping";
 import type { TemplateConfig, TemplateWords } from "@/lib/templates";
 import type { LocalDate } from "@/lib/time";
+import type { OutOfStep } from "./out-of-step";
 
 // --- what to ask for ------------------------------------------------------------------------------
 
@@ -207,6 +208,12 @@ export type PlanHub = {
    */
   figure: ThingStars;
   whosComing: WhosComingBrief;
+  /**
+   * What is booked for days, or a place, the plan no longer has (after its dates or its place
+   * were moved). Each is also one of `thingsLeft.items`, first in the list, and its tool's
+   * tile shows no tick until the booking and the plan agree again. Empty almost always.
+   */
+  outOfStep: OutOfStep[];
   /**
    * The plan's rows, for a form that needs one (a booking to edit, the list of people).
    * The ORGANIZER's eyes only: it holds guest tokens, emails, phone numbers, private notes,

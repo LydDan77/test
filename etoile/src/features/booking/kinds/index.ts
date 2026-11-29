@@ -33,7 +33,7 @@ export function isFlowKind(kind: string): kind is SearchKind {
   return kindSpec(kind) !== null;
 }
 
-type ClockUser = Pick<SessionUser, "timeStyle" | "militaryStyle" | "show24hEverywhere">;
+type ClockUser = Pick<SessionUser, "timeStyle" | "militaryStyle" | "show24hEverywhere"> & Partial<Pick<SessionUser, "homeAirportIata">>;
 
 /** What a spec is handed: the view, and a time written the way this person reads one. */
 export function flowContext(view: BookingView, user: ClockUser | null): FlowContext {
@@ -44,5 +44,7 @@ export function flowContext(view: BookingView, user: ClockUser | null): FlowCont
       const reading = formatClock(at, tz, options);
       return options.style === "24h" ? reading.h24.colon : reading.h12.text;
     },
+    homeAirportIata: user?.homeAirportIata ?? null,
   };
 }
+

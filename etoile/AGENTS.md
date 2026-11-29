@@ -37,6 +37,17 @@ npx eslint src/features/people             # lint your own files
   It never restarts a server that is running unless you pass `--restart`: if it tells you the
   server is not answering, read `.dev.log` first, because a restart interrupts everybody.
   The server listens on this machine only: use `http://localhost:3000`.
+  - **A page does not update by itself when a file is saved: load it again.** In development
+    every page stays off Next's live-reload channel (`src/components/shell/live-reload-script.ts`,
+    put in the `<head>` by the root layout). On a shared server that channel reloads every open
+    page whenever anyone's compile lands, and in this version of Next.js it can tell a page to
+    reload for ever, a few times a second. Working alone and wanting hot reload back:
+    `ETOILE_LIVE_RELOAD=on scripts/dev-ensure.sh --restart`.
+  - `next.config.ts` sets `experimental.devValidationWorker: false`. Leave it: with the worker,
+    the server grew by about 2 GB a minute while pages were served and was killed for memory
+    every five minutes (8.7 GB after four minutes with it, 2.8 GB without, same traffic).
+  - When a new server is started, what the last one wrote is kept; the script says where. Read
+    it to learn why that one ended, before starting to guess.
 - **End-to-end specs run against the development server by default.** `E2E_MODE=dev` says so
   explicitly; `npm run e2e` (not for you to run) builds and tests a production server instead.
 - **Type-check with `npm run typecheck`**, not bare `npx tsc --noEmit`: it regenerates the route
@@ -274,7 +285,10 @@ and `planThingStars()` / `planPeopleStars()` (`@/lib/constellation`; a `PlanView
   session): render them from a server component and put client parts inside them. A client
   component cannot import them.
 - `<RadioCards>`, `<Segmented>`, `<Switch>` and `<Checkbox>` are real inputs: they work in a
-  plain `<form action={…}>`. Pass `onChange` only from a client component.
+  plain `<form action={…}>`. Pass `onChange` only from a client component. A choice a
+  component holds (`value` or `checked`, with `onChange`) comes through a save as it is:
+  React resets a form once its action has run, and these keep their own default in step, so
+  the reset changes nothing. An input of your own that is held `checked` does not: use these.
 - A sentence shown by a component keeps "Dec 5" and "10 AM" on one line by itself. For text you
   lay out yourself: `keepTogether()` (`ui/text`); `countWord()` spells a count ("Two").
 
@@ -441,8 +455,32 @@ screen; fill in everything the app already knows and let the person change it.
   loads, Home's plate at four widths, the sheet and its Close button, a question that deletes,
   where the keyboard goes after a page change, a vanished button, a mistake and a changed
   step, the tab's name, the step line, a guided step's card and a list tool's rail, a place
-  field, the stepper, a busy button, copy, the toast, large text, a contrast theme). If you
-  change a part it covers, run it: `E2E_MODE=dev npx playwright test e2e/kit.spec.ts`.
+  field, the stepper, a busy button, copy, the toast, large text, a contrast theme, a held
+  choice through two saves). If you change a part it covers, run it:
+  `E2E_MODE=dev npx playwright test e2e/kit.spec.ts`.
+
+### Added in the fix rounds, one line each
+
+Each of these exists and is in use; reach for it before writing your own. (Add to this list
+when you add a prop: add, never rename or remove, while other people are building on it.)
+
+| Prop or part | One line |
+| --- | --- |
+| `fresh` on a picture: the id of the star she has just lit | `<TripCover … stars={view.figure.stars} fresh={lit} />` (the same on `<HomePlate>`, `<Constellation>`, `<ConstellationFigure>`, `<AfterCard>`) |
+| `fresh` on a tile: true for the tool she has just settled | `<ToolTile … status="done" words="Booked" fresh={lit === tool.key} />` |
+| `tool` on the after-card: its one fixed line | `<AfterCard place={place} night={night} seed={seed} stars={view.figure.stars} href={hub} tool="Car" />` |
+| `whose` instead of `tool`, for a name that does not read well | `<AfterCard … whose="your page’s" />` reads "This lights your page’s star." |
+| `tab` on a screen with tabs: the browser tab's name | `<Page tab={[plan.title]}>` gives "Grandma June's 80th · Étoile" |
+| `tab` on a flow: more than the tool's name, or nothing | `<FlowScaffold tool="Money" trip={plan.title} tab="Change a cost" …>`; `tab={false}` for a bar that is not its page's own |
+| `<TabTitle>` / `tabTitle()`: the same name, where neither of those is rendered | `<TabTitle parts={["Your reply", plan.title]} />`; `tabTitle("Flights", plan.title)` for a string |
+| `layout` on a tool: a list she comes back to keeps the rail on a computer | `<FlowScaffold layout="list" tool="Schedule" trip={plan.title} …>`, and its skeleton `<StandaloneScreen layout="list">` |
+| `<PlainScreen>`: a screen outside the shell | `<PlainScreen><ErrorState headingLevel="h1" title="Something went wrong." action={…} /></PlainScreen>` |
+| `headingLevel` on `<EmptyState>` / `<ErrorState>`: when it is the screen's own title | `<EmptyState headingLevel="h1" icon={Compass} title="We can’t find that page." />` |
+| `copyText()`: the one copy helper | `const copied = await copyText(code);` (false: say so, and let her select it herself) |
+| `focus` on a sheet: where the keyboard starts | `<Sheet … focus="first">` only when the first answer does no harm; the default is the question |
+| `still` on a note row: only read, not pressed | `<NoteRow still icon={Sun}>Sunset is 5:33 PM.</NoteRow>` |
+| A held choice in a form with an action | `<RadioCards name="mode" value={mode} onChange={setMode} options={…} />`: it stays chosen when React resets the form after a save (the same for `<Segmented>`, `<Switch checked onChange>`, `<Checkbox checked onChange>`). No hidden field, no `key` to remount it |
+| `said` on a star: its place in the plain list under a picture | `planPeopleStars()` fills it in ("coming", "can’t make it", "maybe", "no reply yet"); a thing's star reads "done", "needs you" or "not done yet". Never "lit" |
 
 ### Adding to the system
 
@@ -451,6 +489,11 @@ a unique name, a comment at the top saying what it is for), built from the token
 parts that are there, and add it to `/dev/kit` in every state. Do not write the same cluster of
 utility classes twice in feature code, and do not restyle a system component from outside with
 `className` beyond placing it (margins, width).
+
+A new page or route handler under `src/app/dev` starts with
+`if (process.env.NODE_ENV === "production") notFound();` as its first statement: a layout's
+guard alone answers 404 but still ships the page in the build. `src/app/dev/guard.test.ts`
+fails until it does.
 
 ## Pages: static shell, then `<Suspense>`
 
@@ -694,6 +737,15 @@ Everything a share page needs to decide who is looking and what they may hold is
     to-do), `declinedDriverOf()` and `declinedBringerOf()` answer for one booking, things
     left and the arrivals board treat the ride and the meal as open again, and Heads up says
     so in one note. A screen that names a driver or a cook asks these before it does.
+  - **A to-do a tool has already done is done, ticked or not**: the plan's own starting
+    to-dos "Arrange airport pickups" (once Rides shows a tick with nothing left) and "Note
+    the project code" (once the plan has one) leave the things left by themselves. The To-do
+    screen says the same by the same rule (`settledByTool` in `src/features/tasks/model.ts`):
+    change the two together.
+  - **An invite is a link to the page.** Until the page is up, the card reads "Publish the
+    page, then invite your guests." and its button goes to Share page ("Review and
+    publish"); once it is up, "Invite your guests." with "Copy the invite". It is one thing
+    left either way.
   - **The example plan is never hers** (`plan.isExample`). `buildBriefing` keeps an example's
     notes out of "Needs you" and out of every count, marks each with `example: true`, and
     leaves them out of the lists across plans once she has a plan of her own (the example's
@@ -777,6 +829,10 @@ Everything a share page needs to decide who is looking and what they may hold is
   default), never a throw. What comes back is always the JSON form of what the fetcher returned,
   on the first call as on a cache hit: a `Date` is a string, `undefined` fields are gone. Build
   your types for that.
+  - A copy stamped more than five minutes ahead of the clock (stored while someone looked at
+    another day with `--days` or the `etoile_now` cookie) is never served as fresh: it is
+    fetched again. Code that reads a stored row itself with `peekCached()` and goes by its
+    times asks `isStampedAhead(row.fetchedAt, now)` first.
 - Hashing a password can now say "busy": `hashPassword()` and `verifyPassword()` throw a
   `PasswordBusyError` when too many hashes are waiting. Catch it with `isPasswordBusy(error)` and
   ask the person to try again in a moment. New passwords are checked with `passwordProblem()`
@@ -853,6 +909,17 @@ One spec per feature in `e2e/`, walking its main flow. Start each test with
 account through the real form). Do not share an account between tests through a variable at the
 top of the file. Find controls with `getByRole`; scope `getByRole("alert")` to a form
 (`formAlert(page, "Save")`), because Next adds an alert node of its own to every page.
+
+Import `test` and `expect` from `./support/test`, not from `@playwright/test`:
+`import { expect, test, type Page } from "./support/test";`. It is Playwright's own `test`; in
+development mode it also keeps every context of the spec (the ones opened with
+`browser.newContext()` included) off the server's live-reload channel, so somebody else's edit
+cannot reload a page in the middle of a test. A spec that keeps the plain `test` calls
+`keepOffLiveReload(context)` from `e2e/support/live-reload.ts` itself; never copy that helper
+into a spec again. Wait for a control to be alive before the first press on a page
+(`Object.keys(element).some((key) => key.startsWith("__reactProps$"))`, as `alive()` in
+`e2e/kit.spec.ts` does): the first visit after the server starts compiles the page, and a press
+before React has the button is a press on nothing.
 
 The shared steps (`signUpFreshAccount`, `submitSignIn`, `signOut`, `expectSignedIn`) do not depend
 on what the auth pages or Home look like: they find the form by its password field, fill inputs

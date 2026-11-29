@@ -21,6 +21,7 @@ export { reviseProposal, fieldsForQuery, summaryForQuery } from "./fields";
 export { handoffLinks, providerOrder, proposalForBooking, flightStatusLinks, mapsLinks, hasHandoff } from "./links";
 export { bookingDetailsFromQuery } from "./details";
 export { parseConfirmation, toFlightSegments } from "./parse";
+export { CURRENCY_CODES as CONFIRMATION_CURRENCIES } from "./parsing/common";
 export type {
   ParsedConfirmation,
   ParsedFields,

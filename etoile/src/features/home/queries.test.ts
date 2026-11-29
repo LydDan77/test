@@ -26,6 +26,7 @@ import type { SessionUser } from "@/lib/auth";
 import { HTTP_DEFAULTS } from "@/lib/intel/http";
 import { json, stubFetch, type FetchStub } from "@/lib/intel/providers/test-support";
 import type { ThingLeft } from "@/lib/readiness";
+import { emptyBookingDetails } from "@/lib/domain";
 import { templateConfig } from "@/lib/templates";
 import { HOME_CLOCKS_SHOWN, loadClockReadings, loadHomeBase, loadHomeHeadsUpPart, loadHomeView, loadNeedsYouCount, needsYouFrom, partOfDay, type HomeView, type NeedsYouItem } from "./queries";
 
@@ -73,7 +74,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Home with the example plan, 23 days out", () => {
+/**
+ * The example's rows as a plan of her own: a real family Christmas, made on `made`, for an
+ * account of its own. (The example is seeded and then it is simply hers.)
+ */
+async function realChristmas(email: string, made: Date): Promise<{ user: SessionUser; planId: string }> {
+  const user = await addUser(email, "Lydia Hartley", { exampleState: "removed" });
+  const id = (await seedExamplePlan(user, { now: made, restore: true })).planId!;
+  await t.db.update(schema.plans).set({ isExample: false, title: "Family Christmas" }).where(eq(schema.plans.id, id));
+  await syncPlanClocks(user, { now: made });
+  return { user, planId: id };
+}
+
+describe("Home with only the example plan, 23 days out", () => {
   it("greets her by the clock at home", () => {
     expect(home.now).toBe(NOW);
     expect(home.greeting).toEqual({
@@ -88,13 +101,16 @@ describe("Home with the example plan, 23 days out", () => {
     expect(home.firstRun).toBeNull();
   });
 
-  it("says the one thing that needs her, with its button", () => {
-    expect(home.needsYou.count).toBe(1);
-    expect(home.needsYou.sentence).toBe("Just one thing needs you: find the minivan.");
-    expect(home.needsYou.action).toEqual({ label: "Find a minivan", href: `/plans/${planId}/car` });
-    expect(home.needsYou.first).toMatchObject({ planId, planTitle: "Hartley Family Christmas", thing: { sentence: "Find the minivan.", detail: "Book by Dec 5. Holiday rentals sell out." } });
-    expect(home.needsYou.items).toHaveLength(1);
-    expect(home.needsYou.sentence).not.toMatch(/!|68|%/);
+  it("asks her for nothing: a made-up trip's things are never hers (decision 1, findings D1 and F2)", async () => {
+    // The example is on the plate, and Home knows it is all she has.
+    expect(home.example).toEqual({ planId, href: `/plans/${planId}`, onlyPlan: true });
+    expect(home.next!.plan).toMatchObject({ id: planId, isExample: true });
+    // Its minivan is the example's own next thing, on its own screens ...
+    expect(home.next!.thingsLeft.next).toMatchObject({ sentence: "Find the minivan." });
+    // ... and never something that "needs you": no sentence, no button, no badge.
+    expect(home.needsYou).toEqual({ count: 0, sentence: "Nothing needs you today.", first: null, action: null, items: [] });
+    expect(await loadNeedsYouCount(lydia, { now: NOW })).toBe(0);
+    expect(home.travelDay).toBeNull();
   });
 
   it("shows the next plan exactly as that plan's own hub does", async () => {
@@ -109,15 +125,18 @@ describe("Home with the example plan, 23 days out", () => {
     expect(home.next!.holiday).toEqual(hub.holiday);
     // The facts themselves.
     expect(home.next!.plan).toMatchObject({ title: "Hartley Family Christmas", countdown: "23 days to go", datesText: "Dec 19–27" });
-    expect(home.next!.progress.score).toBe(68);
-    // The box on its way is settled (a tick on its tile), so eight things are left, not nine.
-    expect(home.next!.thingsLeft.headline).toBe("8 things left");
-    expect(home.next!.thingsLeft.next).toBe(home.needsYou.first!.thing);
+    expect(home.next!.progress.score).toBe(84);
+    // As drawn (finding D2): three things left, and most of the figure lit.
+    expect(home.next!.thingsLeft.headline).toBe("3 things left");
+    // Ten stars, seven lit, exactly as the trip is drawn.
+    expect(home.next!.figure.stars).toHaveLength(10);
+    expect(home.next!.figure.lit).toBe(7);
+    expect(home.next!.figure.left).toBe(3);
     expect(home.next!.tools.map((tool) => `${tool.label}: ${tool.state}`)).toEqual([
       "Flights: All 9 booked",
       "Stay: Booked: Lakeside house",
       "Car: Needs you",
-      "Rides: Airport pickup planned",
+      "Rides: 3 rides set",
       "Food: 2 deliveries set",
       "Send ahead: 1 box on its way, arrives Dec 21",
       "Who's coming: 7 of 9",
@@ -132,18 +151,18 @@ describe("Home with the example plan, 23 days out", () => {
     expect(home.morePlans).toBe(0);
   });
 
-  it("puts the people from her plans on the clocks, and always has a sky to draw", () => {
+  it("says what the example's clock is for, without calling made-up people hers, and always has a sky to draw", () => {
     expect(home.clocks.map((clock) => [clock.name, clock.tz, clock.isHome, clock.plan?.title ?? null])).toEqual([
       ["Minneapolis", "America/Chicago", true, null],
       ["Orlando", "America/New_York", false, "Hartley Family Christmas"],
     ]);
     const [minneapolis, orlando] = home.clocks;
     expect(minneapolis).toMatchObject({ offset: null, dayRelation: null, time: { primary: "3:30 PM", secondary: "1530 CST" } });
-    expect(minneapolis.who).toMatchObject({ line: "You and 4 others", why: "live_there", planId, from: null });
-    expect(minneapolis.who!.names).toEqual(["You", "June", "Rob", "Theo", "Wes"]);
+    // The example's household "lives" in Minneapolis too, and it is not hers: nobody is named on her home clock.
+    expect(minneapolis.who).toBeNull();
     expect(orlando).toMatchObject({ offset: { minutes: 60, label: "+1h" }, dayRelation: null, time: { primary: "4:30 PM", secondary: "1630 EST" } });
-    expect(orlando.who).toMatchObject({ line: "All 9 of you, Dec 19", why: "going_there", planId, from: "2026-12-19" });
-    expect(orlando.who!.names).toHaveLength(9);
+    // Not "All 9 of you": nobody she knows is going (decision 1).
+    expect(orlando.who).toEqual({ line: "The example trip, Dec 19", names: [], why: "going_there", planId, from: "2026-12-19" });
     // No weather source answered: the estimate. Day or night by the sun, clear, and nothing measured.
     for (const clock of home.clocks) {
       expect(clock.sky).toMatchObject({ basis: "estimated", sky: "clear", isDay: true, conditions: null, asOf: null });
@@ -151,16 +170,14 @@ describe("Home with the example plan, 23 days out", () => {
     }
   });
 
-  it("carries the top Heads up notes, which say what the plan says", async () => {
+  it("carries the example's Heads up notes as the example's, and counts none of them", async () => {
     expect(home.headsUp.failed).toBe(false);
-    expect(home.headsUp.items.map((item) => [item.ruleId, item.headline])).toEqual([
-      ["D1", "Find the minivan."],
-      ["D11", "Chris and Dana have not replied."],
-    ]);
-    const first = home.needsYou.first!.thing;
-    expect(home.headsUp.items[0]).toMatchObject({ planId, headline: first.sentence, detail: first.detail, action: { label: first.actionLabel, href: first.target.href } });
-    expect(home.headsUp).toMatchObject({ needsYouCount: 1, openCount: 5, allClear: null, unavailable: ["News"] });
-    // The same list the Heads up tab builds, and the same count of what needs her.
+    // While it is her only plan its notes may be shown, each naming the trip and marked as the example.
+    expect(home.headsUp.items.length).toBeGreaterThan(0);
+    for (const item of home.headsUp.items) expect(item).toMatchObject({ planId, planTitle: "Hartley Family Christmas", example: true });
+    expect(home.headsUp.items.every((item) => item.section !== "needs_you")).toBe(true);
+    expect(home.headsUp).toMatchObject({ needsYouCount: 0, unavailable: ["News"] });
+    // The same list the Heads up tab builds, and the same count of what needs her: none.
     const tab = await loadHeadsUp(lydia, { now: NOW });
     expect(tab.home.map((item) => item.key)).toEqual(home.headsUp.items.map((item) => item.key));
     expect(tab.counts.needsYou).toBe(home.needsYou.count);
@@ -172,8 +189,8 @@ describe("Home with the example plan, 23 days out", () => {
       planId,
       name: "The family's page",
       manageHref: `/plans/${planId}/page`,
-      slug: "hartley-christmas",
-      path: "/hartley-christmas",
+      slug: expect.stringMatching(/^hartley-christmas-[0-9a-z]{6}$/),
+      path: expect.stringMatching(/^\/hartley-christmas-[0-9a-z]{6}$/),
       title: "Hartley Family Christmas",
       status: "published",
       statusLabel: "Live",
@@ -275,10 +292,12 @@ describe("more than one plan", () => {
     await syncPlanClocks(two, { now: NOW });
 
     const view = await loadHomeView(two, { now: NOW });
-    expect(view.next!.plan.id).toBe(exampleId);
+    // Her own plans first: the example is sooner, and still it does not take the plate (decision 1).
+    expect(view.next!.plan.id).toBe(kickoff.id);
+    expect(view.example).toEqual({ planId: exampleId, href: `/plans/${exampleId}`, onlyPlan: false });
     expect(view.alsoComingUp.map((row) => [row.plan.title, row.plan.status, row.plan.countdown])).toEqual([
-      ["Q1 Sales Kickoff", "upcoming", "47 days to go"],
       ["Somewhere warm", "draft", "No dates yet"],
+      ["Hartley Family Christmas", "upcoming", "23 days to go"],
     ]);
     for (const row of view.alsoComingUp) {
       expect(row.next).not.toBeNull();
@@ -289,15 +308,19 @@ describe("more than one plan", () => {
       expect(row.next).toEqual(hub.thingsLeft.next);
       expect(row.thingsLeftHeadline).toBe(hub.thingsLeft.headline);
     }
-    expect(view.needsYou.count).toBe(3);
-    expect(view.needsYou.items.map((item) => item.planTitle)).toContain("Q1 Sales Kickoff");
-    // The minivan is past its best day; nothing else is. It leads, and its plan is named.
-    expect(view.needsYou.first).toMatchObject({ planId: exampleId, thing: { sentence: "Find the minivan." } });
-    expect(view.needsYou.sentence).toBe("Three things need you. First, for Hartley Family Christmas: find the minivan.");
-    expect(view.needsYou.action).toEqual({ label: "Find a minivan", href: `/plans/${exampleId}/car` });
-    expect(await loadNeedsYouCount(two, { now: NOW })).toBe(3);
-    // The share page on Home is the next plan's.
-    expect(view.sharePage?.planId).toBe(exampleId);
+    // Two things need her, one for each plan of her own. The example's minivan is not a third.
+    expect(view.needsYou.count).toBe(2);
+    expect(view.needsYou.items.map((item) => item.planTitle).sort()).toEqual(["Q1 Sales Kickoff", "Somewhere warm"]);
+    expect(view.needsYou.items.some((item) => item.planId === exampleId)).toBe(false);
+    expect(view.needsYou.sentence).toMatch(/^Two things need you\. First, for (Q1 Sales Kickoff|Somewhere warm): /);
+    expect(view.needsYou.sentence).not.toMatch(/minivan|Hartley/);
+    expect(view.needsYou.action!.href).not.toContain(exampleId);
+    expect(await loadNeedsYouCount(two, { now: NOW })).toBe(2);
+    // The same two the Heads up tab holds under "Needs you".
+    expect((await loadHeadsUp(two, { now: NOW })).counts.needsYou).toBe(2);
+    // The page on Home is the next plan's, and the kickoff (made here without one) has none:
+    // the example's page is never shown in its place.
+    expect(view.sharePage).toBeNull();
     // Austin's clock came with the kickoff. Nobody is on its list yet, so nobody is named.
     expect(view.clocks.map((clock) => clock.name)).toEqual(["Minneapolis", "Orlando", "Austin"]);
     expect(view.clocks[2].who).toBeNull();
@@ -376,8 +399,8 @@ describe("Home in three pieces, so nothing waits on an outside source", () => {
     expect(base.sharePage).toEqual(home.sharePage);
     // The clocks already say the time and who is there; their weather comes later.
     expect(base.clocks.map((clock) => [clock.name, clock.time.primary, clock.who?.line])).toEqual([
-      ["Minneapolis", "3:30 PM", "You and 4 others"],
-      ["Orlando", "4:30 PM", "All 9 of you, Dec 19"],
+      ["Minneapolis", "3:30 PM", undefined],
+      ["Orlando", "4:30 PM", "The example trip, Dec 19"],
     ]);
     for (const clock of base.clocks) {
       expect(clock).not.toHaveProperty("sky");
@@ -452,7 +475,7 @@ describe("the example plan on Home", () => {
 });
 
 describe("travel day", () => {
-  // The example starts Sat Dec 19. 8:12 AM in Minneapolis that morning.
+  // Her family Christmas starts Sat Dec 19. 8:12 AM in Minneapolis that morning.
   const MORNING = new Date("2026-12-19T14:12:00Z");
 
   it("is not set on an ordinary day", () => {
@@ -460,37 +483,130 @@ describe("travel day", () => {
   });
 
   it("is set on the day she sets out, for the plan that is next, with the time Heads up gives", async () => {
-    const base = await loadHomeBase(lydia, { now: MORNING });
-    expect(base.next!.plan).toMatchObject({ id: planId, status: "in_progress", countdown: "Today" });
+    const { user, planId: mine } = await realChristmas("travels@example.com", NOW);
+    const base = await loadHomeBase(user, { now: MORNING });
+    expect(base.next!.plan).toMatchObject({ id: mine, status: "in_progress", countdown: "Today" });
     expect(base.travelDay).toMatchObject({
-      plan: { id: planId, title: "Hartley Family Christmas" },
+      plan: { id: mine, title: "Family Christmas" },
       direction: "there",
       dateText: "Sat Dec 19",
       leave: { label: "Leave home by", timeText: "8:40 AM", fromNow: "28 min from now" },
     });
     expect(base.travelDay!.figure).toEqual(base.next!.figure);
     expect(base.travelDay!.thingsLeft.headline).toBe(base.next!.thingsLeft.headline);
+    // The day is not for chores: its sentence does not count what is still open (finding D17).
+    expect(base.travelDay!.sentence).toEqual({ lead: null, strong: "Here’s how today goes.", tail: null });
     // The Heads up tab says the same time, in words.
-    const tab = await loadHeadsUp(lydia, { now: MORNING });
+    const tab = await loadHeadsUp(user, { now: MORNING });
     const note = tab.sections.flatMap((section) => section.items).find((item) => item.ruleId === "A9");
     expect(note?.headline).toBe(`Leave by about ${base.travelDay!.leave!.timeText} for your 11:45 AM flight.`);
     // Nothing of her plan's private rows rides along.
     const everything = JSON.stringify(base);
     for (const secret of ["GH7K2M", "HA-4417K29", "Front door code", "heron-dock-22", "lydia.hartley@example.com", "612-555-0142", "guestToken"]) expect(everything, secret).not.toContain(secret);
+
+    // The day after, Home is Home again, with the trip under way.
+    const after = await loadHomeBase(user, { now: new Date("2026-12-20T15:00:00Z") });
+    expect(after.travelDay).toBeNull();
+    expect(after.next!.plan).toMatchObject({ id: mine, status: "in_progress", countdown: "Happening now" });
   });
 
-  it("is over the day after: Home is Home again, with the trip under way", async () => {
-    const base = await loadHomeBase(lydia, { now: new Date("2026-12-20T15:00:00Z") });
-    expect(base.travelDay).toBeNull();
-    expect(base.next!.plan).toMatchObject({ id: planId, status: "in_progress", countdown: "Happening now" });
+  it("names her own people on the clocks of her own plans", async () => {
+    const { user, planId: mine } = await realChristmas("clocks@example.com", NOW);
+    const base = await loadHomeBase(user, { now: NOW });
+    const [minneapolis, orlando] = base.clocks;
+    expect(minneapolis.who).toMatchObject({ line: "You and 4 others", why: "live_there", planId: mine, from: null });
+    expect(minneapolis.who!.names).toEqual(["You", "June", "Rob", "Theo", "Wes"]);
+    expect(orlando.who).toMatchObject({ line: "All 9 of you, Dec 19", why: "going_there", planId: mine, from: "2026-12-19" });
+    expect(orlando.who!.names).toHaveLength(9);
   });
 
   it("is only ever about her own plans", async () => {
-    // Somebody else's example starts today; hers is 23 days out.
-    const other = await addUser("other.traveler@example.com", "Otto Other");
-    await seedExamplePlan(other, { now: new Date("2026-11-03T21:30:00Z") });
-    expect((await loadHomeBase(other, { now: NOW })).travelDay).toMatchObject({ direction: "there", date: "2026-11-26" });
+    // Somebody else's trip starts today; hers is 23 days out.
+    const { user: other } = await realChristmas("other.traveler@example.com", new Date("2026-11-03T21:30:00Z"));
+    const theirs = await loadHomeBase(other, { now: new Date("2026-12-19T14:12:00Z") });
+    expect(theirs.travelDay).toMatchObject({ direction: "there", date: "2026-12-19" });
     expect((await loadHomeBase(lydia, { now: NOW })).travelDay).toBeNull();
+  });
+});
+
+describe("the example beside a plan of her own (decision 1)", () => {
+  // A new account: the example (Dec 19 to 27) and, made the same day, her own get-together in
+  // Duluth, Dec 17 to 22. The two overlap: the made-up trip's first day is day 3 of her own.
+  let zoe: SessionUser;
+  let exampleId: string;
+  let mine: string;
+  const duluth = { kind: "city" as const, name: "Duluth", region: "Minnesota", countryCode: "US", lat: 46.78667, lon: -92.10049, tz: "America/Chicago" };
+
+  beforeAll(async () => {
+    zoe = await addUser("zoe@example.com", "Zoë Lindqvist");
+    exampleId = (await seedExamplePlan(zoe, { now: NOW })).planId!;
+    const kinds = templateConfig({ template: "family_event" }).kinds.on;
+    const [plan] = await t.db
+      .insert(schema.plans)
+      .values({ ownerId: zoe.id, template: "family_event", title: "Grandma June’s 80th", origin: HOME, destination: duluth, tz: duluth.tz, startDate: "2026-12-17", endDate: "2026-12-22", expectedPeople: 6, kindsInUse: kinds })
+      .returning();
+    mine = plan.id;
+    const [party] = await t.db.insert(schema.parties).values({ planId: mine, name: "Lindqvist household", origin: HOME }).returning();
+    await t.db.insert(schema.people).values({ planId: mine, partyId: party.id, name: "Zoë Lindqvist", role: "organizer", rsvpStatus: "yes" });
+    await t.db.insert(schema.bookings).values(kinds.map((kind) => ({ planId: mine, kind, status: "needed" as const, title: kind, details: emptyBookingDetails(kind) })));
+    await syncPlanClocks(zoe, { now: NOW });
+  });
+
+  it("three weeks out: the plate, the sentence, the count and the badge are her own plan's", async () => {
+    const view = await loadHomeBase(zoe, { now: NOW });
+    expect(view.next!.plan).toMatchObject({ id: mine, title: "Grandma June’s 80th", isExample: false });
+    expect(view.example).toEqual({ planId: exampleId, href: `/plans/${exampleId}`, onlyPlan: false });
+    expect(view.alsoComingUp.map((row) => row.plan.id)).toEqual([exampleId]);
+    // One thing needs her, and it is hers. The example's minivan is neither counted nor named.
+    expect(view.needsYou.count).toBe(1);
+    expect(view.needsYou.first).toMatchObject({ planId: mine, planTitle: "Grandma June’s 80th" });
+    expect(view.needsYou.sentence).toMatch(/^Just one thing needs you: /);
+    expect(view.needsYou.sentence).not.toMatch(/minivan|Hartley/);
+    expect(view.needsYou.action!.href).toContain(mine);
+    expect(await loadNeedsYouCount(zoe, { now: NOW })).toBe(1);
+    expect((await loadHeadsUp(zoe, { now: NOW })).counts.needsYou).toBe(1);
+    // Her plan was made here without a page: the example's is never shown in its place.
+    expect(view.sharePage).toBeNull();
+  });
+
+  it("on the made-up trip's first day, Home is about her own get-together, never the example's Travel day (finding F1)", async () => {
+    // Sat Dec 19, noon in Duluth: day 3 of 6 of her own; the example's flights would leave today.
+    const view = await loadHomeBase(zoe, { now: new Date("2026-12-19T18:00:00Z") });
+    expect(view.travelDay).toBeNull();
+    expect(view.next!.plan).toMatchObject({ id: mine, status: "in_progress", countdown: "Happening now" });
+    // The example has put itself away: it is on neither the plate nor the list, and counts nowhere.
+    expect(view.example).toBeNull();
+    expect(view.alsoComingUp).toEqual([]);
+    expect(view.needsYou.items.every((item) => item.planId === mine)).toBe(true);
+    expect(JSON.stringify(view.needsYou)).not.toMatch(/Hartley|minivan/);
+    expect(await loadNeedsYouCount(zoe, { now: new Date("2026-12-19T18:00:00Z") })).toBe(view.needsYou.count);
+  });
+
+  it("on her own first and last days Home is her Travel day, and the day after it is her trip that is over", async () => {
+    // Her own plan has no flights: its first and last days are its travel days.
+    const first = await loadHomeBase(zoe, { now: new Date("2026-12-17T15:00:00Z") });
+    expect(first.travelDay).toMatchObject({ plan: { id: mine }, direction: "there", date: "2026-12-17" });
+    const last = await loadHomeBase(zoe, { now: new Date("2026-12-22T15:00:00Z") });
+    expect(last.travelDay).toMatchObject({ plan: { id: mine }, direction: "home", date: "2026-12-22" });
+
+    // Dec 23: her trip is over (one kept), and the example, mid-"trip", is still nowhere on Home.
+    const after = await loadHomeBase(zoe, { now: new Date("2026-12-23T18:00:00Z") });
+    expect(after).toMatchObject({ travelDay: null, next: null, example: null, keptCount: 1, firstRun: null });
+    expect(after.needsYou.count).toBe(0);
+    // And when the example's own dates are long past, it is still not "finished": nothing of it is kept.
+    const later = await loadHomeBase(zoe, { now: new Date("2027-02-01T18:00:00Z") });
+    expect(later.keptCount).toBe(1);
+    expect(later.example).toBeNull();
+  });
+
+  it("the example alone never becomes Travel day, under way or finished", async () => {
+    for (const moment of ["2026-12-18T23:00:00Z", "2026-12-19T14:12:00Z", "2026-12-24T18:00:00Z", "2026-12-27T12:00:00Z", "2027-01-05T12:00:00Z"]) {
+      const view = await loadHomeBase(lydia, { now: new Date(moment) });
+      expect(view.travelDay, moment).toBeNull();
+      expect(view.keptCount, moment).toBe(0);
+      expect(view.needsYou.count, moment).toBe(0);
+      if (moment > "2026-12-19") expect(view.next, moment).toBeNull();
+    }
   });
 });
 

@@ -22,6 +22,8 @@ export function PeopleListScreen({ screen }: { screen: PeopleScreen }) {
   return (
     <PeopleFlow
       screen={screen}
+      // A list she reads and comes back to: on a computer it keeps the rail and the 720 column (finding D13).
+      layout="list"
       back="trip"
       title={model.sentence.title}
       lead={model.sentence.lead}

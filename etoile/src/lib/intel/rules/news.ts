@@ -1,16 +1,20 @@
 // News that touches the plan (product spec 10.5: N1 and N2). Deliberately weak and fenced in.
 //
 //   N1  an official notice (a government travel-health notice, say) that names the destination's
-//       country: a note; "worth a look" when it came out after the plan was made
+//       country: a note; "worth a look" when it came out after the plan was made. It is shown
+//       for as long as the notice stands in the feed, however old: a health notice from July
+//       still holds in December (finding P6)
 //   N2  a headline from an allowed publisher that names the destination, one of the plan's
 //       airports or an airline with a recorded flight, AND carries a disruption word (strike,
-//       closure, outage, evacuation, wildfire, hurricane, flood, earthquake, grounded,
-//       cancellations …): a note; "worth a look" when two or more publishers report it
+//       closure, outage, evacuation, wildfire, hurricane, storm, snow, flood, earthquake,
+//       grounded, delays, stranded, cancellations …): a note; "worth a look" when two or more
+//       publishers report it
 //
 // A story that only mentions the place (a review, an opening, a feature) is ignored: that is the
 // difference between knowing what is current and being a news feed.
 //
-// How fresh a story must be depends on how close the plan is (product spec 10.3):
+// How fresh a headline must be depends on how close the plan is (product spec 10.3). An
+// official notice has no age: it is read whenever the headlines are.
 //   more than 30 days out   no news at all
 //   30 to 8 days            under 3 days old, and only what two publishers report or an official notice
 //   7 to 3 days             under 48 hours
@@ -29,10 +33,17 @@ import { clip, joinWords } from "./words";
 
 const HOUR_MS = 3_600_000;
 
-/** The disruption words of rule N2, as word stems ("cancel" also finds "cancellations"). */
+/**
+ * The disruption words of rule N2, as word stems ("cancel" also finds "cancellations", "delay"
+ * finds "delayed", "strand" finds "stranded"). What a traveller would call news about a trip:
+ * things stopping, and the weather and failures that stop them (finding P6: "Snowstorm delays
+ * hundreds of flights at Chicago O'Hare" was dropped for want of a word).
+ */
 export const DISRUPTION_WORDS: readonly string[] = [
   "strike", "walkout", "closure", "closed", "shut", "outage", "evacuat", "wildfire", "hurricane", "typhoon", "cyclone",
   "flood", "earthquake", "eruption", "volcan", "tsunami", "grounded", "cancel",
+  "delay", "strand", "disrupt", "suspend", "divert", "failure",
+  "storm", "snow", "blizzard", "tornado", "thunderstorm", "heatwave",
 ];
 
 export type NewsInput = Pick<PlanFacts, "plan" | "now" | "phase" | "daysToStart" | "flights" | "airports">;
@@ -116,16 +127,20 @@ export function newsRule(facts: NewsInput, news: PlanSignals["news"]): RuleItem[
   const countries = [plan.destination.countryCode, ...plan.stops.map((stop) => stop.place.countryCode)].filter((code): code is string => Boolean(code) && code !== plan.origin.countryCode);
   const places = [plan.destination.name, plan.destination.locality, ...plan.stops.map((stop) => stop.place.name)].filter((name): name is string => Boolean(name));
 
-  const picked = pickRelevantNews(news.data.items, {
+  const query = {
     places: [...new Set(places)],
     airports: [...airports, ...airportNames],
     airlines,
     countryCodes: [...new Set(countries)],
     topics: DISRUPTION_WORDS,
     limit: 12,
-    maxAgeHours: maxAge,
-    now,
-  });
+  };
+  // An official notice stands for as long as it is in the feed (a health notice is not
+  // yesterday's news); a headline goes stale by how close the plan is.
+  const picked = [
+    ...pickRelevantNews(news.data.items.filter((item) => item.kind === "official"), query),
+    ...pickRelevantNews(news.data.items.filter((item) => item.kind !== "official"), { ...query, maxAgeHours: maxAge, now }),
+  ];
 
   // One item per story: the same story from two publishers counts as two sources.
   const stories: { lead: RelevantNewsItem; publishers: string[] }[] = [];
@@ -149,6 +164,7 @@ export function newsRule(facts: NewsInput, news: PlanSignals["news"]): RuleItem[
     const isNew = lead.publishedAt !== null && toEpochMs(lead.publishedAt) > plan.createdAt.getTime();
     const severity = official ? (isNew ? "caution" : "info") : several ? "caution" : "info";
     const age = ageWords(lead.publishedAt, now);
+    const standing = official && (lead.publishedAt === null || now.getTime() - toEpochMs(lead.publishedAt) > 72 * HOUR_MS);
     const others = story.publishers.slice(1);
     const item: RuleItem = {
       ruleId: official ? "N1" : "N2",
@@ -157,10 +173,13 @@ export function newsRule(facts: NewsInput, news: PlanSignals["news"]): RuleItem[
       severity,
       bucket: { rank: severity === "caution" ? 2 : 1, label: several ? "two or more sources" : "one source" },
       headline: clip(lead.headline, 110),
-      detail: `${[lead.publisher, age].filter(Boolean).join(", ")}.${others.length ? ` Also reported by ${joinWords(others, "and")}.` : ""}`,
+      // An old notice is not old news: it says that it still stands, not how many days ago it came out.
+      detail: standing
+        ? `${lead.publisher}. The notice still stands.`
+        : `${[lead.publisher, age].filter(Boolean).join(", ")}.${others.length ? ` Also reported by ${joinWords(others, "and")}.` : ""}`,
       why: lead.matchedPlaces.length ? `Because it mentions ${joinWords(lead.matchedPlaces.slice(0, 2), "and")}` : `For ${plan.title}`,
       explain: official
-        ? "An official travel notice names a country on your plan."
+        ? "An official travel notice names a country on your plan. It is shown for as long as the notice stands."
         : "A headline names a place, an airport or an airline on your plan together with a word for a disruption. Only the headline is shown; the story is the publisher's.",
       affects: { place: lead.matchedPlaces[0] ?? plan.destination.name },
       when: planStarts,

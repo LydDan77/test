@@ -7,7 +7,8 @@ import { requireUser } from "@/lib/auth";
 import { countWord } from "@/lib/constellation";
 import { requestNow } from "@/lib/request";
 import { skyPlace } from "@/lib/sky";
-import { KEPT_BUCKET, keptNoteKey, type AfterTrip, type Keepsake } from "./keep";
+import { firstNames, listOf } from "@/lib/people/text";
+import { KEPT_BUCKET, keptNoteKey, whoWasThereHref, type AfterTrip, type Keepsake } from "./keep";
 import { loadYourSky, YOUR_SKY_LIMIT, type YourSkyData } from "./queries";
 import { SendKeepsake } from "./send-keepsake";
 
@@ -84,10 +85,15 @@ export function YourSkyView({ sky }: { sky: YourSkyData }) {
   // In the week after, sending the picture also puts its Heads up note away.
   const done = after ? { key: keptNoteKey(newest.id), bucket: KEPT_BUCKET } : undefined;
   const sender = { src: picture, title: newest.name, line: newest.line, fileName: newest.fileName, label: newest.send.label, done };
-  const wrapUp = wrapUpLines(after);
+  // Someone never said for sure: she is asked who was there, once, before the picture goes out
+  // (finding F45). It takes the screen's one small link; the money keeps its sentence, and its
+  // button is in Heads up.
+  const who = whoLines(newest);
+  const wrapUp = wrapUpLines(after, who === null);
   const note = (
     <>
       {newest.send.offered ? newest.send.note : null}
+      {who}
       {wrapUp}
     </>
   );
@@ -109,8 +115,8 @@ export function YourSkyView({ sky }: { sky: YourSkyData }) {
         facts: <Facts keepsake={newest} />,
       }}
       // The one white button is for a get-together. A trip of her own keeps the section only for what is left to wrap up.
-      send={newest.send.offered ? <SendKeepsake {...sender} /> : wrapUp ? <></> : undefined}
-      sendNote={newest.send.offered || wrapUp ? note : undefined}
+      send={newest.send.offered ? <SendKeepsake {...sender} /> : wrapUp || who ? <></> : undefined}
+      sendNote={newest.send.offered || wrapUp || who ? note : undefined}
       earlierTitle={sky.total > 1 ? `That makes ${countWord(sky.total).toLowerCase()}.` : undefined}
       earlierLead={
         sky.notShown > 0
@@ -135,10 +141,27 @@ function Facts({ keepsake }: { keepsake: Keepsake }) {
   );
 }
 
-/** What is left to wrap up in the week after, as one or two quiet sentences; money carries its one small link, on a line of its own. */
-function wrapUpLines(after: AfterTrip | null) {
+/** After a get-together: who never said for sure, and the one small link that asks who was there. Null when everyone answered. */
+function whoLines(keepsake: Keepsake) {
+  const unsure = keepsake.unsure;
+  if (unsure.length === 0) return null;
+  const names = unsure.length <= 3 ? listOf(firstNames(unsure)) : `${unsure.length} people`;
+  return (
+    <>
+      <span className="mt-3 block">
+        {names} never said for sure, so {unsure.length === 1 ? "their star is" : "their stars are"} not in the picture yet.
+      </span>
+      <span className="block">
+        <CornerLink href={whoWasThereHref(keepsake.id)}>Say who was there</CornerLink>
+      </span>
+    </>
+  );
+}
+
+/** What is left to wrap up in the week after, as one or two quiet sentences; money carries its one small link, on a line of its own, unless the screen's one link is already taken (`withLink` false). */
+function wrapUpLines(after: AfterTrip | null, withLink = true) {
   if (!after || (!after.money && !after.page)) return null;
-  const link = after.money?.action;
+  const link = withLink ? after.money?.action : undefined;
   return (
     <>
       <span className="mt-3 block">{[after.page?.text, after.money?.text].filter(Boolean).join(" ")}</span>

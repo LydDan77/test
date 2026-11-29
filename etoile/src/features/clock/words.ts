@@ -4,6 +4,16 @@
 
 import type { ClockReason } from "./rules";
 
+/**
+ * The line on her own clock, where the other clocks say who is there (finding D9: her own
+ * clock was the emptiest one). "You're here" once her home is known; while it is only the
+ * guess made from her phone's clock (a city's name and a zone, no coordinates), the clock
+ * asks instead of assuming (decision 12).
+ */
+export function homeLine(home: { lat?: number; lon?: number }): string {
+  return home.lat !== undefined && home.lon !== undefined ? "You’re here" : "Is this home?";
+}
+
 /** Which picture leads the row: a house, people, a suitcase or a pin. */
 export type PlaceIcon = "home" | "people" | "trip" | "keep";
 

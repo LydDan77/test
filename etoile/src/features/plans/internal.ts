@@ -3,17 +3,19 @@ import "server-only";
 // Shared by the plan actions and the example seed: the pieces of making a plan. Not actions
 // (nothing here checks who is asking); the callers do that.
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { schema } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import type { NewBooking, NewParty, NewPerson, NewSite, NewTask, Plan } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth";
-import { emptyBookingDetails, placeRefSchema, type BookingKind, type PlaceRef } from "@/lib/domain";
+import { emptyBookingDetails, hasCoordinates, placeRefSchema, type BookingKind, type PlaceRef } from "@/lib/domain";
+import { addressIsHeld } from "@/lib/guest";
 import { newId } from "@/lib/ids";
+import { mainAirportNear } from "@/lib/places";
 import { findFreeSlug } from "@/lib/slugs";
 import { defaultReplyDeadline, seededTasksFor, templateConfig } from "@/lib/templates";
-import { addDays } from "@/lib/time";
+import { addDays, localDateOf } from "@/lib/time";
 import type { NamedPerson } from "./new-plan";
 
 /** A transaction handle or the database itself: both run queries the same way. */
@@ -48,11 +50,15 @@ export function typedPlace(name: string, tz: string): PlaceRef {
 
 // --- the share page's address ---------------------------------------------------------------------
 
-/** A free address for a share page, starting from the plan's name. */
-export async function freeSiteSlug(db: DbOrTx, text: string): Promise<string> {
+/**
+ * A free address for a share page, starting from the plan's name. An address somebody else
+ * gave up a moment ago is still held for them (finding S17), so it is not free for `ownerId`.
+ */
+export async function freeSiteSlug(db: DbOrTx, text: string, ownerId?: string): Promise<string> {
   return findFreeSlug(text, async (slug) => {
     const taken = await db.select({ id: schema.sites.id }).from(schema.sites).where(eq(schema.sites.slug, slug)).limit(1);
-    return taken.length > 0;
+    if (taken.length > 0) return true;
+    return ownerId ? addressIsHeld(slug, ownerId) : false;
   });
 }
 
@@ -61,11 +67,11 @@ export async function freeSiteSlug(db: DbOrTx, text: string): Promise<string> {
  * meantime (the unique index on sites.slug has the last word). `work` should be one
  * transaction, so a lost race leaves nothing behind.
  */
-export async function withFreeSlug<T>(db: DbOrTx, text: string, work: (slug: string) => Promise<T>): Promise<T> {
+export async function withFreeSlug<T>(db: DbOrTx, text: string, work: (slug: string) => Promise<T>, ownerId?: string): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 4; attempt++) {
     // After a lost race, a random tail makes the next try all but certain to be free.
-    const slug = await freeSiteSlug(db, attempt === 0 ? text : `${text} ${newId().slice(0, 5)}`);
+    const slug = await freeSiteSlug(db, attempt === 0 ? text : `${text} ${newId().slice(0, 5)}`, ownerId);
     try {
       return await work(slug);
     } catch (error) {
@@ -158,6 +164,82 @@ export function draftSite(
 export function defaultUnpublishOn(plan: Pick<Plan, "startDate" | "endDate">): string | null {
   const last = plan.endDate ?? plan.startDate;
   return last ? addDays(last, 30) : null;
+}
+
+// --- home, once it is known (decision 12) ---------------------------------------------------------
+
+/**
+ * True for a starting point that was never known: the home guessed from the phone's clock at
+ * sign-up, which is a city's name and a zone and nothing else. A home chosen from the list has
+ * coordinates (and a country); a guess has neither, and is never used as if it were known.
+ */
+export function originIsAGuess(origin: PlaceRef): boolean {
+  return origin.kind === "home" && !hasCoordinates(origin);
+}
+
+/** Her home as a plan's starting point: the place alone, without the phone number kept beside it. */
+function homeAsOrigin(home: PlaceRef): PlaceRef {
+  const { phone: _phone, notes: _notes, ...place } = home;
+  void _phone;
+  void _notes;
+  return { ...place, kind: "home" };
+}
+
+/**
+ * Makes `place` her home: the answer to "Where are you starting from?", the first time a plan
+ * needed to know. The home clock moves with it and her home airport is the one most people
+ * near it fly from (she can change both under You). Returns the home now stored.
+ */
+export async function adoptHome(tx: DbOrTx, user: Pick<SessionUser, "id" | "home">, place: PlaceRef): Promise<PlaceRef> {
+  const clockPlace = homeAsOrigin(place);
+  // Her phone number is kept with her home place and moves house with her.
+  const home: PlaceRef = { ...clockPlace, ...(user.home.phone ? { phone: user.home.phone } : {}) };
+  await tx.update(schema.users).set({ home, homeAirportIata: mainAirportNear(place) }).where(eq(schema.users.id, user.id));
+  const moved = await tx
+    .update(schema.clocks)
+    .set({ place: clockPlace, label: null })
+    .where(and(eq(schema.clocks.userId, user.id), eq(schema.clocks.isHome, true)))
+    .returning({ id: schema.clocks.id });
+  if (moved.length === 0) await tx.insert(schema.clocks).values({ userId: user.id, place: clockPlace, isHome: true, sortOrder: 0 });
+  return home;
+}
+
+/**
+ * Once her home is known, every plan of hers whose starting point was only the guess takes it
+ * (decision 12), and what follows from the starting point is worked out again: her own
+ * household sets out from there, and the to-dos the template gives a plan like this now that
+ * its two ends are known (the passport check for a trip abroad) are added if they are missing.
+ * The starting airport and "Leave home by" read the plan's starting point, so they follow by
+ * themselves. Returns how many plans changed.
+ *
+ *   await plansTakeHome(tx, user.id, home);      // in the action that sets her home
+ */
+export async function plansTakeHome(tx: DbOrTx, userId: string, home: PlaceRef, now: Date = new Date()): Promise<number> {
+  if (!hasCoordinates(home)) return 0;
+  const origin = homeAsOrigin(home);
+  const today = localDateOf(now, origin.tz);
+  const plans = await tx.select().from(schema.plans).where(and(eq(schema.plans.ownerId, userId), eq(schema.plans.isExample, false)));
+  let changed = 0;
+  for (const plan of plans) {
+    if (!originIsAGuess(plan.origin)) continue;
+    const next = { ...plan, origin, tz: plan.destination?.tz ?? origin.tz };
+    await tx.update(schema.plans).set({ origin: next.origin, tz: next.tz }).where(eq(schema.plans.id, plan.id));
+    // Her own household sets out from where the plan does.
+    const parties = await tx.select({ id: schema.parties.id, origin: schema.parties.origin }).from(schema.parties).where(eq(schema.parties.planId, plan.id));
+    for (const party of parties) {
+      if (party.origin && originIsAGuess(party.origin)) await tx.update(schema.parties).set({ origin }).where(eq(schema.parties.id, party.id));
+    }
+    // To-dos that a plan with these two ends starts with, and this one never got.
+    const existing = await tx.select({ ruleKey: schema.tasks.ruleKey, sortOrder: schema.tasks.sortOrder }).from(schema.tasks).where(eq(schema.tasks.planId, plan.id));
+    const have = new Set(existing.map((task) => task.ruleKey).filter((key): key is string => key !== null));
+    const missing = seededTaskRows(next, today).filter((task) => task.ruleKey && !have.has(task.ruleKey));
+    if (missing.length > 0) {
+      const last = existing.reduce((max, task) => Math.max(max, task.sortOrder), -1);
+      await tx.insert(schema.tasks).values(missing.map((task, index) => ({ ...task, sortOrder: last + 1 + index })));
+    }
+    changed += 1;
+  }
+  return changed;
 }
 
 // --- people ---------------------------------------------------------------------------------------

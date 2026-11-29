@@ -21,6 +21,15 @@ export function curly(text: string): string {
   return text.replace(/'/g, "’");
 }
 
+/**
+ * The star she has just lit, as an address carries it back to the trip or to Home
+ * (`?lit=car`, `?lit=food:abc123`): a star's id, and nothing else a browser might send.
+ */
+export function litStar(value: string | string[] | undefined): string | null {
+  const one = Array.isArray(value) ? value[0] : value;
+  return one && /^[a-z0-9][a-z0-9:_-]{0,60}$/i.test(one) ? one : null;
+}
+
 // --- what a plan is called --------------------------------------------------------------------
 
 /** "the get-together", "the trip", "the event": the plan in a sentence, when its own name is too long to say. */
@@ -133,7 +142,21 @@ export function rowWhere(plan: { placeText: string | null; datesText: string | n
 export function leftSentence(plan: Kind & { title: string }, left: { count: number; needsYouNow: number }): string {
   if (left.count === 0) return `Nothing left to do. ${sayNameFirst(plan)} is all set.`;
   if (left.needsYouNow === 0) return left.count === 1 ? "Nothing needs you right now. This one is on its way." : "Nothing needs you right now. These are on their way.";
-  return `${left.count === 1 ? "Do this" : "Do these"} and ${sayName(plan)} is all set.`;
+  // "Do these" counts only what she can do now: what is waiting on a date is listed under its own line.
+  return `${left.needsYouNow === 1 ? "Do this" : "Do these"} and ${sayName(plan)} is all set.`;
+}
+
+/**
+ * The one sentence under "Today" on a trip that is under way: "Day 4 of 9. Today: A day at the
+ * parks." It names the day's key moment, or failing one its first thing; a day with nothing on
+ * it says so.
+ */
+export function todaySentence(count: { figure: string; words: string }, entries: readonly { title: string; key: boolean }[]): string {
+  const day = count.figure === "Today" ? "" : `${[count.figure, count.words].filter(Boolean).join(" ")}. `;
+  const main = entries.find((entry) => entry.key) ?? entries[0];
+  if (!main) return `${day}Nothing is planned for today.`;
+  const title = curly(main.title.trim().replace(/[.!?]+$/, ""));
+  return `${day}Today: ${title}.`;
 }
 
 /** How many of a long list show before "See all". A list of four or fewer is shown whole. */
@@ -170,11 +193,31 @@ export function tileMark(tool: { tool?: string; tone: ToolTone; isNext: boolean 
  * already done in it, when there is something: "11 of 14 booked. Needs you"); a second tool
  * that has not been started says "Not started", because only one thing needs her at a time.
  */
-export function tileWords(tool: { state: string; note: string | null; tone: ToolTone; isNext: boolean }): string {
+export function tileWords(tool: { tool?: string; state: string; note: string | null; tone: ToolTone; isNext: boolean }): string {
   const state = curly(tool.state);
   if (tool.isNext) return tool.tone === "needs_you" || /needs you/i.test(state) ? "Needs you" : `${state}. Needs you`;
   if (tool.tone === "needs_you" && /^needs you$/i.test(state)) return "Not started";
-  return tool.note ? `${state}, ${curly(tool.note)}` : state;
+  const note = tool.note ? curly(tool.note) : null;
+  if (!note) return oneFact(state);
+  // Who's coming says its count as the drawn tile does: "7 of 9 have replied".
+  const replies = /^(\d+) of (\d+)$/.exec(state);
+  if (replies && /have not replied|has not replied/.test(note)) return `${state} have replied`;
+  const both = `${state}, ${note}`;
+  if (both.length <= TILE_WORDS) return both;
+  // One fact per tile (finding D34). Money's is the total; a schedule's is what it still needs;
+  // anything else says where it stands, and its own screen says the rest.
+  if (tool.tool === "schedule") return oneFact(note.replace(/ or place$/, ""));
+  return oneFact(state);
+}
+
+/** The most a tile's status says before it stops being one fact: two short lines on a phone. */
+const TILE_WORDS = 26;
+
+/** A status cut back to its first clause when it runs long: "1 box on its way, arrives Dec 21" is "1 box on its way". */
+function oneFact(words: string): string {
+  if (words.length <= TILE_WORDS) return words;
+  const first = words.split(/, /)[0];
+  return first.length >= 8 ? first : words;
 }
 
 // --- people -----------------------------------------------------------------------------------
@@ -193,7 +236,8 @@ export function replyMark(status: RsvpStatus): PersonMark {
     case "invited":
       return { kind: "wait", words: "No reply yet", coming: false };
     case "not_invited":
-      return { kind: "wait", words: "Not asked yet", coming: false };
+      // Short enough for three to stand side by side under their initials (finding D29).
+      return { kind: "wait", words: "Not asked", coming: false };
   }
 }
 

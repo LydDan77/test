@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { eq } from "drizzle-orm";
 import { schema } from "@/db";
 import type { User } from "@/db/schema";
 import { createTestDb, type TestDb } from "@/db/testing";
@@ -48,10 +49,16 @@ async function addUser(email: string, name: string): Promise<SessionUser> {
   return asSessionUser(row);
 }
 
+/** The example's rows as the example itself: a demonstration, which never has a travel day (decision 1). */
+let madeUp: PlanData;
+
 beforeAll(async () => {
   t = await createTestDb();
   lydia = await addUser("lydia@example.com", "Lydia Hartley");
   const planId = (await seedExamplePlan(lydia, { now: MADE })).planId!;
+  madeUp = (await findPlanData(lydia, planId))!;
+  // The same trip as a plan of her own: every row the example has, and it is really hers.
+  await t.db.update(schema.plans).set({ isExample: false }).where(eq(schema.plans.id, planId));
   example = (await findPlanData(lydia, planId))!;
 });
 afterAll(() => t.close());
@@ -61,6 +68,17 @@ const day = (now: Date): TravelDayView => {
   if (!view) throw new Error(`not a travel day at ${now.toISOString()}`);
   return view;
 };
+
+describe("the made-up example", () => {
+  it("never has a travel day: not when it starts, not during it, not on its last day (decision 1, finding F1)", () => {
+    expect(madeUp.plan.isExample).toBe(true);
+    for (const moment of [atHome("2026-12-18T21:00"), atHome("2026-12-19T08:12"), inOrlando("2026-12-19T23:00"), inOrlando("2026-12-24T12:00"), inOrlando("2026-12-27T07:00")]) {
+      expect(travelDayFrom(madeUp, lydia, moment), moment.toISOString()).toBeNull();
+    }
+    // The very same rows as a plan of her own do have one.
+    expect(travelDayFrom(example, lydia, atHome("2026-12-19T08:12"))).not.toBeNull();
+  });
+});
 
 describe("which days are travel days", () => {
   it("is not one 23 days out, nor the day before, nor the day after she arrives", () => {
@@ -88,14 +106,15 @@ describe("the morning she leaves", () => {
       at: { at: "2026-12-19T14:40:00.000Z", tz: CT },
       timeText: "8:40 AM",
       fromNow: "28 min from now",
-      reason: "For your 11:45 AM flight: 2 hours 30 minutes at the airport, 30 minutes' drive.",
+      reason: "For your 11:45 AM flight: 2 hours 30 minutes at the airport, 30 minutes' drive, 5 minutes to spare.",
       directions: { label: "Get directions" },
       tell: {
-        label: "Tell everyone: 8:40",
+        // the time as it is written everywhere else, AM included (finding A19)
+        label: "Tell everyone: 8:40 AM",
         title: "Hartley Family Christmas",
         text: "We’re leaving home at 8:40 AM for our 11:45 AM flight (DL 1482). We land in Orlando at 4:00 PM.",
         // the family's page is live: the message carries its address
-        path: "/hartley-christmas",
+        path: `/${example.site!.slug}`,
       },
     });
     expect(leave!.directions!.href).toMatch(/^https:\/\/www\.google\.com\/maps\/dir\//);
@@ -103,9 +122,10 @@ describe("the morning she leaves", () => {
     const [note] = leaveByRule(planFacts(example, { now: NOW, viewer: lydia, airports: airportByIata }));
     expect(note.headline).toBe("Leave by about 8:40 AM for your 11:45 AM flight.");
     expect(note.affects?.at).toEqual(leave!.at);
-    // Eight things are still open in the example (the box on its way is settled): the sentence says so, without a percentage.
-    expect(thingsLeft).toEqual({ headline: "8 things left", count: 8 });
-    expect(sentence).toEqual({ lead: null, strong: "Here’s how today goes.", tail: "8 things are still open for this trip." });
+    // Three things are still open. The day is not for chores: the sentence does not count them
+    // (findings D17 and A19); the trip's own screen does.
+    expect(thingsLeft).toEqual({ headline: "3 things left", count: 3 });
+    expect(sentence).toEqual({ lead: null, strong: "Here’s how today goes.", tail: null });
   });
 
   it("lists today's stops in order, each with where it goes, and puts the line for now first", () => {
@@ -116,6 +136,8 @@ describe("the morning she leaves", () => {
       ["landing", "Land in Orlando", "3:00 PM at home.", ET],
       ["check_in", "Lakeside house", "Check in any time from then. 8 nights.", ET],
       ["meal", "Groceries from Publix", "For 9 people.", ET],
+      // Rob is one of her household, and he drives the evening run back to the airport.
+      ["ride", "Rob drives from MCO to Lakeside house", null, ET],
     ]);
     // A flight opens its live status on another site; everything else opens its own tool.
     expect(stops[0]).toMatchObject({ external: true, href: "https://www.flightaware.com/live/flight/DAL1482", live: "Live status on FlightAware", past: false });
@@ -123,6 +145,7 @@ describe("the morning she leaves", () => {
       [false, `${planHref}/flights`],
       [false, `${planHref}/stay`],
       [false, `${planHref}/food`],
+      [false, `${planHref}/rides`],
     ]);
     expect(stops[1].note).toBe("Orlando time from here on");
     // The groceries are only planned: the stop says so.
@@ -179,7 +202,7 @@ describe("as the day goes on", () => {
   it("in the air: no time to leave by any more, the line for now after take-off, and everyone by the schedule", () => {
     const flying = day(atHome("2026-12-19T13:00"));
     expect(flying.leave).toBeNull();
-    expect(flying.stops.map((stop) => stop.past)).toEqual([true, false, false, false]);
+    expect(flying.stops.map((stop) => stop.past)).toEqual([true, false, false, false, false]);
     expect(flying.nowIndex).toBe(1);
     expect(flying.nowLine).toEqual({ tz: CT, words: "You’re in the air, if the flight is on time." });
     expect(flying.whosWhere.rows.map((row) => [row.names, row.kind, row.words, row.asOf])).toEqual([
@@ -192,7 +215,10 @@ describe("as the day goes on", () => {
   it("in the evening: Orlando's clock, her own flight behind her, and nobody called landed who was not marked so", () => {
     const evening = day(inOrlando("2026-12-19T18:30"));
     expect(evening.nowIndex).toBe(4);
-    expect(evening.nowLine).toEqual({ tz: ET, words: "That’s today’s travel done." });
+    // One stop is still ahead of her household at 6:30 PM: Rob's run back to the airport at 7:15.
+    expect(evening.stops.map((stop) => stop.past)).toEqual([true, true, true, true, false]);
+    expect(evening.nowLine).toEqual({ tz: ET, words: null });
+    expect(day(inOrlando("2026-12-19T19:30")).nowLine).toEqual({ tz: ET, words: "That’s today’s travel done." });
     expect(evening.whosWhere.rows.map((row) => [row.names, row.kind, row.words, row.asOf])).toEqual([
       ["You, Rob, Theo, June and Wes", "done", "In Orlando since about 4:00 PM", "Delta Air Lines schedule"],
       ["Dana and Chris", "going", "Should have landed at 6:20 PM", "United Airlines schedule"],
@@ -298,7 +324,7 @@ describe("a work trip with a team", () => {
     const data = (await findPlanData(boss, plan.id))!;
 
     const morning = travelDayFrom(data, boss, atHome("2027-01-12T08:30"))!;
-    expect(morning.leave!.tell).toMatchObject({ label: expect.stringMatching(/^Tell the team: \d+:\d\d$/), path: null });
+    expect(morning.leave!.tell).toMatchObject({ label: expect.stringMatching(/^Tell the team: \d+:\d\d [AP]M$/), path: null });
     expect(morning.leave!.tell!.text).toMatch(/^I’m leaving home at .+ for my 9:00 AM flight \(DL 2210\)\. I land in Austin at 12:05 PM\.$/);
     expect(morning.whosWhere).toMatchObject({ title: "Flights today", note: "2 flights", sentence: "The first flight lands at 10:20 AM, the last at 12:05 PM." });
     expect(morning.whosWhere.rows.map((row) => [row.names, row.kind, row.words, row.asOf])).toEqual([

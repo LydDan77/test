@@ -114,6 +114,17 @@ describe("a guest’s page", () => {
     expect(bring.packing).toEqual(["Swimsuits and sunscreen", "Phone chargers and the long HDMI cable"]);
   });
 
+  it("opens a thing again once whoever was bringing it has said they can’t make it (F4)", () => {
+    const ruthSaysNo = (data: PlanData) => ({ ...data, people: data.people.map((person) => (person.name === "Ruth Hartley" ? { ...person, rsvpStatus: "no" as const } : person)) });
+    // Another household can take it now, and nobody is named beside it.
+    const theirs = section(guestPage("Dana and Chris", ruthSaysNo), "bring")!.items.find((item) => item.title === "Board games")!;
+    expect(theirs).toMatchObject({ state: "open", line: "Nobody yet" });
+    // Her own household still sees it as theirs, with the way to hand it back.
+    expect(section(guestPage("The Seattle Hartleys", ruthSaysNo), "bring")!.items.find((item) => item.title === "Board games")).toMatchObject({ state: "yours" });
+    // What Walt is bringing is untouched.
+    expect(section(guestPage("Dana and Chris", ruthSaysNo), "bring")!.items.find((item) => item.title === "Christmas cookies (3)")).toMatchObject({ state: "taken", line: "Walt’s bringing these" });
+  });
+
   it("knows the flight the organizer saved for them, both ways", () => {
     const yours = guestPage("The Seattle Hartleys").yours!;
     expect(yours.there).toMatchObject({ fromBooking: true, mode: "flight", line: "AS 1054 from Seattle", rideNeed: "needs_ride" });

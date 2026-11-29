@@ -382,6 +382,80 @@ Can you send me the address for the lake house when you get a minute? We're so l
 Love,
 Carol`;
 
+// The three below are the samples the review walked the app with (findings F6, T3 and T2):
+// an airline's own receipt layout with the airport's name inside the brackets, a flight with
+// a one-digit number and a total in yen, and a total in euros written the continental way.
+// Made up like the rest.
+
+export const unitedReceipt = `United Airlines
+eTicket Itinerary and Receipt for Confirmation K8WZ4N
+
+Thank you for choosing United.
+
+Confirmation Number: K8WZ4N
+Issue Date: November 28, 2026
+
+Traveler                    eTicket Number      Frequent Flyer   Seats
+OBRIEN/ZOE MS               0162441877310       UA-XXXXX412      12A/12A
+OBRIEN/MIA MISS             0162441877311                        12B/12B
+OBRIEN/SAM MSTR             0162441877312                        12C/12C
+
+FLIGHT INFORMATION
+Day, Date       Flight   Class   Departure City and Time            Arrival City and Time
+Sat, 19DEC26    UA5342   K       CHICAGO, IL (ORD - O'HARE) 9:42 AM   DULUTH, MN (DLH) 11:18 AM
+Flight operated by SKYWEST AIRLINES doing business as UNITED EXPRESS.
+Thu, 24DEC26    UA5347   K       DULUTH, MN (DLH) 12:05 PM            CHICAGO, IL (ORD - O'HARE) 1:44 PM
+Flight operated by SKYWEST AIRLINES doing business as UNITED EXPRESS.
+
+FARE INFORMATION
+Airfare:                              846.51 USD
+U.S. Transportation Tax:               63.49
+September 11th Security Fee:           33.60
+U.S. Passenger Facility Charge:        27.00
+U.S. Flight Segment Tax:               31.20
+Total Per Passenger:                  333.93 USD
+Total:                              1,001.80 USD
+
+The airfare you paid on this itinerary totals: 846.51 USD
+Form of Payment: VISA Last Four Digits 4417`;
+
+export const japanAirlinesOneDigit = `Japan Airlines
+Booking reference: Q7XK2P
+Passenger: LYDIA HARTLEY
+
+JL 9  Tue 29 Dec 2026
+Chicago (ORD) 12:45 - Tokyo (NRT) 16:30 +1
+
+JL 10  Sun 03 Jan 2027
+Tokyo (NRT) 17:00 - Chicago (ORD) 13:40
+
+Total: JPY 412,800`;
+
+export const tapEuros = `TAP Air Portugal
+Booking reference: R4T9KQ
+Passenger: LYDIA HARTLEY
+
+TP 224  Thu 28 Jan 2027
+Chicago (ORD) 18:05 - Lisbon (LIS) 07:45 +1
+
+TP 223  Thu 04 Feb 2027
+Lisbon (LIS) 11:30 - Chicago (ORD) 15:10
+
+Total price: EUR 742,18`;
+
+export const lisbonHotelEuros = `Hotel Avenida Palace
+Reservation confirmed
+
+Confirmation number: 88213047
+Guest: Lydia Hartley
+
+Rua 1 de Dezembro 123, 1200-359 Lisboa, Portugal
+Check-in: Friday, January 29, 2027 from 3:00 PM
+Check-out: Thursday, February 4, 2027 until 12:00 PM
+1 room, 2 adults
+
+Total price: EUR 1.104,00`;
+
 export const ALL_CONFIRMATIONS = {
   alaskaRoundTrip,
   deltaConnection,
@@ -403,4 +477,8 @@ export const ALL_CONFIRMATIONS = {
   doordashDinner,
   ezcaterLunch,
   notAConfirmation,
+  unitedReceipt,
+  japanAirlinesOneDigit,
+  tapEuros,
+  lisbonHotelEuros,
 } as const;

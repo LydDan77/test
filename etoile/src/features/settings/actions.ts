@@ -6,13 +6,16 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { syncPlanClocks } from "@/features/clock/sync";
+import { plansTakeHome } from "@/features/plans/internal";
 import { fail, formText, invalid, ok, type ActionFailure, type ActionResult } from "@/lib/action";
-import { requireUser } from "@/lib/auth";
-import { verifyPassword } from "@/lib/auth/password";
+import { requireUser, type SessionUser } from "@/lib/auth";
+import { isPasswordBusy, verifyPassword } from "@/lib/auth/password";
 import { destroySession } from "@/lib/auth/session";
 import { BRAND } from "@/lib/brand";
-import { MILITARY_STYLES, THEMES, TIME_STYLES, UNIT_SYSTEMS, airportCodeSchema, placeRefSchema, type PlaceRef } from "@/lib/domain";
+import { MILITARY_STYLES, THEMES, TIME_STYLES, UNIT_SYSTEMS, airportCodeSchema, hasCoordinates, placeRefSchema, type PlaceRef } from "@/lib/domain";
+import { holdAddress } from "@/lib/guest";
 import { newsSourceChoiceKey, offeredNewsSources } from "@/lib/intel/sources";
+import { searchPlaces } from "@/lib/places";
 import { airportByIata, mainAirportNear } from "@/lib/places/airports";
 import { describeWait, rateLimit, rateLimitKey } from "@/lib/rate-limit";
 import { localDateOf } from "@/lib/time";
@@ -24,6 +27,7 @@ import { DELETE_WORD, phoneProblem } from "./words";
 
 export type SettingsResult = ActionResult;
 export type HomeResult = ActionResult<{ homeAirportIata: string | null }>;
+export type ConfirmHomeResult = ActionResult<{ /** True when her home is now a place from the list. False: she has to choose it herself. */ chosen: boolean; name: string }>;
 export type ExportResult = ActionResult<{ filename: string; json: string }>;
 export type DeleteAccountState = ActionFailure | null;
 
@@ -90,11 +94,49 @@ export async function updateSettings(_prev: SettingsResult | null, formData: For
 }
 
 /**
+ * Stores `chosen` as her home, in one transaction with everything that follows from it:
+ *  - the home clock moves with it (there is exactly one, and it is home);
+ *  - every plan of hers whose starting point was never known takes it, and what follows from a
+ *    starting point is worked out again: the passport to-do for a trip abroad, the starting
+ *    airport, "Leave home by" (decision 12; plansTakeHome is the plans feature's own).
+ * Then the clocks her plans put on Home are looked at again, since "today" is today at home.
+ */
+async function saveHome(user: Pick<SessionUser, "id" | "home">, chosen: PlaceRef, homeAirportIata: string | null): Promise<PlaceRef> {
+  // A place from the list is a city: whatever else a browser sends with it is not part of home.
+  const { phone: _phone, notes: _notes, ...place } = chosen;
+  void _phone;
+  void _notes;
+  // The clock gets the place alone. Her phone number is kept with her home place (see
+  // updatePhone), in that one spot, and moves house with her.
+  const clockPlace: PlaceRef = { ...place, kind: "home" };
+  const home: PlaceRef = { ...clockPlace, ...(user.home.phone ? { phone: user.home.phone } : {}) };
+
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    await tx.update(schema.users).set({ home, homeAirportIata }).where(eq(schema.users.id, user.id));
+    const moved = await tx
+      .update(schema.clocks)
+      // A label was written for the old home; it does not carry over.
+      .set({ place: clockPlace, label: null })
+      .where(and(eq(schema.clocks.userId, user.id), eq(schema.clocks.isHome, true)))
+      .returning({ id: schema.clocks.id });
+    // Every account has a home clock from sign-up; this only repairs one that lost it.
+    if (moved.length === 0) await tx.insert(schema.clocks).values({ userId: user.id, place: clockPlace, isHome: true, sortOrder: 0 });
+    // Plans made while her home was only a guess start from it now (it does nothing for a
+    // home with no coordinates, and never touches a plan whose starting point she chose).
+    await plansTakeHome(tx, user.id, home);
+  });
+  // "Today" for clock expiry is today at home, and a plan at the new home needs no second clock.
+  await syncPlanClocks({ id: user.id, home });
+  return home;
+}
+
+/**
  * Changes the home place. Fields: `place` (the JSON of the place chosen from /api/places),
  * and optionally `homeAirport` (a code; left out, the airport is suggested from the place).
  *
- * The home clock moves with it, since there is exactly one and it is home. Returns the home
- * airport now on record, so the form can show the suggestion.
+ * The home clock moves with it, and every plan of hers whose starting point was never known
+ * takes it (see saveHome). Returns the home airport now stored, so the form can show the suggestion.
  */
 export async function updateHome(_prev: HomeResult | null, formData: FormData): Promise<HomeResult> {
   const user = await requireUser();
@@ -108,14 +150,6 @@ export async function updateHome(_prev: HomeResult | null, formData: FormData): 
   }
   if (!chosen) return fail("Choose your home city from the list.", { fieldErrors: { place: ["Choose your home city from the list"] } });
 
-  // A place from the list is a city: whatever else a browser sends with it is not part of home.
-  const { phone: _phone, notes: _notes, ...place } = chosen;
-  void _phone;
-  void _notes;
-  // The clock gets the place alone. Her phone number is kept with her home place (see
-  // updatePhone), in that one spot, and moves house with her.
-  const clockPlace: PlaceRef = { ...place, kind: "home" };
-  const home: PlaceRef = { ...clockPlace, ...(user.home.phone ? { phone: user.home.phone } : {}) };
   let homeAirportIata: string | null;
   if (formData.has("homeAirport")) {
     const code = formText(formData, "homeAirport").toUpperCase();
@@ -127,23 +161,46 @@ export async function updateHome(_prev: HomeResult | null, formData: FormData): 
     homeAirportIata = mainAirportNear(chosen);
   }
 
-  const db = await getDb();
-  await db.transaction(async (tx) => {
-    await tx.update(schema.users).set({ home, homeAirportIata }).where(eq(schema.users.id, user.id));
-    const moved = await tx
-      .update(schema.clocks)
-      // A label was written for the old home; it does not carry over.
-      .set({ place: clockPlace, label: null })
-      .where(and(eq(schema.clocks.userId, user.id), eq(schema.clocks.isHome, true)))
-      .returning({ id: schema.clocks.id });
-    // Every account has a home clock from sign-up; this only repairs one that lost it.
-    if (moved.length === 0) await tx.insert(schema.clocks).values({ userId: user.id, place: clockPlace, isHome: true, sortOrder: 0 });
-  });
-  // "Today" for clock expiry is today at home, and a plan at the new home needs no second clock.
-  await syncPlanClocks({ id: user.id, home });
-
+  await saveHome(user, chosen, homeAirportIata);
   refresh();
   return ok({ homeAirportIata });
+}
+
+/**
+ * "Yes" to "Is Chicago home?" (decision 12, finding D9). A new account's home is only a guess
+ * from her phone's clock: a city's name and a zone. When she says the guess is right, that
+ * city is looked up with the same search the home field uses, and the one in her own time
+ * zone that carries exactly that name is saved as her home, as if she had chosen it from the
+ * list: it has coordinates and a country, so her clock has weather and her trips know where
+ * they start.
+ *
+ * When the search finds no such place (or cannot be asked), nothing is stored and `chosen`
+ * is false: the screen then takes her to "Where's home?", with the guess typed in, to choose
+ * it herself. Fields: none.
+ */
+export async function confirmHomeGuess(_prev?: ConfirmHomeResult | null, _formData?: FormData): Promise<ConfirmHomeResult> {
+  void _prev;
+  void _formData;
+  const user = await requireUser();
+  // Already chosen (a second tab, a double press): there is nothing to confirm.
+  if (hasCoordinates(user.home)) return ok({ chosen: true, name: user.home.name });
+
+  const limit = await rateLimit(rateLimitKey("confirm-home", user.id), { limit: 20, windowMs: 10 * 60_000 });
+  if (!limit.ok) return fail(`Too many tries. Wait ${describeWait(limit.retryAfterMs)} and try again.`);
+
+  const guess = user.home.name.trim();
+  let match: PlaceRef | null = null;
+  try {
+    const found = await searchPlaces(guess);
+    match = found.places.find((place) => place.kind !== "airport" && place.tz === user.home.tz && place.name.trim().toLowerCase() === guess.toLowerCase() && hasCoordinates(place)) ?? null;
+  } catch (error) {
+    console.error("[you] the guessed home could not be looked up:", error instanceof Error ? error.message : error);
+  }
+  if (!match) return ok({ chosen: false, name: guess });
+
+  await saveHome(user, match, mainAirportNear(match));
+  refresh();
+  return ok({ chosen: true, name: match.name });
 }
 
 /**
@@ -258,8 +315,25 @@ export async function deleteAccount(_prev: DeleteAccountState, formData: FormDat
     .where(eq(schema.users.id, user.id))
     .limit(1);
   if (!account) redirect("/");
-  const check = await verifyPassword(password, account.passwordHash);
-  if (!check.ok) return fail("That password is not right.", { fieldErrors: { password: ["That password is not right"] }, values });
+  let right: boolean;
+  try {
+    right = (await verifyPassword(password, account.passwordHash)).ok;
+  } catch (error) {
+    // Too many password checks are waiting: say so, as the other password forms do (finding
+    // S16). Nothing was checked and nothing is deleted.
+    if (isPasswordBusy(error)) return fail("We are busy right now. Wait a moment and try again.", { values });
+    throw error;
+  }
+  if (!right) return fail("That password is not right.", { fieldErrors: { password: ["That password is not right"] }, values });
+
+  // The addresses of her pages are not free the moment she leaves: each is held for a while,
+  // so nobody can put a page of their own where her family's links still point (finding S17).
+  const pages = await db
+    .select({ slug: schema.sites.slug })
+    .from(schema.sites)
+    .innerJoin(schema.plans, eq(schema.plans.id, schema.sites.planId))
+    .where(eq(schema.plans.ownerId, user.id));
+  for (const page of pages) await holdAddress(page.slug, user.id);
 
   // Plans, sessions, clocks and heads-up states all hang off the user row (ON DELETE CASCADE),
   // and everything in a plan, its share page included, hangs off the plan.

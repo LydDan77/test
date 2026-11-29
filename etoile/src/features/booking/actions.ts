@@ -5,6 +5,8 @@
 // browser sends is trusted beyond "which plan, which thing, which answer":
 //
 //   changeSearch       a Change sheet's answer, saved on the planned booking
+//   answerAsk          the one question a tool asks first (Flights: which airport), then on to the search
+//   setKindNeeded      "We don't need a car for this trip", and bringing it back
 //   openSeller         one tap on a seller: the hand-off is on record before she is back
 //   answerHandoff      "Did you book it?": yes, still looking, not this one (asked once)
 //   readConfirmation   a pasted confirmation, read into the save form (nothing is kept)
@@ -121,9 +123,27 @@ export type ChangeResult = ActionResult<{ target: string }>;
  * left alone go on following the plan (and keep their reasons).
  */
 export async function changeSearch(_prev: ChangeResult | null, formData: FormData): Promise<ChangeResult> {
+  const result = await applyChange(formData);
+  if (result.ok) refresh();
+  return result;
+}
+
+/**
+ * The one question a tool asks before its search (Flights: "Which airport are you flying
+ * from?"). The answer is saved exactly as a Change sheet's would be, and the tool opens on
+ * what comes next: the next question, or the search itself.
+ */
+export async function answerAsk(_prev: ChangeResult | null, formData: FormData): Promise<ChangeResult> {
+  const result = await applyChange(formData);
+  if (!result.ok) return result;
+  const kind = formText(formData, "kind");
+  redirect(toolHref(formText(formData, "planId"), TOOL_FOR_KIND[kind as SearchKind], { for: result.target }) as Route);
+}
+
+async function applyChange(formData: FormData): Promise<ChangeResult> {
   const loaded = await load(formText(formData, "planId"), formText(formData, "kind"));
   if (!loaded) return fail(NOT_HERE_YET);
-  const { plan, spec, model, ctx } = loaded;
+  const { user, plan, spec, model, ctx } = loaded;
   const values = formValues(formData, ["planId", "kind", "target", "row"]);
 
   const target = findTarget(model, formText(formData, "target"));
@@ -157,10 +177,13 @@ export async function changeSearch(_prev: ChangeResult | null, formData: FormDat
         ...(booking.status === "needed" ? { status: "planned" as const } : {}),
       })
       .where(and(eq(schema.bookings.id, booking.id), eq(schema.bookings.planId, plan.id)));
+    // "Remember this as my home airport": kept on her account, so her next trip starts from it.
+    if (patch.homeAirportIata && airportByIata(patch.homeAirportIata)) {
+      await tx.update(schema.users).set({ homeAirportIata: patch.homeAirportIata }).where(eq(schema.users.id, user.id));
+    }
     return booking.id;
   });
 
-  refresh();
   return ok({ target: bookingTarget(bookingId) });
 }
 
@@ -319,15 +342,29 @@ const EXPENSE_CATEGORY: Record<SearchKind, ExpenseCategory> = { flight: "airfare
 
 /** The cost of a booking under Money: shared the way this kind of plan shares, among the people it covers. */
 async function recordPrice(tx: DbTx, plan: Plan, kind: SearchKind, booking: Booking, draft: BookingDraft, view: BookingView): Promise<string | null> {
-  if (!draft.price) return booking.expenseId;
-  const organizer = view.data.people.find((person) => person.role === "organizer");
-  const fields = { amount: draft.price.amount, currency: draft.price.currency, merchant: draft.vendorName ?? draft.title, description: draft.title };
-  if (booking.expenseId) {
-    const updated = await tx.update(schema.expenses).set(fields).where(and(eq(schema.expenses.id, booking.expenseId), eq(schema.expenses.planId, plan.id))).returning({ id: schema.expenses.id });
-    if (updated.length > 0) return booking.expenseId;
+  // The cost goes when the price is taken off the booking: Money never keeps one the booking no longer has.
+  if (!draft.price) {
+    if (booking.expenseId) await tx.delete(schema.expenses).where(and(eq(schema.expenses.id, booking.expenseId), eq(schema.expenses.planId, plan.id)));
+    return null;
   }
+  const organizer = view.data.people.find((person) => person.role === "organizer");
+  // Who paid: the person the form names (a friend's own ticket is the friend's cost, finding
+  // T5), else the organizer. Only ever a person of this plan.
+  const named = draft.paidByPersonId ? view.data.people.find((person) => person.id === draft.paidByPersonId) : undefined;
+  const payerId = named?.id ?? organizer?.id ?? null;
+  const fields = { amount: draft.price.amount, currency: draft.price.currency, merchant: draft.vendorName ?? draft.title, description: draft.title };
   // Shared among the people the booking is for and nobody else: a stay is for the people sleeping there, never someone who lives nearby (finding F11; the rule is Money's own).
-  const split: ExpenseSplit = draft.personIds.length === 0 && kind !== "lodging" ? { method: "none", parts: [] } : bookingCostSplit({ ...view.data, bookings: [...view.data.bookings.filter((row) => row.id !== booking.id), booking] }, booking, new Date(), organizer?.id);
+  // When the only ones sharing are the payer's own household (or the payer alone), nobody owes anybody.
+  const split: ExpenseSplit = draft.personIds.length === 0 && kind !== "lodging" ? { method: "none", parts: [] } : bookingCostSplit({ ...view.data, bookings: [...view.data.bookings.filter((row) => row.id !== booking.id), booking] }, booking, new Date(), payerId);
+  if (booking.expenseId) {
+    const [existing] = await tx.select({ paidByPersonId: schema.expenses.paidByPersonId }).from(schema.expenses).where(and(eq(schema.expenses.id, booking.expenseId), eq(schema.expenses.planId, plan.id))).limit(1);
+    if (existing) {
+      // A split she set by hand under Money is kept unless who paid has changed.
+      const payerChanged = existing.paidByPersonId !== payerId;
+      await tx.update(schema.expenses).set({ ...fields, ...(payerChanged ? { paidByPersonId: payerId, split } : {}) }).where(and(eq(schema.expenses.id, booking.expenseId), eq(schema.expenses.planId, plan.id)));
+      return booking.expenseId;
+    }
+  }
   const [expense] = await tx
     .insert(schema.expenses)
     .values({
@@ -335,7 +372,7 @@ async function recordPrice(tx: DbTx, plan: Plan, kind: SearchKind, booking: Book
       date: localDateOf(new Date(), plan.tz),
       ...fields,
       category: EXPENSE_CATEGORY[kind],
-      paidByPersonId: organizer?.id ?? null,
+      paidByPersonId: payerId,
       split,
       reimbursable: view.template.money.reimbursable,
       projectCode: plan.projectCode,
@@ -344,6 +381,42 @@ async function recordPrice(tx: DbTx, plan: Plan, kind: SearchKind, booking: Book
     })
     .returning({ id: schema.expenses.id });
   return expense.id;
+}
+
+/**
+ * Beds: the people ticked into the stay just saved leave every other stay whose nights overlap
+ * it, and the stay becomes the one their own page names (finding F10: Dan was ticked into
+ * Grandma's house and still slept at the lake house everywhere else). A stay on other nights
+ * (a hotel the night before) keeps them.
+ */
+async function settleBeds(tx: DbTx, plan: Plan, saved: Booking, spec: KindSpec, ctx: FlowContext): Promise<void> {
+  if (saved.details.kind !== "lodging" || !spec.afterSave) return;
+  const known = new Set(ctx.view.data.people.map((person) => person.id));
+  const sleepers = (spec.afterSave(saved, ctx).sleepers ?? []).filter((id) => known.has(id));
+  const from = saved.details.checkInDate ?? null;
+  const to = saved.details.checkOutDate ?? null;
+  const overlaps = (other: { checkInDate?: string; checkOutDate?: string }) => {
+    // With a day missing on either side there is no telling them apart: they overlap.
+    if (!from || !to || !other.checkInDate || !other.checkOutDate) return true;
+    return other.checkInDate < to && from < other.checkOutDate;
+  };
+  const stays = await tx.select().from(schema.bookings).where(and(eq(schema.bookings.planId, plan.id), eq(schema.bookings.kind, "lodging"), ne(schema.bookings.id, saved.id)));
+  for (const other of stays) {
+    if (other.details.kind !== "lodging" || other.status === "cancelled" || other.status === "not_needed" || !overlaps(other.details)) continue;
+    // A stay that named nobody was for everyone: now it is for everyone but these.
+    const before = other.personIds.length > 0 ? other.personIds : ctx.view.data.people.filter((person) => person.rsvpStatus !== "no").map((person) => person.id);
+    const rooms = other.details.rooms.map((room) => ({ ...room, personIds: room.personIds.filter((id) => !sleepers.includes(id)) }));
+    const touched = before.some((id) => sleepers.includes(id)) || other.details.rooms.some((room) => room.personIds.some((id) => sleepers.includes(id)));
+    if (!touched) continue;
+    await tx
+      .update(schema.bookings)
+      .set({ personIds: before.filter((id) => !sleepers.includes(id)), details: { ...other.details, rooms } })
+      .where(and(eq(schema.bookings.id, other.id), eq(schema.bookings.planId, plan.id)));
+  }
+  // Their own page names this stay; someone unticked no longer points at it.
+  if (sleepers.length > 0) await tx.update(schema.people).set({ lodgingBookingId: saved.id }).where(and(eq(schema.people.planId, plan.id), inArray(schema.people.id, sleepers)));
+  const gone = ctx.view.data.people.filter((person) => person.lodgingBookingId === saved.id && !sleepers.includes(person.id)).map((person) => person.id);
+  if (gone.length > 0) await tx.update(schema.people).set({ lodgingBookingId: null, room: null }).where(and(eq(schema.people.planId, plan.id), inArray(schema.people.id, gone)));
 }
 
 /** A recorded flight's arrivals: one per household and direction, read from the flight from now on. */
@@ -446,6 +519,7 @@ export async function saveBooking(_prev: SaveResult | null, formData: FormData):
         confirmationCode: draft.confirmationCode,
         priceAmount: draft.price?.amount ?? null,
         priceCurrency: draft.price?.currency ?? null,
+        ...(draft.paidByPersonId !== undefined ? { paidByPersonId: draft.price && draft.paidByPersonId && view.data.people.some((person) => person.id === draft.paidByPersonId) ? draft.paidByPersonId : null } : {}),
         startsAt: draft.startsAt,
         startTz: draft.startTz,
         endsAt: draft.endsAt,
@@ -472,6 +546,11 @@ export async function saveBooking(_prev: SaveResult | null, formData: FormData):
         .where(and(eq(schema.handoffs.bookingId, saved.id), eq(schema.handoffs.planId, plan.id), isNull(schema.handoffs.outcome)));
 
       await linkArrivals(tx, plan, saved, spec, ctx);
+      await settleBeds(tx, plan, saved, spec, ctx);
+      // One is booked after all: the tool she had waved away is back in use.
+      if (plan.kindsNotNeeded.includes(spec.kind)) {
+        await tx.update(schema.plans).set({ kindsNotNeeded: plan.kindsNotNeeded.filter((kind) => kind !== spec.kind) }).where(eq(schema.plans.id, plan.id));
+      }
       return saved.id;
     });
   } catch (error) {
@@ -581,13 +660,51 @@ export async function dismissNextStep(_prev: NextStepResult | null, formData: Fo
   const { plan, step, ruleKey } = await loadStep(formData);
   if (step) {
     const db = await getDb();
-    await db
-      .insert(schema.tasks)
-      .values({ planId: plan.id, kind: "todo", title: step.task?.title ?? withoutFullStop(step.sentence).slice(0, 200), notes: "You said this isn’t needed.", essential: false, done: true, doneAt: new Date(), source: "rule", ruleKey: step.ruleKey })
-      .onConflictDoNothing();
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(schema.tasks)
+        .values({ planId: plan.id, kind: "todo", title: step.task?.title ?? withoutFullStop(step.sentence).slice(0, 200), notes: "You said this isn’t needed.", essential: false, done: true, doneAt: new Date(), source: "rule", ruleKey: step.ruleKey })
+        .onConflictDoNothing();
+      // "No car needed" beside a suggestion to find the car is the same answer as on the Car
+      // screen: the whole tool is not needed, so it stops being a thing left (finding T8).
+      if (step.type === "book" && isSkippable(step.bookingKind) && !plan.kindsNotNeeded.includes(step.bookingKind)) {
+        await tx.update(schema.plans).set({ kindsNotNeeded: [...plan.kindsNotNeeded, step.bookingKind] }).where(eq(schema.plans.id, plan.id));
+      }
+    });
   }
   refresh();
   return ok({ ruleKey, done: step ? "dismissed" : "gone" });
+}
+
+// --- "we don't need one for this trip" ---------------------------------------------------------------
+
+/** The tools she can wave away here. Rides and Send ahead have their own way; Food is planned night by night. */
+const SKIPPABLE = ["flight", "lodging", "car"] as const;
+type Skippable = (typeof SKIPPABLE)[number];
+const isSkippable = (kind: string): kind is Skippable => (SKIPPABLE as readonly string[]).includes(kind);
+
+export type KindNeededResult = ActionResult<{ kind: string; needed: boolean }>;
+
+/**
+ * "We don't need a car for this trip" (or a stay, or flights), and bringing it back. The
+ * answer is kept on the plan: the tool has no star, is not a thing left, and its tile says
+ * "Not needed" (decision 13). Nothing on record is touched: a booking that exists stays.
+ *
+ * Fields: planId, kind ("flight", "lodging" or "car"), needed ("1" to bring it back).
+ */
+export async function setKindNeeded(_prev: KindNeededResult | null, formData: FormData): Promise<KindNeededResult> {
+  const user = await requireUser();
+  const plan = await requirePlan(user, formText(formData, "planId"));
+  const kind = formText(formData, "kind");
+  if (!isSkippable(kind)) return fail(NOT_HERE_YET);
+  const needed = formText(formData, "needed") === "1";
+  const now = plan.kindsNotNeeded.filter((entry) => entry !== kind);
+  const next = needed ? now : [...now, kind];
+  if (next.length !== plan.kindsNotNeeded.length) {
+    const db = await getDb();
+    await db.update(schema.plans).set({ kindsNotNeeded: next }).where(eq(schema.plans.id, plan.id));
+  }
+  redirect(toolHref(plan.id, TOOL_FOR_KIND[kind]) as Route);
 }
 
 // --- calling a booking off, taking it away -----------------------------------------------------------
@@ -622,6 +739,10 @@ export async function removeBooking(_prev: BookingChangeResult | null, formData:
   const db = await getDb();
   await db.transaction(async (tx) => {
     await unlinkArrivals(tx, plan, booking.id);
+    // Its cost goes with it (finding T7): left behind, Money counted a flight that is no
+    // longer on the trip, and recording it again counted it twice.
+    await tx.delete(schema.expenses).where(and(eq(schema.expenses.planId, plan.id), eq(schema.expenses.bookingId, booking.id)));
+    if (booking.expenseId) await tx.delete(schema.expenses).where(and(eq(schema.expenses.planId, plan.id), eq(schema.expenses.id, booking.expenseId)));
     await tx.delete(schema.bookings).where(and(eq(schema.bookings.id, booking.id), eq(schema.bookings.planId, plan.id)));
   });
   redirect((`/plans/${plan.id}/${TOOL_FOR_KIND[booking.kind]}`) as Route);

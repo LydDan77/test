@@ -7,9 +7,10 @@ import { CornerLink, InvitationPlate } from "@/components/sky";
 import { Button, ButtonPair } from "@/components/ui/button";
 import { invitationBand } from "@/components/ui/page-parts";
 import { StarGlyph } from "@/components/ui/star-glyph";
+import { useToast } from "@/components/ui/toast";
 import { replyAsGuest, type GuestReplyResult } from "./actions";
 import type { PlateModel } from "./model";
-import { replyNote, type Member } from "./reply-words";
+import { replyNote, replySaid, type Member } from "./reply-words";
 
 // The top of the page a plan shares: the invitation, with everyone as stars and the two
 // answers. A guest with their own link answers right here: "I'm coming" and their star comes
@@ -41,7 +42,16 @@ export type ReplyPlateProps = {
 };
 
 export function ReplyPlate({ plate, members, open, byDay = null, wide = false, slug, token, notYouHref, eachHref, askHref }: ReplyPlateProps) {
-  const [state, formAction, pending] = useActionState<GuestReplyResult | null, FormData>(replyAsGuest, null);
+  const toast = useToast();
+  // A reply is heard as well as seen (finding A6): the lit star for a yes, a tick for a no.
+  const [state, formAction, pending] = useActionState<GuestReplyResult | null, FormData>(async (prev, formData) => {
+    const result = await replyAsGuest(prev, formData);
+    if (result.ok) {
+      const said = replySaid(members, result.replies);
+      toast(said.text, said.star ? undefined : { mark: "tick" });
+    }
+    return result;
+  }, null);
   const [pressed, setPressed] = useState<"yes" | "no" | null>(null);
   // "Change reply" brings the two answers back. It is remembered together with the reply it was
   // asked about, so that once the answer changes the question is over without anyone clearing it.

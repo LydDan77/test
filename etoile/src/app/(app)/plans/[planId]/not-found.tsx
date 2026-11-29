@@ -1,4 +1,5 @@
 import { ArrowLeft, MapPinOff } from "lucide-react";
+import type { Metadata } from "next";
 import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/section";
@@ -7,9 +8,12 @@ import { EmptyState } from "@/components/ui/states";
 // A trip that is not there: deleted, put together from a mistyped address, or somebody else's.
 // The three look the same on purpose, so an address never says whether a plan exists.
 
+// A trip that is not there must not keep the name of the screen she came from ("Car").
+export const metadata: Metadata = { title: "Trip not found" };
+
 export default function TripNotFound() {
   return (
-    <Page>
+    <Page tab={["Trip not found"]}>
       <Section>
         <EmptyState
           headingLevel="h1"

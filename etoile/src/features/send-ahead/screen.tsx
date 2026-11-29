@@ -127,7 +127,9 @@ import { CarrierRows, InsideField, InsideWarnings, MailButton, RemoveButton, Sen
 // status and the tracking links are the view's own; ./model adds the label, the note and the
 // carriers from the shipping module.
 
-const STEPS = ["What you’re sending", "Where and when", "Get the label"] as const;
+// Short names, so the step line stays one row on a phone at ordinary text size (finding D23):
+// what she is sending, where it waits and when to send it, and getting the label.
+const STEPS = ["What", "Where", "Label"] as const;
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -306,7 +308,7 @@ function InsideScreen({ frame, thing, kind, to, editing }: { frame: Frame; thing
         {...(editing ? {} : { steps: STEPS, step: 1 })}
         title={words.inside}
         lead="We’ll say so if anything in it shouldn’t travel this way."
-        action={<SendSubmit>{editing ? "Save this" : "Next: where and when"}</SendSubmit>}
+        action={<SendSubmit>{editing ? "Save what’s inside" : "Next: where and when"}</SendSubmit>}
       >
         <SendFields
           label="What you’re sending"
@@ -372,7 +374,7 @@ function Days({ frame, thing, explain }: { frame: Frame; thing: Thing; explain: 
     rows.push({ key: "close", at: item.latestRiskyDate, title: "Cutting it close", sub: "The last day it can still make it, if nothing goes wrong.", icon: Hourglass });
   }
   if (item.targetDeliveryDate && thing.stage !== "waiting") {
-    const overdue = gone && compareDates(frame.today, item.targetDeliveryDate) > 0;
+    const pastItsDay = gone && compareDates(frame.today, item.targetDeliveryDate) > 0;
     rows.push({
       key: "lands",
       at: item.targetDeliveryDate,
@@ -381,8 +383,9 @@ function Days({ frame, thing, explain }: { frame: Frame; thing: Thing; explain: 
           ? "It should be home by"
           : "Back home by"
         : gone
-          ? overdue
-            ? "It was due"
+          ? pastItsDay
+            ? // Nothing is "due" or "overdue" (decision 4): the same words as the trip and Heads up.
+              "It should have arrived"
             : "It should arrive"
           : late
             ? `It arrives ${late.days} ${late.days === 1 ? "day" : "days"} after you`
@@ -1347,7 +1350,7 @@ function ListScreen({ frame }: { frame: Frame }) {
       }
     >
       <Section gap="tight" aria-labelledby="h-things">
-        <SectionHead id="h-things" title="What you’re sending" note={`${things.length}`} />
+        <SectionHead id="h-things" title="What you’re sending" note={`${things.length} ${things.length === 1 ? "thing" : "things"}`} />
         <LookList>
           {things.map((thing) => (
             <LookRow

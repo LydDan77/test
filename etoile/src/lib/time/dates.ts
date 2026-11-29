@@ -20,8 +20,11 @@ function toUtcMs(date: LocalDate): number {
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
-  const ms = Date.UTC(year, month - 1, day);
-  const check = new Date(ms);
+  // Not Date.UTC(year, …): it reads the years 0 to 99 as 1900 to 1999, so "0002-01-15" (a year
+  // half typed into a date field) failed the check below and threw. Set the year by itself.
+  const check = new Date(0);
+  check.setUTCFullYear(year, month - 1, day);
+  const ms = check.getTime();
   if (check.getUTCFullYear() !== year || check.getUTCMonth() + 1 !== month || check.getUTCDate() !== day) {
     throw new RangeError(`Not a real calendar date: ${date}`);
   }

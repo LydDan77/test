@@ -30,14 +30,18 @@ const EXAMPLE: Record<TaskKindKey, string> = { todo: "Hold the mail", packing: "
 
 /**
  * One thing to do or to pack: its tick, what it is, who has it and by when, and Change.
- * Ticking it off is one press; another press brings it back. `said` is the quiet word for one
- * that counts among the plan's things left ("Done. 8 things left."): good news, so a toast.
+ * Ticking it off is one press; another press brings it back. Either is said in a toast, so it
+ * is heard as well as seen (finding A6). `said` is the word for one that counts among the
+ * plan's things left ("Done. 8 things left."): its star has come on. Any other gets a tick.
  */
 export function TaskRow({ planId, task, people, said, change = true }: { planId: string; task: TaskModel; people: Person[]; said?: string | null; /** False where the row only ticks (the short list on Schedule). */ change?: boolean }) {
   const toast = useToast();
   const [state, formAction, pending] = useActionState<TaskDoneResult | null, FormData>(async (prev, formData) => {
     const result = await setTaskDone(prev, formData);
-    if (result.ok && result.done && said) toast(said);
+    if (result.ok) {
+      if (result.done && said) toast(said);
+      else toast(result.done ? "Ticked off." : "Back on the list.", { mark: "tick" });
+    }
     return result;
   }, null);
   const failed = state && !state.ok ? state : null;

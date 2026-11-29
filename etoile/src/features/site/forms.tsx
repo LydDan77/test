@@ -82,7 +82,7 @@ export function ContactForm({ planId, back, name, phone }: { planId: string; bac
         />
         {onlySummary(failed)}
         <Button kind="primary" size="main" type="submit" busy={pending || Boolean(state?.ok)} busyLabel="Saving…">
-          Save
+          Save who to ask
         </Button>
       </FieldStack>
     </form>
@@ -128,7 +128,7 @@ export function RepliesForm({
         </SwitchList>
         {onlySummary(failed)}
         <Button kind="primary" size="main" type="submit" busy={pending || Boolean(state?.ok)} busyLabel="Saving…">
-          Save
+          Save these questions
         </Button>
       </FieldStack>
     </form>
@@ -229,8 +229,9 @@ export function PasscodeSetupForm({ planId, back, on, hasPasscode }: { planId: s
           />
         ) : null}
         {onlySummary(failed)}
+        {/* The button says what will happen (finding D33): with the switch off, saving opens the page to anyone with the address. */}
         <Button kind="primary" size="main" type="submit" busy={pending || Boolean(state?.ok)} busyLabel="Saving…">
-          Save
+          {asks ? "Save the passcode" : "Save without a passcode"}
         </Button>
       </FieldStack>
     </form>

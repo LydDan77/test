@@ -87,8 +87,11 @@ export function ChangeHomeForm({ home, guessed }: { /** Her home, when it was ch
         label="Home city"
         name="place"
         defaultValue={home}
-        placeholder={guessed ?? "Minneapolis"}
-        hint={guessed ? `We guessed ${guessed} from your phone’s clock. Type your city and choose it from the list.` : "Type your city and choose it from the list."}
+        // Her home is only a guess so far: it is typed in for her, with the list open, so "yes"
+        // is one tap on the right city and "no" is typing her own (decision 12).
+        defaultText={guessed ?? undefined}
+        placeholder="Minneapolis"
+        hint={guessed ? `We guessed ${guessed} from your phone’s clock. Choose it from the list if that is right, or type your own city.` : "Type your city and choose it from the list."}
         error={missing ? "Choose your home city from the list." : sentence(save.error("place"))}
       />
       <Save busy={save.busy}>Save my home city</Save>

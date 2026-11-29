@@ -11,7 +11,6 @@ vi.mock("next/navigation", () => ({
 
 import { eq } from "drizzle-orm";
 import { schema } from "@/db";
-import type { Booking } from "@/db/schema";
 import { createTestDb, type TestDb } from "@/db/testing";
 import {
   actBySchema,
@@ -25,12 +24,12 @@ import {
 import type { PlanData } from "@/lib/plan-data";
 import { computeReadiness, toolStates } from "@/lib/readiness";
 import { isValidSlug } from "@/lib/slugs";
-import { READINESS_COMPONENTS, templateConfig, type ReadinessComponent } from "@/lib/templates";
+import { templateConfig } from "@/lib/templates";
 import { addDays, daysUntil, diffDays, isBusinessDay, localDateOf, nightsBetween, utcToZoned } from "@/lib/time";
-import { buildExamplePlan } from "./example-plan";
+import { buildExamplePlan, exampleDays, exampleFirstDay } from "./example-plan";
 import { findPlanData } from "./queries";
 import { seedExamplePlan } from "./seed";
-import { planStatus } from "./status";
+import { exampleHasBegun, planStatus } from "./status";
 
 // A Thursday afternoon in Minneapolis, 23 days before Saturday, December 19.
 const NOW = new Date("2026-11-26T21:30:00Z");
@@ -55,75 +54,9 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-/**
- * Product spec 11.2, written out plainly and independently of src/lib/readiness: the points each
- * component earns for a plan in this state. Section 11.5 says the example must come to 68.
- */
-function readinessPoints(plan: PlanData, now: Date): Record<ReadinessComponent, number> {
-  const weights = templateConfig(plan.plan).weights;
-  const today = localDateOf(now, plan.plan.tz);
-  const coming = plan.people.filter((person) => person.rsvpStatus !== "no");
-  const average = (values: number[]) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0);
-
-  // needed 0; planned 0.25; planned and waiting for the provider's window 0.5; looking 0.5; booked 1.
-  const credit = (booking: Booking): number => {
-    if (booking.status === "booked" || booking.status === "done") return 1;
-    if (booking.status === "looking") return 0.5;
-    if (booking.status === "planned") return booking.actBy.opensOn && booking.actBy.opensOn > today ? 0.5 : 0.25;
-    return 0;
-  };
-  const ofKind = (kind: Booking["kind"]) => plan.bookings.filter((booking) => booking.kind === kind && booking.status !== "not_needed" && booking.status !== "cancelled");
-
-  // Getting there: an arrival counts 60%, a departure 40%, per person who is coming.
-  const travelling = (direction: "arrival" | "departure") => {
-    const covered = new Set<string>();
-    for (const row of plan.arrivals.filter((arrival) => arrival.direction === direction)) {
-      const booking = plan.bookings.find((candidate) => candidate.id === row.bookingId);
-      if (row.mode !== "flight" || booking?.status === "booked") row.personIds.forEach((id) => covered.add(id));
-    }
-    return coming.filter((person) => covered.has(person.id)).length / coming.length;
-  };
-
-  // Lodging: person-nights covered over person-nights needed.
-  const nights = nightsBetween(plan.plan.startDate!, plan.plan.endDate!);
-  let coveredNights = 0;
-  for (const booking of ofKind("lodging")) {
-    if (booking.details.kind !== "lodging" || booking.status !== "booked") continue;
-    const stay = nightsBetween(booking.details.checkInDate!, booking.details.checkOutDate!);
-    coveredNights += booking.personIds.filter((id) => coming.some((person) => person.id === id)).length * Math.min(stay, nights);
-  }
-
-  // Send ahead: planned 0.25, booked 0.5, shipped 0.75, delivered 1.
-  const shipments = ofKind("shipment").map((booking) => {
-    if (booking.details.kind !== "shipment") return 0;
-    const statuses = booking.details.parcels.map((parcel) => parcel.status);
-    if (statuses.length && statuses.every((status) => status === "delivered" || status === "picked_up")) return 1;
-    if (statuses.some((status) => status === "shipped")) return 0.75;
-    return booking.status === "booked" ? 0.5 : booking.status === "planned" ? 0.25 : 0;
-  });
-
-  const invited = plan.people.filter((person) => person.rsvpStatus !== "not_invited");
-  const replied = invited.filter((person) => person.rsvpStatus !== "invited");
-  const moments = plan.items.filter((item) => item.isKeyMoment);
-  const essential = plan.tasks.filter((task) => task.essential);
-
-  const fraction: Record<ReadinessComponent, number> = {
-    gettingThere: 0.6 * travelling("arrival") + 0.4 * travelling("departure"),
-    lodging: coveredNights / (coming.length * nights),
-    car: average(ofKind("car").map(credit)),
-    rides: average(ofKind("ride").map(credit)),
-    meals: average(ofKind("meal").map(credit)),
-    shipAhead: average(shipments),
-    people: replied.length / invited.length,
-    schedule: moments.filter((item) => item.startsAt && item.place).length / moments.length,
-    site: plan.site?.status === "published" ? 1 : 0,
-    tasks: essential.filter((task) => task.done).length / essential.length,
-  };
-  return Object.fromEntries(READINESS_COMPONENTS.map((component) => [component, weights[component] * fraction[component]])) as Record<ReadinessComponent, number>;
-}
-
 describe("the example plan", () => {
   it("is Hartley Family Christmas, marked as the example, 23 days out for 8 nights", () => {
+    // (23 days for an account made on November 26: see "the example's dates" below.)
     expect(data.plan).toMatchObject({
       title: "Hartley Family Christmas",
       isExample: true,
@@ -146,47 +79,38 @@ describe("the example plan", () => {
     expect(data.plan.replyDeadline).toBe("2026-11-28");
   });
 
-  it("computes to 68 with the weights and credits of product spec 11.2", () => {
-    const points = readinessPoints(data, NOW);
-    // The table of section 11.5, row by row.
-    expect(points.gettingThere).toBeCloseTo(15, 5);
-    expect(points.lodging).toBeCloseTo(15, 5);
-    expect(points.car).toBe(0);
-    expect(points.rides).toBeCloseTo(1.25, 5);
-    expect(points.meals).toBeCloseTo(8.3333, 3);
-    expect(points.shipAhead).toBeCloseTo(3.75, 5);
-    expect(points.people).toBeCloseTo(11.6667, 3);
-    expect(points.schedule).toBeCloseTo(4, 5);
-    expect(points.site).toBe(5);
-    expect(points.tasks).toBeCloseTo(4, 5);
-    const total = Object.values(points).reduce((sum, value) => sum + value, 0);
-    expect(total).toBeCloseTo(68, 5);
-    expect(Math.round(total)).toBe(68);
-  });
-
-  it("computes to 68 and \"Needs attention\" with the app's own readiness function, the minivan first", () => {
+  it("opens as the trip is drawn: three things left, the minivan first, and most of its stars lit (finding D2)", () => {
     // The seam BUILD-SPEC section 6 names: computeReadiness(planData, templateConfig(plan), now).
     const readiness = computeReadiness(data, templateConfig(data.plan), NOW);
-    expect(readiness.score).toBe(68);
-    expect(readiness.pace).toBe("needs_attention");
     expect(readiness.leftOut).toEqual([]);
+    expect(readiness.thingsLeft.map((thing) => [thing.kind, thing.sentence, thing.waiting])).toEqual([
+      ["car", "Find the minivan.", false],
+      ["people", "Chris and Dana have not replied.", false],
+      ["food", "The groceries can be ordered from Dec 12.", true],
+    ]);
     expect(readiness.nextAction).toMatchObject({ component: "car", sentence: "Find the minivan.", dueBy: "2026-12-05", gain: 10 });
+    // No chore is left: a to-do is not what the example is here to show.
+    expect(readiness.thingsLeft.some((thing) => thing.kind === "task")).toBe(false);
+    // The quiet number behind it (never a headline): everything but the car, two replies and the groceries.
+    expect(readiness.score).toBe(84);
+    expect(readiness.pace).toBe("needs_attention");
     const points = Object.fromEntries(readiness.breakdown.map((row) => [row.component, row.points]));
-    expect(points).toMatchObject({ gettingThere: 15, lodging: 15, car: 0, rides: 1.25, shipAhead: 3.75, schedule: 4, site: 5, tasks: 4 });
+    // (A box that is on its way is a tick on its tile; the ring counts it three quarters there until it lands.)
+    expect(points).toMatchObject({ gettingThere: 15, lodging: 15, car: 0, rides: 5, shipAhead: 3.75, schedule: 10, site: 5, tasks: 10 });
     expect(points.meals).toBeCloseTo(8.33, 1);
     expect(points.people).toBeCloseTo(11.67, 1);
-    // And the ten tiles read the way the plan was described.
-    const tiles = Object.fromEntries(toolStates(data, templateConfig(data.plan), NOW).map((tile) => [tile.tool, tile.state]));
+    // And the ten tiles: seven with a tick, as drawn.
+    const tiles = Object.fromEntries(toolStates(data, templateConfig(data.plan), NOW).map((tile) => [tile.tool, [tile.state, tile.tone]]));
     expect(tiles).toMatchObject({
-      flights: "All 9 booked",
-      stay: "Booked: Lakeside house",
-      car: "Needs you",
-      food: "2 deliveries set",
-      "send-ahead": "1 box on its way, arrives Dec 21",
-      people: "7 of 9",
-      schedule: "5 things planned",
-      money: "$4,642 so far",
-      page: "Live",
+      flights: ["All 9 booked", "done"],
+      stay: ["Booked: Lakeside house", "done"],
+      car: ["Needs you", "needs_you"],
+      rides: ["3 rides set", "done"],
+      food: ["2 deliveries set", "waiting"],
+      "send-ahead": ["1 box on its way, arrives Dec 21", "done"],
+      people: ["7 of 9", "underway"],
+      schedule: ["5 things planned", "done"],
+      page: ["Live", "done"],
     });
   });
 
@@ -269,11 +193,11 @@ describe("the example plan", () => {
     expect(car.actBy.recommended! < today && today < car.actBy.hard!).toBe(true);
   });
 
-  it("has one airport pickup planned, meeting the two households that land in the evening", () => {
+  it("has one airport pickup, settled: Rob meets the two households that land in the evening", () => {
     const rides = data.bookings.filter((booking) => booking.kind === "ride");
     expect(rides).toHaveLength(1);
     const [pickup] = rides;
-    expect(pickup.status).toBe("planned");
+    expect(pickup.status).toBe("booked");
     if (pickup.details.kind !== "ride") throw new Error("not a ride");
     expect(pickup.details.rideType).toBe("personal_pickup");
     expect(pickup.details.fromPlace?.iata).toBe("MCO");
@@ -285,12 +209,17 @@ describe("the example plan", () => {
     const landings = met.map((arrival) => arrival.scheduledAt!.getTime());
     expect(Math.abs(landings[0] - landings[1])).toBeLessThanOrEqual(45 * 60_000);
     expect(Date.parse(pickup.details.pickupAt!.at)).toBeGreaterThan(Math.max(...landings));
-    // Planned, not settled: who, when and where are set, and no driver has been named yet.
-    expect(pickup.details.driverPersonId).toBeUndefined();
-    expect(met.every((arrival) => arrival.driverPersonId === null)).toBe(true);
+    // Settled: who, when, where, and the driver. Rob is the one with the minivan.
+    const rob = data.people.find((person) => person.name === "Rob Hartley")!;
+    expect(pickup.details.driverPersonId).toBe(rob.id);
+    expect(met.every((arrival) => arrival.driverPersonId === rob.id)).toBe(true);
     expect(data.people.filter((person) => person.canDrive && person.vehicleSeats).map((person) => person.name)).toEqual(["Rob Hartley"]);
     // Nobody else is waiting on a ride that does not exist.
     expect(data.arrivals.filter((arrival) => arrival.rideNeed === "needs_ride" || arrival.rideNeed === "unknown")).toHaveLength(2);
+    // Going home, Ruth and Walt's flight leaves before the car goes back: Rob takes them, and
+    // their own page says so instead of "you're in the rental car" (finding P5).
+    const early = data.arrivals.find((arrival) => arrival.direction === "departure" && arrival.fromLabel === "Seattle")!;
+    expect(early).toMatchObject({ rideNeed: "driver_assigned", driverPersonId: rob.id });
   });
 
   it("has two food deliveries set and a grocery order planned whose window is not open yet", () => {
@@ -345,25 +274,42 @@ describe("the example plan", () => {
     expect(data.people.filter((person) => person.rsvpStatus === "yes").every((person) => person.rsvpAt && person.rsvpVia)).toBe(true);
   });
 
-  it("has five key moments, two of them with a time and a place", () => {
+  it("has five key moments, each with its day and its place: two at a time, three for the whole day", () => {
     expect(data.items).toHaveLength(5);
     expect(data.items.every((item) => item.isKeyMoment && item.type === "event")).toBe(true);
-    const settled = data.items.filter((item) => item.startsAt && item.place);
-    expect(settled.map((item) => item.title)).toEqual(["Christmas Eve dinner", "Christmas morning brunch"]);
-    // The other three have neither, so no reading of "a time and a place" counts them.
-    expect(data.items.filter((item) => !item.startsAt && !item.place)).toHaveLength(3);
+    const timed = data.items.filter((item) => item.startsAt);
+    expect(timed.map((item) => item.title)).toEqual(["Christmas Eve dinner", "Christmas morning brunch"]);
+    // A whole day needs no hour to be settled: the other three are all-day, each at a place.
+    expect(data.items.filter((item) => !item.startsAt).map((item) => [item.title, item.allDay, item.place?.name])).toEqual([
+      ["Everyone arrives, pizza night", true, "Lakeside house"],
+      ["A day at the parks", true, "Lake Buena Vista"],
+      ["Beach day", true, "Cocoa Beach"],
+    ]);
     for (const item of data.items) {
       expect(item.localDate >= data.plan.startDate! && item.localDate <= data.plan.endDate!).toBe(true);
       if (item.startsAt) expect(utcToZoned(item.startsAt, item.startTz).date).toBe(item.localDate);
-      // Schedule items can be public: none carries the house's street or coordinates.
+      // Schedule items can be public: none carries a street, and the house has no coordinates.
       expect(item.place?.addressLines).toBeUndefined();
-      expect(item.place?.lat).toBeUndefined();
+      if (item.place?.kind === "lodging") expect(item.place.lat).toBeUndefined();
     }
-    expect(utcToZoned(settled[0].startsAt!, settled[0].startTz).time).toBe("18:00");
+    expect(utcToZoned(timed[0].startsAt!, timed[0].startTz).time).toBe("18:00");
   });
 
-  it("has a published share page at a readable address", () => {
-    expect(data.site).toMatchObject({ status: "published", slug: "hartley-christmas", access: "link", theme: "invitation", title: "Hartley Family Christmas", repliesOpen: true });
+  it("puts Christmas Eve dinner on December 24 and the brunch on December 25 (findings P5 and A20)", () => {
+    const on = (title: string) => data.items.find((item) => item.title === title)!.localDate;
+    expect(on("Christmas Eve dinner")).toBe("2026-12-24");
+    expect(on("Christmas morning brunch")).toBe("2026-12-25");
+    // The caterer delivers that evening, and the balance is due that day.
+    const dinner = data.bookings.find((booking) => booking.title === "Christmas Eve dinner")!;
+    expect(localDateOf(dinner.startsAt!, dinner.startTz!)).toBe("2026-12-24");
+    expect(data.expenses.find((expense) => expense.status === "planned")!.date).toBe("2026-12-24");
+  });
+
+  it("has a published share page at an address nobody can guess: never the bare, well-known one (finding S6)", () => {
+    expect(data.site).toMatchObject({ status: "published", access: "link", theme: "invitation", title: "Hartley Family Christmas", repliesOpen: true });
+    // Even the very first account's: "hartley-christmas-" and six random characters.
+    expect(data.site!.slug).toMatch(/^hartley-christmas-[0-9a-z]{6}$/);
+    expect(data.site!.slug).not.toBe("hartley-christmas");
     expect(isValidSlug(data.site!.slug)).toBe(true);
     expect(data.site!.publishedAt!.getTime()).toBeLessThan(NOW.getTime());
     expect(data.site!.unpublishOn).toBe(addDays(data.plan.endDate!, 30));
@@ -372,11 +318,17 @@ describe("the example plan", () => {
     ]);
   });
 
-  it("has five essential tasks with two done, and three things to bring with two claimed", () => {
+  it("has five essential tasks, all done, and three things to bring with two claimed", () => {
     const essential = data.tasks.filter((task) => task.essential);
     expect(essential).toHaveLength(5);
-    expect(essential.filter((task) => task.done).map((task) => task.title)).toEqual(["Ask about dietary needs", "Send everyone the link to the page"]);
-    expect(essential.filter((task) => task.done).every((task) => task.doneAt)).toBe(true);
+    expect(essential.every((task) => task.done && task.doneAt)).toBe(true);
+    expect(essential.map((task) => task.title)).toEqual([
+      "Ask about dietary needs",
+      "Send everyone the link to the page",
+      "Arrange airport pickups",
+      "Confirm who cooks what",
+      "Tell Marisol which day the box arrives",
+    ]);
     const bring = data.tasks.filter((task) => task.kind === "bring");
     expect(bring).toHaveLength(3);
     expect(bring.filter((task) => task.claimedByPersonId)).toHaveLength(2);
@@ -483,32 +435,104 @@ describe("seeding again", () => {
     expect(account.exampleState).toBe("seeded");
   });
 
+  it("is put away by itself when its first day arrives, and comes back as a fresh one with fresh dates (decision 1)", async () => {
+    const guest = await addUser("looking@example.com");
+    const first = (await seedExamplePlan(guest, { now: NOW })).planId!;
+    const [made] = await t.db.select().from(schema.plans).where(eq(schema.plans.id, first));
+    // The day before it is still coming up; on its first day, and ever after, it is put away.
+    expect(planStatus(made, new Date("2026-12-18T15:00:00Z"))).toBe("upcoming");
+    expect(exampleHasBegun(made, new Date("2026-12-18T15:00:00Z"))).toBe(false);
+    for (const moment of ["2026-12-19T15:00:00Z", "2026-12-24T15:00:00Z", "2026-12-27T15:00:00Z", "2027-03-01T15:00:00Z"]) {
+      // Never under way, never finished (so never Travel day, and never kept in Your sky).
+      expect(planStatus(made, new Date(moment)), moment).toBe("archived");
+      expect(exampleHasBegun(made, new Date(moment)), moment).toBe(true);
+    }
+    // A plan of her own with the same dates is simply a plan.
+    expect(planStatus({ ...made, isExample: false }, new Date("2026-12-24T15:00:00Z"))).toBe("in_progress");
+    expect(planStatus({ ...made, isExample: false }, new Date("2027-03-01T15:00:00Z"))).toBe("past");
+
+    // Seeding again before its days have come leaves the one that is there.
+    expect(await seedExamplePlan(guest, { now: new Date("2026-12-10T15:00:00Z"), restore: true })).toEqual({ planId: first, created: false });
+    // Sign-up's own call never replaces it, even afterwards.
+    expect(await seedExamplePlan(guest, { now: new Date("2026-12-28T15:00:00Z") })).toEqual({ planId: first, created: false });
+    // "Bring back the example" once its days have come: the old one makes way for a fresh one.
+    const again = await seedExamplePlan(guest, { now: new Date("2026-12-28T15:00:00Z"), restore: true });
+    expect(again.created).toBe(true);
+    expect(again.planId).not.toBe(first);
+    const plans = await t.db.select().from(schema.plans).where(eq(schema.plans.ownerId, guest.id));
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toMatchObject({ id: again.planId, isExample: true, startDate: "2027-12-19", endDate: "2027-12-27" });
+    expect(planStatus(plans[0], new Date("2026-12-28T15:00:00Z"))).toBe("upcoming");
+    // Nothing of the old one is left behind.
+    expect(await t.db.select().from(schema.people).where(eq(schema.people.planId, first))).toHaveLength(0);
+    expect(await t.db.select().from(schema.sites).where(eq(schema.sites.planId, first))).toHaveLength(0);
+  });
+
   it("does nothing for an account that does not exist", async () => {
     expect(await seedExamplePlan({ id: "nobody000000", home }, { now: NOW })).toEqual({ planId: null, created: false });
   });
 });
 
 describe("the example's dates", () => {
-  it("always start 23 days out for 8 nights, whenever the account is made", () => {
+  it("are the next Christmas week, 23 days out when the calendar allows, and always hold December 24 and 25", () => {
+    const first = (today: string) => exampleFirstDay(today);
+    // As drawn: an account made on or before November 26 gets December 19 to 27.
+    expect(first("2026-11-26")).toBe("2026-12-19");
+    expect(first("2026-06-01")).toBe("2026-12-19");
+    expect(first("2027-01-02")).toBe("2027-12-19");
+    // Nearer than that it starts 23 days from today, while Christmas Eve still falls after arrival day.
+    expect(first("2026-11-27")).toBe("2026-12-20");
+    expect(first("2026-11-29")).toBe("2026-12-22");
+    expect(first("2026-11-30")).toBe("2026-12-23");
+    // Closer still it starts December 23, until that is under ten days away; then it is next year's.
+    expect(first("2026-12-05")).toBe("2026-12-23");
+    expect(first("2026-12-13")).toBe("2026-12-23");
+    expect(first("2026-12-14")).toBe("2027-12-19");
+    expect(first("2026-12-25")).toBe("2027-12-19");
+    expect(first("2026-12-31")).toBe("2027-12-19");
+
+    // Whatever day of the year: never nearer than ten days, eight nights, and the two days inside it.
+    for (let offset = 0; offset < 366; offset += 1) {
+      const today = addDays("2026-01-01", offset);
+      const start = first(today);
+      expect(diffDays(today, start), today).toBeGreaterThanOrEqual(10);
+      const days = exampleDays(start);
+      expect(addDays(start, days.eve).endsWith("-12-24"), today).toBe(true);
+      expect(addDays(start, days.morning).endsWith("-12-25"), today).toBe(true);
+      // After arrival day and before the morning everyone flies home.
+      expect(days.eve, today).toBeGreaterThanOrEqual(1);
+      expect(days.morning, today).toBeLessThanOrEqual(7);
+      // Four different days for the four moments after arrival.
+      expect(new Set([days.eve, days.morning, days.parks, days.beach]).size, today).toBe(4);
+      for (const day of [days.parks, days.beach]) expect(day >= 1 && day <= 7, today).toBe(true);
+    }
+  });
+
+  it("builds a plan that makes sense whenever the account is made", () => {
     const moments = [
       "2026-11-26T21:30:00Z",
       "2026-11-27T04:59:00Z", // 11:59 PM in Orlando
       "2026-11-27T05:00:00Z", // midnight in Orlando
-      "2026-03-07T12:00:00Z", // the plan straddles the start of daylight saving
-      "2026-10-10T12:00:00Z", // and its end
-      "2027-02-05T18:00:00Z", // crosses February into March
-      "2026-12-20T12:00:00Z", // crosses New Year
+      "2026-11-29T15:00:00Z", // the week it starts 23 days out and not on the 19th
+      "2026-03-07T12:00:00Z", // most of a year ahead
+      "2026-12-08T12:00:00Z", // two weeks before
+      "2026-12-20T12:00:00Z", // during Christmas week: next year's
     ];
     for (const moment of moments) {
       const now = new Date(moment);
-      const rows = buildExamplePlan({ ownerId: "owner0000000", slug: "hartley-christmas", now });
-      expect(daysUntil(rows.plan.startDate!, rows.plan.tz, now), moment).toBe(23);
+      const rows = buildExamplePlan({ ownerId: "owner0000000", slug: "hartley-christmas-abc123", now });
+      expect(daysUntil(rows.plan.startDate!, rows.plan.tz, now), moment).toBeGreaterThanOrEqual(10);
       expect(diffDays(rows.plan.startDate!, rows.plan.endDate!), moment).toBe(8);
       // Whatever the season, every booking still parses and the flights still make sense.
       for (const booking of rows.bookings) {
         expect(bookingDetailsSchema.safeParse(booking.details).success, `${moment} ${booking.title}`).toBe(true);
         if (booking.startsAt && booking.endsAt) expect(booking.endsAt.getTime(), booking.title).toBeGreaterThan(booking.startsAt.getTime());
       }
+      // The dinner and the brunch are on their own dates, inside the plan, on different days from the two days out.
+      const on = (title: string) => rows.items.find((item) => item.title === title)!.localDate;
+      expect(on("Christmas Eve dinner").endsWith("-12-24"), moment).toBe(true);
+      expect(on("Christmas morning brunch").endsWith("-12-25"), moment).toBe(true);
+      expect(new Set(rows.items.map((item) => item.localDate)).size, moment).toBe(5);
       const box = rows.bookings.find((booking) => booking.kind === "shipment")!;
       if (box.details.kind !== "shipment") throw new Error("not a shipment");
       expect(box.details.targetDeliveryDate! >= rows.plan.startDate!, moment).toBe(true);

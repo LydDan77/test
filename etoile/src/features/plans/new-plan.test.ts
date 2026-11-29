@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { MAX_NAMES, NEW_PLAN_STEPS, dateMistakes, nameList, parseNameLines, stepWithMistake, suggestPlanTitle, timeDifferenceSentence } from "./new-plan";
+import {
+  MAX_NAMES,
+  NEW_PLAN_STEPS,
+  SAVED_ANSWERS_MAX_AGE_MS,
+  dateMistakes,
+  nameList,
+  parseNameLines,
+  planDate,
+  readSavedAnswers,
+  savedAnswersKey,
+  stepWithMistake,
+  suggestPlanTitle,
+  timeDifferenceSentence,
+} from "./new-plan";
 
 describe("parseNameLines", () => {
   it("reads one name per line and skips the blank ones", () => {
@@ -124,5 +137,93 @@ describe("the steps of the new-plan flow", () => {
     expect(nameList(["Megan", "Tom"])).toBe("Megan and Tom");
     expect(nameList(["Megan", "Tom", "Ben"])).toBe("Megan, Tom and Ben");
     expect(nameList(["A", "B", "C", "D", "E", "F"])).toBe("A, B, C and 3 more");
+  });
+});
+
+describe("a date as a date field reports it, one keystroke at a time (finding A1)", () => {
+  // Typing 01/15/2026 into a date field: the month and the day land at once, then the year grows a digit at a time.
+  const WHILE_TYPING = ["0002-01-15", "0020-01-15", "0202-01-15", "2026-01-15"];
+
+  it("only counts a real day in a year a plan can have", () => {
+    expect(WHILE_TYPING.map((value) => planDate(value))).toEqual([null, null, null, "2026-01-15"]);
+    expect(planDate("2026-12-19")).toBe("2026-12-19");
+    expect(planDate("2028-02-29")).toBe("2028-02-29");
+    for (const value of ["", null, undefined, "soon", "2026-02-30", "2026-13-01", "12/19/2026", "1999-12-31", "2200-01-01", "9999-12-31", "0000-00-00"]) {
+      expect(planDate(value), String(value)).toBeNull();
+    }
+  });
+
+  it("suggests a name for every one of those values without ever throwing", () => {
+    const orlando = { name: "Orlando", countryCode: "US", kind: "city" as const };
+    for (const startDate of WHILE_TYPING) {
+      for (const endDate of ["", ...WHILE_TYPING, "0002-02-30", "nonsense"]) {
+        const title = suggestPlanTitle({ template: "trip", destination: orlando, startDate, endDate });
+        expect(title, `${startDate} to ${endDate}`).toBe("Trip to Orlando");
+      }
+    }
+    // The crash the review reproduced: the first digit of the year.
+    expect(() => suggestPlanTitle({ template: "family_event", destination: orlando, startDate: "0002-01-15", endDate: null })).not.toThrow();
+    // And once the year is whole, the holiday is found again.
+    expect(suggestPlanTitle({ template: "family_event", destination: orlando, startDate: "2026-12-19", endDate: "2026-12-27" })).toBe("Christmas in Orlando");
+    expect(suggestPlanTitle({ template: "family_event", destination: orlando, startDate: "2026-12-19", endDate: "0002-12-27" })).toBe("Family get-together in Orlando");
+  });
+
+  it("says so, on the field, when Next is pressed with the year unfinished", () => {
+    expect(dateMistakes({ startDate: "0202-01-15", endDate: "", unsure: false }, "2026-11-29")).toEqual({ startDate: "Check the first day. The year looks unfinished." });
+    expect(dateMistakes({ startDate: "2027-01-15", endDate: "0020-01-20", unsure: false }, "2026-11-29")).toEqual({ endDate: "Check the last day. The year looks unfinished." });
+    expect(dateMistakes({ startDate: "0202-01-15", endDate: "", unsure: true }, "2026-11-29")).toEqual({});
+    expect(dateMistakes({ startDate: "2027-01-15", endDate: "2027-01-20", unsure: false }, "2026-11-29")).toEqual({});
+  });
+});
+
+describe("the answers a flow keeps for its tab (findings F26 and T32)", () => {
+  const NOW_MS = Date.parse("2026-11-29T18:00:00Z");
+  const duluth = { kind: "city", name: "Duluth", region: "Minnesota", countryCode: "US", lat: 46.78667, lon: -92.10049, tz: "America/Chicago" };
+  const kept = (more: Record<string, unknown> = {}) =>
+    JSON.stringify({ at: NOW_MS - 60_000, place: duluth, placeText: "", origin: null, unsure: false, startDate: "2026-12-19", endDate: "2026-12-24", people: 6, names: "Dan Kowalski\nPaul Lind", title: null, ...more });
+
+  it("reads back the place, the dates, who and the name as they were", () => {
+    expect(readSavedAnswers(kept(), NOW_MS)).toEqual({
+      at: NOW_MS - 60_000,
+      place: duluth,
+      placeText: "",
+      origin: null,
+      unsure: false,
+      startDate: "2026-12-19",
+      endDate: "2026-12-24",
+      people: 6,
+      names: "Dan Kowalski\nPaul Lind",
+      title: null,
+    });
+    expect(readSavedAnswers(kept({ place: null, placeText: "Grandma June’s house", title: "June’s 80th", unsure: true }), NOW_MS)).toMatchObject({ place: null, placeText: "Grandma June’s house", title: "June’s 80th", unsure: true });
+  });
+
+  it("keeps one set per kind of plan", () => {
+    expect(savedAnswersKey("trip", null)).not.toBe(savedAnswersKey("family_event", null));
+    expect(savedAnswersKey("work", "travel")).not.toBe(savedAnswersKey("work", "event"));
+  });
+
+  it("opens empty for nothing, for junk, and for a flow she walked away from, and never throws", () => {
+    for (const text of [null, undefined, "", "{", "null", "[]", "42", '"words"']) expect(readSavedAnswers(text, NOW_MS), String(text)).toBeNull();
+    // Half a day old, or dated in the future: not the flow she is in.
+    expect(readSavedAnswers(kept({ at: NOW_MS - SAVED_ANSWERS_MAX_AGE_MS - 1 }), NOW_MS)).toBeNull();
+    expect(readSavedAnswers(kept({ at: NOW_MS + 60_000 }), NOW_MS)).toBeNull();
+    expect(readSavedAnswers(kept({ at: "yesterday" }), NOW_MS)).toBeNull();
+  });
+
+  it("drops whatever is not what it should be, one answer at a time", () => {
+    const read = readSavedAnswers(kept({ place: { name: "", tz: 5 }, origin: "Chicago", startDate: "0002-01-15", endDate: "not a date", people: 9_999, names: 12, title: 7, unsure: "yes" }), NOW_MS)!;
+    expect(read).toMatchObject({ place: null, origin: null, startDate: "", endDate: "", people: null, names: "", title: null, unsure: false });
+    // Text is cut to what the fields hold.
+    expect(readSavedAnswers(kept({ placeText: "x".repeat(500), title: "y".repeat(500) }), NOW_MS)).toMatchObject({ placeText: "x".repeat(200), title: "y".repeat(120) });
+  });
+});
+
+describe("the time difference while home is only a guess (decision 12)", () => {
+  it("does not name a city she has not said is hers", () => {
+    expect(timeDifferenceSentence("Orlando", null, 60)).toBe("Orlando is 1 hour ahead of where you are now.");
+    expect(timeDifferenceSentence("Denver", null, -60)).toBe("Denver is 1 hour behind where you are now.");
+    expect(timeDifferenceSentence("Milwaukee", null, 0)).toBe("Milwaukee keeps the same time as where you are now.");
+    expect(timeDifferenceSentence("Orlando", "Minneapolis", 60)).toBe("Orlando is 1 hour ahead of Minneapolis.");
   });
 });

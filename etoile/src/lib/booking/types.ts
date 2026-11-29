@@ -73,6 +73,12 @@ export type BookingContext = {
    * to another country.
    */
   airportLeadMinutes?: (flight: { departs: ZonedInstant; airport?: PlaceRef; international: boolean }) => number;
+  /**
+   * Optional: how much longer than usual the drive to the airport takes at that hour of that
+   * day (1 normally; more in the hours a busy holiday says to avoid). Wire it to the same
+   * rule Heads up's "Leave by" uses, so the two allow the same drive. Left out: 1.
+   */
+  roadFactor?: (drive: { departs: ZonedInstant; airport?: PlaceRef; driveMinutes: number }) => number;
   /** Optional free partner identifiers. */
   partnerIds?: PartnerIds;
   /**

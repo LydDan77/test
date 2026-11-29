@@ -4,6 +4,7 @@ import { Check, Copy, Share } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Problem } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
+import { copyText } from "@/components/ui/copy-text";
 import { MessageBlock } from "@/components/ui/people-parts";
 import { markInvited } from "./actions";
 
@@ -15,31 +16,6 @@ import { markInvited } from "./actions";
 // Where there is no share sheet (most computers), Share copies instead and says so.
 
 const SHOWN_MS = 2400;
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the old way: clipboard access can be refused on a page without focus.
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const done = document.execCommand("copy");
-    area.remove();
-    return done;
-  } catch {
-    return false;
-  }
-}
 
 export function MessageToSend({
   planId,

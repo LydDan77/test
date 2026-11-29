@@ -1,19 +1,22 @@
 // The example plan every new account starts with: "Hartley Family Christmas".
 //
-// Product spec 11.5 states it and BUILD-SPEC section 3 item 7 fixes it: nine people in three
-// households flying in from three cities, flights booked for all nine, a lakeside house for
-// eight nights, the rental car still needing booking, one airport pickup planned, two food
-// deliveries set and a grocery order planned (its order window not open yet), one box sent
-// ahead and on its way, seven of nine replied, five key moments of which two have a time and a
-// place, a published share page, five essential tasks with two done, and a few expenses.
-// With the family weights of product spec 11.2 that is 68 points out of 100.
+// It is a demonstration, never hers (decision 1), and it opens the way the trip is drawn
+// (2-trip.png, finding D2): nine people in three households flying in from three cities;
+// flights booked for all nine; a lakeside house for eight nights; the airport pickup settled,
+// with Rob driving; two food deliveries set; one box sent ahead and on its way; five moments on
+// the schedule, each with its day and its place; a page that is up; every essential to-do
+// ticked. Three things are left: the rental car (the one that "needs you"), the groceries
+// (their order window is not open yet) and the two people who have not replied.
+//
+// It is a Christmas, so its days are Christmas's own (findings P5 and A20): Christmas Eve
+// dinner is on December 24 and the brunch on December 25 whatever day the account is made.
+// See exampleFirstDay(): the week is the next one that holds both, 23 days out when it can be.
 //
 // Corrections of product spec 15.1: the box goes to a rental house, so it is due on the first
 // delivery day on or after check-in (not three days before, which is the hotel rule), and the
 // host's answer is on record.
 //
 // Everything is fiction: the people, the address, the codes, the flight numbers.
-// Dates hang off the day the account is created, so the plan always starts 23 days out.
 //
 // This file only builds rows (pure, no database); seed.ts writes them.
 
@@ -40,13 +43,59 @@ import {
 import { newId } from "@/lib/ids";
 import { templateConfig } from "@/lib/templates";
 import { shipByFieldsToStore, shipByPlan } from "@/lib/shipping";
-import { addDays, localDateOf, zonedToUtc } from "@/lib/time";
+import { addDays, diffDays, localDateOf, toLocalDate, zonedToUtc, type LocalDate } from "@/lib/time";
 
 export const EXAMPLE_TITLE = "Hartley Family Christmas";
-/** The page's address; the first account gets it as is, later ones with a short tail. */
+/** What the page's address starts with. Every account's ends in a short random tail (finding S6). */
 export const EXAMPLE_SLUG = "hartley-christmas";
+/** How far off the example starts when the calendar allows it: the distance it is drawn at. */
 export const EXAMPLE_DAYS_OUT = 23;
+/** Nearer than this, this year's Christmas is no demonstration any more: the example is next year's. */
+export const EXAMPLE_MIN_DAYS_OUT = 10;
 export const EXAMPLE_NIGHTS = 8;
+
+/**
+ * The example's first day, for an account made (or an example brought back) on `today`.
+ *
+ * The plan is a family Christmas, so its eight nights always hold December 24 and 25:
+ *   - usually it starts December 19, as drawn ("Dec 19–27");
+ *   - when that is less than 23 days away it starts 23 days from today instead, for as long as
+ *     Christmas Eve still falls after arrival day (a start of December 20 to 23);
+ *   - closer still it starts December 23, until that is under 10 days away;
+ *   - after that it is next year's Christmas.
+ *
+ *   exampleFirstDay("2026-11-26")   // "2026-12-19", 23 days out
+ *   exampleFirstDay("2026-11-29")   // "2026-12-22", 23 days out
+ *   exampleFirstDay("2026-12-05")   // "2026-12-23", 18 days out
+ *   exampleFirstDay("2026-12-20")   // "2027-12-19"
+ *   exampleFirstDay("2026-06-01")   // "2026-12-19"
+ */
+export function exampleFirstDay(today: LocalDate): LocalDate {
+  const year = Number(today.slice(0, 4));
+  const usual = addDays(today, EXAMPLE_DAYS_OUT);
+  for (const y of [year, year + 1]) {
+    const drawn = toLocalDate(y, 12, 19);
+    const latest = toLocalDate(y, 12, 23);
+    if (usual <= drawn) return drawn;
+    if (usual <= latest) return usual;
+    if (addDays(today, EXAMPLE_MIN_DAYS_OUT) <= latest) return latest;
+  }
+  return toLocalDate(year + 2, 12, 19);
+}
+
+/**
+ * Which day of the plan each of its five moments is on (0 is arrival day). Christmas Eve and
+ * Christmas morning are on their own dates; the day at the parks and the beach day take free
+ * days around them, as near to the drawn ones (day 3 and day 7) as the calendar leaves room.
+ */
+export function exampleDays(first: LocalDate): { eve: number; morning: number; parks: number; beach: number } {
+  const eve = diffDays(first, toLocalDate(Number(first.slice(0, 4)), 12, 24));
+  const morning = eve + 1;
+  const free = [1, 2, 3, 4, 5, 6, 7].filter((day) => day !== eve && day !== morning);
+  const parks = [...free].sort((a, b) => Math.abs(a - 3) - Math.abs(b - 3) || a - b)[0];
+  const beach = Math.max(...free.filter((day) => day !== parks));
+  return { eve, morning, parks, beach };
+}
 
 const ET = "America/New_York";
 const CT = "America/Chicago";
@@ -83,6 +132,9 @@ const HOUSE: PlaceRef = {
 };
 /** The house as the schedule names it: no street, no coordinates, so a public item gives nothing away. */
 const HOUSE_PUBLIC: PlaceRef = { kind: "lodging", name: "Lakeside house", locality: "Windermere", region: "Florida", countryCode: "US", tz: ET };
+/** Where the two days out are spent. Towns, not addresses: which park is the kids' to choose. */
+const PARKS: PlaceRef = { kind: "city", name: "Lake Buena Vista", region: "Florida", countryCode: "US", lat: 28.3934, lon: -81.5387, tz: ET };
+const BEACH: PlaceRef = { kind: "city", name: "Cocoa Beach", region: "Florida", countryCode: "US", lat: 28.32, lon: -80.6076, tz: ET };
 
 export type ExamplePlanRows = {
   plan: NewPlan & { id: string };
@@ -110,15 +162,16 @@ function details<K extends BookingKind>(kind: K, input: Record<string, unknown>)
 /**
  * All the rows of the example plan for one account.
  *
- * `now` is when the account was made. The plan starts 23 days after today at its own place
- * (Orlando), which is the day every countdown counts from: daysUntil(startDate, plan.tz, now)
- * is exactly 23.
+ * `now` is when the account was made. The plan starts on exampleFirstDay(today), today being
+ * today at its own place (Orlando), the day every countdown counts from: 23 days out for an
+ * account made in the last week of November, further for one made earlier in the year.
  */
 export function buildExamplePlan(input: { ownerId: string; slug: string; now: Date }): ExamplePlanRows {
   const { ownerId, slug, now } = input;
   const today = localDateOf(now, ET);
-  const first = addDays(today, EXAMPLE_DAYS_OUT);
+  const first = exampleFirstDay(today);
   const last = addDays(first, EXAMPLE_NIGHTS);
+  const on = exampleDays(first);
 
   /** The local date `offset` days into the plan (0 is arrival day). */
   const day = (offset: number) => addDays(first, offset);
@@ -291,19 +344,19 @@ export function buildExamplePlan(input: { ownerId: string; slug: string; now: Da
       createdAt: ago(58),
     },
 
-    // Rides: one airport pickup, planned. Seattle and Portland land half an hour apart, so one
-    // run meets both. Who, when and where are set; nobody has been named as the driver yet,
-    // which is what keeps it "planned" rather than settled.
+    // Rides: one airport pickup, settled. Seattle and Portland land half an hour apart, so one
+    // run meets both, and Rob drives it: who, when, where and the driver are all set.
     {
-      id: b.pickup, planId, kind: "ride", status: "planned", title: "Airport pickup for Ruth, Walt, Dana and Chris",
+      id: b.pickup, planId, kind: "ride", status: "booked", title: "Airport pickup for Ruth, Walt, Dana and Chris",
       personIds: [...seattle, ...portland],
       startsAt: pickupAt, startTz: ET,
-      notes: "Rob has offered to take the minivan back to the airport once the kids are settled. First lands 6:20, last 6:50.",
+      notes: "Rob takes the minivan back to the airport once the kids are settled. First lands 6:20, last 6:50.",
       details: details("ride", {
         rideType: "personal_pickup",
         fromPlace: MCO,
         toPlace: HOUSE,
         pickupAt: { at: pickupAt.toISOString(), tz: ET },
+        driverPersonId: p.rob,
         passengerIds: [...seattle, ...portland],
         bags: 6,
         arrivalIds: [arrival.sea, arrival.pdx],
@@ -342,15 +395,15 @@ export function buildExamplePlan(input: { ownerId: string; slug: string; now: Da
       id: b.dinner, planId, kind: "meal", status: "booked", title: "Christmas Eve dinner", personIds: everyone,
       provider: "Heron & Oak Catering", vendorName: "Heron & Oak Catering", confirmationCode: "HO-3391",
       priceAmount: 61_200, priceCurrency: "USD", paidByPersonId: p.lydia,
-      startsAt: at(5, "17:15", ET), startTz: ET, endsAt: at(5, "17:45", ET), endTz: ET,
-      cancelBy: at(3, "12:00", ET),
+      startsAt: at(on.eve, "17:15", ET), startTz: ET, endsAt: at(on.eve, "17:45", ET), endTz: ET,
+      cancelBy: at(on.eve - 2, "12:00", ET),
       notes: "Deposit paid. The balance is due on delivery.",
       details: details("meal", {
         mealType: "catering",
         vendorName: "Heron & Oak Catering",
         deliverToPlace: HOUSE,
-        windowStart: { at: iso(5, "17:15", ET), tz: ET },
-        windowEnd: { at: iso(5, "17:45", ET), tz: ET },
+        windowStart: { at: iso(on.eve, "17:15", ET), tz: ET },
+        windowEnd: { at: iso(on.eve, "17:45", ET), tz: ET },
         headcount: 9,
         dietarySummary,
         list: [
@@ -460,39 +513,43 @@ export function buildExamplePlan(input: { ownerId: string; slug: string; now: Da
   });
   const arrivals: NewArrival[] = [
     flightRow(arrival.msp, party.minneapolis, hosts, "arrival", b.flightMsp, 0, "Minneapolis", at(0, "16:00", ET), { rideNeed: "rental_car", bags: 7 }),
-    flightRow(arrival.pdx, party.portland, portland, "arrival", b.flightPdx, 1, "Portland", at(0, "18:20", ET), { rideNeed: "needs_ride", rideBookingId: b.pickup, bags: 3 }),
-    flightRow(arrival.sea, party.seattle, seattle, "arrival", b.flightSea, 0, "Seattle", at(0, "18:50", ET), { rideNeed: "needs_ride", rideBookingId: b.pickup, bags: 3 }),
-    // Going home, everyone rides in the minivan: Rob runs Ruth and Walt over first.
-    flightRow(departure.sea, party.seattle, seattle, "departure", b.flightSea, 1, "Seattle", at(EXAMPLE_NIGHTS, "08:15", ET), { rideNeed: "rental_car", bags: 3 }),
+    flightRow(arrival.pdx, party.portland, portland, "arrival", b.flightPdx, 1, "Portland", at(0, "18:20", ET), { rideNeed: "needs_ride", rideBookingId: b.pickup, driverPersonId: p.rob, bags: 3 }),
+    flightRow(arrival.sea, party.seattle, seattle, "arrival", b.flightSea, 0, "Seattle", at(0, "18:50", ET), { rideNeed: "needs_ride", rideBookingId: b.pickup, driverPersonId: p.rob, bags: 3 }),
+    // Going home, Rob runs Ruth and Walt over for their early flight; the minivan goes back
+    // with everyone else afterwards. (Their own page says who is taking them, not "you're in
+    // the rental car": the car is returned after their flight has left. Finding P5.)
+    flightRow(departure.sea, party.seattle, seattle, "departure", b.flightSea, 1, "Seattle", at(EXAMPLE_NIGHTS, "08:15", ET), { rideNeed: "driver_assigned", driverPersonId: p.rob, bags: 3 }),
     flightRow(departure.msp, party.minneapolis, hosts, "departure", b.flightMsp, 1, "Minneapolis", at(EXAMPLE_NIGHTS, "11:05", ET), { rideNeed: "rental_car", bags: 7 }),
     flightRow(departure.pdx, party.portland, portland, "departure", b.flightPdx, 2, "Portland", at(EXAMPLE_NIGHTS, "12:10", ET), { rideNeed: "rental_car", bags: 3 }),
   ];
 
-  // --- schedule: five key moments, two of them with a time and a place ---------------------------
-  const moment = (offset: number, title: string, description: string, timed?: { from: string; to: string }): NewItineraryItem => ({
+  // --- schedule: five key moments, each with its day and its place --------------------------------
+  // Two have a time (the dinner on December 24 and the brunch on December 25, on their own
+  // dates: see exampleDays). The other three are whole days: a day needs no hour to be settled.
+  const moment = (offset: number, title: string, description: string, place: PlaceRef, timed?: { from: string; to: string }): NewItineraryItem => ({
     id: newId(), planId, type: "event", title, description,
-    localDate: day(offset), startTz: ET,
-    ...(timed ? { startsAt: at(offset, timed.from, ET), endsAt: at(offset, timed.to, ET), endTz: ET, place: HOUSE_PUBLIC } : {}),
+    localDate: day(offset), startTz: ET, place,
+    ...(timed ? { startsAt: at(offset, timed.from, ET), endsAt: at(offset, timed.to, ET), endTz: ET } : { allDay: true }),
     visibility: "public", isKeyMoment: true, status: "confirmed",
   });
   const items: NewItineraryItem[] = [
-    moment(0, "Everyone arrives, pizza night", "Flights land through the afternoon and evening. Pizza at the house once everyone is in."),
-    moment(3, "A day at the parks", "Which park is still open. The kids vote on Monday."),
-    moment(5, "Christmas Eve dinner", "Dinner at the long table, then one present each.", { from: "18:00", to: "20:00" }),
-    moment(6, "Christmas morning brunch", "Stockings first. Pajamas encouraged.", { from: "10:00", to: "11:30" }),
-    moment(7, "Beach day", "Cocoa Beach or New Smyrna, depending on the wind."),
-  ];
+    moment(0, "Everyone arrives, pizza night", "Flights land through the afternoon and evening. Pizza at the house once everyone is in.", HOUSE_PUBLIC),
+    moment(on.parks, "A day at the parks", "Which park is still open. The kids vote the night before.", PARKS),
+    moment(on.eve, "Christmas Eve dinner", "Dinner at the long table, then one present each.", HOUSE_PUBLIC, { from: "18:00", to: "20:00" }),
+    moment(on.morning, "Christmas morning brunch", "Stockings first. Pajamas encouraged.", HOUSE_PUBLIC, { from: "10:00", to: "11:30" }),
+    moment(on.beach, "Beach day", "Cocoa Beach, an hour east. We leave after breakfast.", BEACH),
+  ].sort((a, b) => a.localDate.localeCompare(b.localDate));
 
-  // --- tasks: five essential, two done -----------------------------------------------------------
+  // --- tasks: five essential, all done (a chore is not what the example is here to show) ---------
   let order = 0;
   const task = (fields: Omit<NewTask, "id" | "planId" | "sortOrder">): NewTask => ({ id: newId(), planId, sortOrder: order++, ...fields });
   const done = (days: number) => ({ done: true, doneAt: ago(days) });
   const tasks: NewTask[] = [
     task({ title: "Ask about dietary needs", essential: true, dueDate: day(-14), source: "template", ruleKey: "template:dietary", ...done(6) }),
     task({ title: "Send everyone the link to the page", essential: true, dueDate: day(-30), source: "user", ...done(9) }),
-    task({ title: "Arrange airport pickups", essential: true, dueDate: day(-7), assigneePersonId: p.rob, source: "template", ruleKey: "template:airport-pickups", bookingId: b.pickup }),
-    task({ title: "Confirm who cooks what", essential: true, dueDate: day(-7), source: "template", ruleKey: "template:who-cooks", notes: "Christmas Eve is catered. Still open: Christmas dinner and the first breakfast." }),
-    task({ title: "Tell Marisol which day the box arrives", essential: true, dueDate: addDays(boxTarget, -3), source: "user", bookingId: b.box }),
+    task({ title: "Arrange airport pickups", essential: true, dueDate: day(-7), assigneePersonId: p.rob, source: "template", ruleKey: "template:airport-pickups", bookingId: b.pickup, ...done(6) }),
+    task({ title: "Confirm who cooks what", essential: true, dueDate: day(-7), source: "template", ruleKey: "template:who-cooks", notes: "Christmas Eve is catered. Rob cooks Christmas dinner; Ruth and Walt take the first breakfast.", ...done(4) }),
+    task({ title: "Tell Marisol which day the box arrives", essential: true, dueDate: addDays(boxTarget, -3), source: "user", bookingId: b.box, ...done(1) }),
     task({ title: "Hold the mail", essential: false, dueDate: day(-3), source: "template", ruleKey: "template:hold-mail" }),
     task({ kind: "packing", title: "Swimsuits and sunscreen", essential: false, source: "user" }),
     task({ kind: "packing", title: "Phone chargers and the long HDMI cable", essential: false, source: "user" }),
@@ -511,7 +568,7 @@ export function buildExamplePlan(input: { ownerId: string; slug: string; now: Da
     expense({ id: e.deposit, date: agoDate(15), merchant: "Heron & Oak Catering", description: "Christmas Eve dinner, deposit", category: "meals", amount: 25_000, paidByPersonId: p.lydia, split: byHousehold, bookingId: b.dinner, status: "paid" }),
     expense({ id: e.pizza, date: agoDate(2), merchant: "Dockside Pizza Co.", description: "Pizza night", category: "meals", amount: 14_140, paidByPersonId: p.lydia, split: byHousehold, bookingId: b.pizza, status: "paid" }),
     expense({ id: e.box, date: agoDate(3), merchant: "UPS", description: "Gift box to the lake house", category: "shipping", amount: 4_860, paidByPersonId: p.lydia, bookingId: b.box, status: "paid" }),
-    expense({ id: e.balance, date: day(5), merchant: "Heron & Oak Catering", description: "Christmas Eve dinner, balance on delivery", category: "meals", amount: 36_200, paidByPersonId: p.lydia, split: byHousehold, bookingId: b.dinner, status: "planned" }),
+    expense({ id: e.balance, date: day(on.eve), merchant: "Heron & Oak Catering", description: "Christmas Eve dinner, balance on delivery", category: "meals", amount: 36_200, paidByPersonId: p.lydia, split: byHousehold, bookingId: b.dinner, status: "planned" }),
   ];
   const bookingExpenses = [
     { bookingId: b.house, expenseId: e.house },

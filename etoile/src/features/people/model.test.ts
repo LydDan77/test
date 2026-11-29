@@ -113,10 +113,26 @@ describe("the example plan's list", () => {
       ["Dana and Chris (2)", "UA 2041 from PDX, changing at DEN"],
       ["The Seattle Hartleys (2)", "AS 1054 from SEA"],
     ]);
+    // The example's one airport run is settled: Rob drives it.
     expect(rows.map((row) => [showsRide(row), rideShape(row), row.ride.label])).toEqual([
       [true, "done", "Renting a car"],
-      [true, "going", "Pickup planned"],
-      [true, "going", "Pickup planned"],
+      [true, "done", "Rob is driving"],
+      [true, "done", "Rob is driving"],
+    ]);
+    // The same run while it is only planned, with nobody named to drive: under way, not done.
+    const planned = planViewFrom(
+      {
+        ...view.data,
+        bookings: view.data.bookings.map((booking) => (booking.details.kind === "ride" ? { ...booking, status: "planned" as const, details: { ...booking.details, driverPersonId: undefined } } : booking)),
+        arrivals: view.data.arrivals.map((arrival) => (arrival.direction === "arrival" ? { ...arrival, driverPersonId: null } : arrival)),
+      },
+      lydia,
+      { now: NOW, include: ["people", "sharePage"] },
+    );
+    expect(planned.people.board.arrivals.rows.map((row) => [rideShape(row), row.ride.label])).toEqual([
+      ["done", "Renting a car"],
+      ["going", "Pickup planned"],
+      ["going", "Pickup planned"],
     ]);
     // A flight on record needs no "where this came from".
     expect(rows.map(sourceWords)).toEqual([null, null, null]);

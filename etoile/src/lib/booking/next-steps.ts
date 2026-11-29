@@ -7,13 +7,13 @@
 import type { Booking, BookingOf } from "@/db/schema";
 import { clockText } from "@/lib/calendar";
 import { flightDesignator, parcelsHaveGone, type BookingKind, type PlaceRef } from "@/lib/domain";
-import { checkOutDayFor, inSmallHours } from "@/lib/people/shared";
+import { checkOutDayFor, flightPassengerIds, inSmallHours } from "@/lib/people/shared";
 import type { PlanData } from "@/lib/plan-data";
 import { addDays, compareDates, localDateOf, utcToZoned } from "@/lib/time";
 import { actByFor, type ShipByLookup } from "./act-by";
-import { airportRuns, bookingsOf, flightJourneys, isBooked, mainArrival, stayOf, type AirportRun } from "./context";
+import { airportRuns, bookingsOf, flightJourneys, isBooked, isOwnRun, mainArrival, stayOf, type AirportRun } from "./context";
 import { proposalForBooking } from "./links";
-import { proposeSearch } from "./propose";
+import { inSentence, proposeSearch } from "./propose";
 import { RIDE_RESERVATION_WINDOW_DAYS } from "./providers";
 import type { BookingContext, Proposal, RideProposal } from "./types";
 import { dateAtTimeText, dateText, placeLabel, whenAtText } from "./wording";
@@ -51,6 +51,12 @@ export type NextStep = {
   dueDate?: string;
   /** For "remind" steps: the task to create when the person says yes. */
   task?: SuggestedTask;
+  /**
+   * True when the step is about the organizer's own travel (her landing, a flight she is on,
+   * the car she picks up). A tool's own screen offers her those; another household's landing
+   * is Rides' to show.
+   */
+  own?: boolean;
 };
 
 export type NextStepOptions = {
@@ -78,10 +84,12 @@ const wanted = (data: PlanData, kind: BookingKind) => inUse(data, kind) && (data
 function landingSentence(run: AirportRun, proposal: RideProposal, own: boolean): string {
   const airport = run.airportIata ?? run.airportPlace?.name ?? "the airport";
   const pickup = proposal.query.pickupTime ? clockText(proposal.query.pickupTime) : undefined;
-  const household = !own && run.partyName ? run.partyName : undefined;
-  // "The Seattle Hartleys land", "Carol Okafor lands": the verb follows how many are flying,
+  // "The Seattle Hartleys land", "Carol Okafor lands", "The Álvarez household lands": another
+  // household is named, never called "you" (finding F8). The verb follows how many are flying,
   // and the name's own ending only when nobody is ticked on the flight.
-  const one = run.personIds.length > 0 ? run.personIds.length === 1 : household !== undefined && !/s$/.test(household);
+  const said = !own && run.partyName ? inSentence(run.partyName) : undefined;
+  const household = said ? said.charAt(0).toUpperCase() + said.slice(1) : !own ? "They" : undefined;
+  const one = household === "They" ? false : run.personIds.length > 0 ? run.personIds.length === 1 : household !== undefined && (!/s$/.test(household) || /household$/i.test(household));
   if (run.direction === "arrival") {
     const subject = household ? `${household} ${one ? "lands" : "land"}` : "You land";
     return `${subject} at ${airport} on ${whenAtText(run.at)}. Plan a ride for ${pickup ?? "then"}.`;
@@ -98,7 +106,6 @@ function isBehind(ctx: BookingContext, run: AirportRun): boolean {
 function rideSteps(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
   const { data } = ctx;
   if (!inUse(data, "ride") || runs.length === 0) return [];
-  const organizer = data.people.find((person) => person.role === "organizer");
   const planned = bookingsOf(data, "ride");
   const steps: NextStep[] = [];
   for (const proposal of proposeSearch("ride", ctx)) {
@@ -110,7 +117,7 @@ function rideSteps(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
     // A ride already planned for this landing has its own reminder (see reserveSteps).
     if (run.arrivalId && planned.some((ride) => ride.details.arrivalIds.includes(run.arrivalId as string))) continue;
     if (run.rideBookingId && planned.some((ride) => ride.id === run.rideBookingId)) continue;
-    const own = !organizer || run.personIds.length === 0 || run.personIds.includes(organizer.id);
+    const own = isOwnRun(data, run);
     steps.push({
       ruleKey: proposal.key,
       bookingKind: "ride",
@@ -118,6 +125,7 @@ function rideSteps(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
       sentence: landingSentence(run, proposal, own),
       actionLabel: "Plan the ride",
       proposal,
+      own,
     });
   }
   return steps;
@@ -139,9 +147,11 @@ function carStep(ctx: BookingContext, runs: AirportRun[]): NextStep[] {
       bookingKind: "car",
       type: "book",
       sentence: `Pick up the car at ${where} on ${dateAtTimeText(pickupDate, pickupTime)}, once you have your bags.`,
-      actionLabel: "Find a car",
+      // The words the trip's own list uses for the same thing.
+      actionLabel: proposal.query.seats >= 6 ? "Find a minivan" : "Find a car",
       proposal,
       bookingId: cars[0]?.id,
+      own: true,
     },
   ];
 }
@@ -309,8 +319,10 @@ function reserveSteps(ctx: BookingContext, today: string): NextStep[] {
 
 function checkInSteps(ctx: BookingContext): NextStep[] {
   const steps: NextStep[] = [];
+  const organizer = ctx.data.people.find((person) => person.role === "organizer");
   for (const flight of bookingsOf(ctx.data, "flight")) {
     if (!isBooked(flight)) continue;
+    const own = !organizer || flightPassengerIds(flight, ctx.data).includes(organizer.id);
     const segments = flight.details.segments;
     for (const journey of flightJourneys(segments)) {
       const first = segments[journey.first];
@@ -329,6 +341,7 @@ function checkInSteps(ctx: BookingContext): NextStep[] {
         bookingId: flight.id,
         dueDate,
         task: { title: `Check in for ${designator}`, dueDate, essential: false, bookingId: flight.id },
+        own,
       });
     }
   }

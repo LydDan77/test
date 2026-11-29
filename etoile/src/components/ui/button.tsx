@@ -179,7 +179,8 @@ export function ChangeButton({ what, className, children = "Change", ...rest }: 
   return (
     <Pressable
       {...rest}
-      aria-label={word === "Change" ? `Change ${what}` : `${word}: ${what}`}
+      // A row that is one of several alike says which it is itself ("Change who’s there in Lisbon").
+      aria-label={rest["aria-label"] ?? (word === "Change" ? `Change ${what}` : `${word}: ${what}`)}
       className={cx(
         "inline-flex min-h-11 min-w-[76px] flex-none items-center justify-center rounded-pill bg-surface-2 px-3 text-15 font-bold text-ink motion:transition-transform motion:duration-[160ms] motion:ease-out motion:active:scale-[0.97]",
         className,

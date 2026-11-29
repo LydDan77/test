@@ -173,8 +173,11 @@ describe("the example plan", () => {
 
   it("puts settling up first once the plan is over", () => {
     expect(moneyModel(viewOf(data)).wrapUp).toBe(false);
-    const after = planViewFrom(data, lydia, { now: new Date("2027-01-05T15:00:00Z"), include: ["money"] });
+    // A plan of her own (the example is put away by itself on its first day, and is never "over").
+    const hers = { ...data, plan: { ...data.plan, isExample: false } };
+    const after = planViewFrom(hers, lydia, { now: new Date("2027-01-05T15:00:00Z"), include: ["money"] });
     expect(moneyModel(after).wrapUp).toBe(true);
+    expect(moneyModel(planViewFrom(data, lydia, { now: new Date("2027-01-05T15:00:00Z"), include: ["money"] })).wrapUp).toBe(false);
   });
 });
 

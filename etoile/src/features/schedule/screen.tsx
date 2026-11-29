@@ -106,6 +106,8 @@ export function ScheduleScreen({ screen }: { screen: Screen }) {
   return (
     <ScheduleFlow
       screen={screen}
+      // A list she reads and comes back to: on a computer it keeps the rail and the 720 column (finding D13).
+      layout="list"
       back="trip"
       title={model.sentence.title}
       lead={lead}
@@ -137,7 +139,8 @@ export function ScheduleScreen({ screen }: { screen: Screen }) {
       <Blocks blocks={rest} screen={screen} page={page} />
       <ScrollToDay />
 
-      {model.action.icon !== "add" || rest.length > 2 ? (
+      {/* One button says "Add something": the pinned one, always in reach. The soft one stands only when the pinned button is another thing (a key moment to finish, or "to today"). */}
+      {model.action.label !== "Add something" ? (
         <Section gap="tight">
           <Button href={routes.add()} icon={Plus} block>
             Add something
@@ -191,7 +194,8 @@ export function ScheduleScreen({ screen }: { screen: Screen }) {
                                 {link.name}
                               </Button>
                             ))}
-                            <Button href={routes.calendarFile(choice.id)} external download aria-label={`A calendar file for ${choice.title}`}>
+                            {/* The spoken name starts with the words that are shown (finding A12). */}
+                            <Button href={routes.calendarFile(choice.id)} external download aria-label={`Apple Calendar: a calendar file for ${choice.title}`}>
                               Apple Calendar
                             </Button>
                           </div>

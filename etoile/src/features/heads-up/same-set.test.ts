@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { eq } from "drizzle-orm";
 import { schema } from "@/db";
 import type { User } from "@/db/schema";
 import { createTestDb, type TestDb } from "@/db/testing";
@@ -80,9 +81,23 @@ const needsYou = async (user: SessionUser, now: Date) => {
 };
 
 describe("one set that needs you", () => {
-  it("the example plan alone: one thing on Home, on the badge and under Needs you", async () => {
+  it("the example plan alone: nothing of hers needs her, on Home, on the badge or under Needs you (decision 1)", async () => {
     const user = await addUser("one@example.com");
     await seedExamplePlan(user, { now: new Date("2026-11-26T21:30:00Z") });
+    const read = await needsYou(user, new Date("2026-12-05T18:00:00Z"));
+    expect(read.badge).toBe(0);
+    expect(read.home).toEqual([]);
+    expect(read.page).toEqual([]);
+    expect(read.pageCount).toBe(0);
+    // The example's notes are listed, as good to know: its next thing among them.
+    expect(read.goodToKnow).toContain("Find the minivan.");
+    expect(read.goodToKnow).toContain("Chris and Dana have not replied.");
+  });
+
+  it("the same trip as a plan of her own: one thing on Home, on the badge and under Needs you", async () => {
+    const user = await addUser("own@example.com");
+    const seeded = await seedExamplePlan(user, { now: new Date("2026-11-26T21:30:00Z") });
+    await t.db.update(schema.plans).set({ isExample: false }).where(eq(schema.plans.id, seeded.planId!));
     const read = await needsYou(user, new Date("2026-12-05T18:00:00Z"));
     expect(read.badge).toBe(1);
     expect(read.home).toEqual(["Find the minivan."]);
@@ -112,21 +127,24 @@ describe("one set that needs you", () => {
     expect(read.homeAllClear).toBeNull();
   });
 
-  it("several plans, one without dates: the same three things in all three places", async () => {
+  it("several plans, one without dates, and the example: the same two things in all three places, and never the example's", async () => {
     const user = await addUser("three@example.com");
     await seedExamplePlan(user, { now: new Date("2026-11-26T21:30:00Z") });
     await t.db.insert(schema.plans).values({ ownerId: user.id, template: "work", workMode: "event", title: "Q1 Sales Kickoff", origin: HOME, destination: ORLANDO, tz: ORLANDO.tz, startDate: "2027-01-12", endDate: "2027-01-14", expectedPeople: 14, kindsInUse: ["flight", "lodging"] });
     await t.db.insert(schema.plans).values({ ownerId: user.id, template: "trip", title: "Somewhere warm", origin: HOME, tz: HOME.tz, kindsInUse: ["flight", "lodging"] });
     const read = await needsYou(user, new Date("2026-11-26T21:30:00Z"));
-    expect(read.badge).toBe(3);
+    expect(read.badge).toBe(2);
     expect(read.page).toEqual(read.home);
-    expect(read.pageCount).toBe(3);
+    expect(read.pageCount).toBe(2);
+    expect(read.page).not.toContain("Find the minivan.");
   });
 
   it("the plan's next thing stays under Needs you until it is done, even when its card was dismissed", async () => {
     const user = await addUser("dismiss@example.com");
     currentUser.id = user.id;
-    await seedExamplePlan(user, { now: new Date("2026-11-26T21:30:00Z") });
+    const seeded = await seedExamplePlan(user, { now: new Date("2026-11-26T21:30:00Z") });
+    // A plan of her own: the example's next thing never "needs her" (decision 1).
+    await t.db.update(schema.plans).set({ isExample: false }).where(eq(schema.plans.id, seeded.planId!));
     const now = new Date("2026-12-05T18:00:00Z");
     const [item] = (await loadHeadsUp(user, { now })).sections[0].items;
     const form = new FormData();
@@ -147,13 +165,14 @@ describe("a box sent home after the plan", () => {
       .values({ ownerId: user.id, template: "family_event", title: "Christmas in Orlando", origin: HOME, destination: ORLANDO, tz: ORLANDO.tz, startDate: "2026-12-19", endDate: "2026-12-27" })
       .returning();
     const back = returnPlan({ checkoutDate: "2026-12-27", service: "ups_ground" });
-    expect([back.shipOnDate, back.arrivesByDate]).toEqual(["2026-12-28", "2027-01-08"]);
+    // She leaves on a Sunday after Christmas: the last day the carrier collects before it is Wed Dec 23.
+    expect([back.shipOnDate, back.arrivesByDate]).toEqual(["2026-12-23", "2027-01-06"]);
     const details = parseBookingDetails("shipment", { direction: "return", shipmentKind: "box", shipByDate: back.shipOnDate, targetDeliveryDate: back.arrivesByDate, parcels: [{ status: "shipped", trackingNumber: "1Z999AA10123456784" }] });
     if (!details.ok) throw new Error(details.error);
     await t.db.insert(schema.bookings).values({ planId: plan.id, kind: "shipment", status: "booked", title: "Box home", details: details.details });
     const data = (await findPlanData(user, plan.id))!;
 
-    // Sat, Jan 9: 13 days after the plan ended, one day after the box was due.
+    // Sat, Jan 9: 13 days after the plan ended, three days after the box was due.
     const now = new Date("2027-01-09T18:00:00Z");
     expect((await loadPlanHeadsUp(user, data, { now })).items.map((item) => item.headline)).toEqual(["Check that the box arrived."]);
     expect((await loadHeadsUp(user, { now })).sections.flatMap((section) => section.items).map((item) => item.headline)).toEqual(["Check that the box arrived."]);

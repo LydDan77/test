@@ -1,11 +1,13 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { enterpriseCar } from "../src/lib/booking/fixtures/confirmations";
+import { enterpriseCar, unitedReceipt } from "../src/lib/booking/fixtures/confirmations";
 import { signUpFreshAccount } from "./support/account";
 
 // The booking flow, on a phone: plan it, open the seller with everything filled in, come back,
-// say how it went, paste the confirmation, save, and take the next step. Car first (the
+// say how it went, paste the confirmation, save, and see the star come on. Car first (the
 // example plan's one thing that needs her), then a flight recorded leg by leg through Flights,
-// then the other two answers to "Did you book it?" and coming back the next day.
+// then the other two answers to "Did you book it?" and coming back the next day; then a new
+// plan of her own: Flights' one first question, an airline's own receipt, "we don't need a
+// car", and a booking removed with its cost.
 //
 // No seller's site is ever loaded: every request to one is answered here with an empty page,
 // and the specs only look at the address the new tab was asked for.
@@ -80,6 +82,55 @@ async function comeBack(page: Page): Promise<void> {
 
 const question = (page: Page) => page.getByRole("dialog").filter({ hasText: "Did you book it?" });
 
+const plusDays = (date: string, days: number) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** The example plan's first day, read off the Car search: its pick-up day is the day the hosts land. */
+async function planStart(page: Page, planId: string): Promise<string> {
+  await open(page, `/plans/${planId}/car`);
+  await page.getByRole("button", { name: "Change pick up" }).click();
+  const sheet = page.getByRole("dialog").filter({ hasText: "Where and when will you pick it up?" });
+  const day = await sheet.getByLabel("Day", { exact: true }).inputValue();
+  expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toBeHidden();
+  return day;
+}
+
+/** A plan of her own, made through New: a family get-together in Duluth for seven, five of them named. */
+async function makeFamilyPlan(page: Page): Promise<string> {
+  await page.goto("/plans/new?template=family_event");
+  // New asks where she is starting from when home is only a guess: any step it adds is answered as it comes.
+  for (let step = 0; step < 8; step += 1) {
+    const heading = (await page.getByRole("heading", { level: 1 }).first().innerText()).trim();
+    if (/starting from/i.test(heading)) {
+      const from = page.getByRole("combobox").first();
+      if (!(await from.inputValue())) {
+        await from.fill("Chicago");
+        await page.getByRole("option").first().click();
+      }
+      await page.getByRole("button", { name: /^Next/ }).click();
+    } else if (await page.getByRole("combobox", { name: "Place" }).isVisible()) {
+      await page.getByRole("combobox", { name: "Place" }).fill("Duluth");
+      await page.getByRole("option", { name: /Duluth/ }).first().click();
+      await page.getByRole("button", { name: /^Next/ }).click();
+    } else if (await page.getByLabel("First day").isVisible()) {
+      await page.getByLabel("First day").fill("2026-12-19");
+      await page.getByLabel("Last day").fill("2026-12-24");
+      await page.getByRole("button", { name: /^Next/ }).click();
+    } else if (await page.getByRole("spinbutton", { name: /How many/ }).isVisible()) {
+      await page.getByRole("spinbutton", { name: /How many/ }).fill("7");
+      await page.getByLabel(/Their names/).fill("Mia OBrien\nSam OBrien\nPaul Alvarez\nRenee Alvarez");
+      await page.getByRole("button", { name: /^Next/ }).click();
+    } else if (await page.getByRole("button", { name: "Make this plan" }).isVisible()) {
+      await page.getByRole("button", { name: "Make this plan" }).click();
+      await page.waitForURL((url) => /^\/plans\/(?!new)[^/]+$/.test(url.pathname));
+      break;
+    }
+    await expect(page.getByRole("heading", { level: 1 }).first()).not.toHaveText(heading);
+  }
+  return new URL(page.url()).pathname.split("/")[2];
+}
+
 test("books the car: change a time, open the seller, come back, paste the confirmation, save, take the next step", async ({ page, context }) => {
   test.setTimeout(180_000);
   const trouble = watch(page);
@@ -100,10 +151,16 @@ test("books the car: change a time, open the seller, come back, paste the confir
   // What a link cannot carry is on the screen before she goes, each with a copy button.
   await expect(page.getByRole("button", { name: "Copy pick-up time: 5:00 PM" })).toBeVisible();
 
+  // The step says what it is for in one fixed line, and makes no promise about the count (decision 5).
+  await expect(page.getByRole("link", { name: /^This lights the car’s star\./ })).toBeVisible();
+  await expect(page.getByText(/That leaves|comes on/)).toHaveCount(0);
+
   // Change the pick-up time: the search, its reason and the seller's link follow.
   await page.getByRole("button", { name: "Change pick up" }).click();
   const sheet = page.getByRole("dialog").filter({ hasText: "Where and when will you pick it up?" });
   await expect(sheet).toBeVisible();
+  // The plan's own first day (the example's dates move with the calendar).
+  const start = await sheet.getByLabel("Day", { exact: true }).inputValue();
   await sheet.getByLabel("Time", { exact: true }).fill("18:30");
   await sheet.getByRole("button", { name: "Save this" }).click();
   await expect(sheet).toBeHidden();
@@ -141,25 +198,43 @@ test("books the car: change a time, open the seller, come back, paste the confir
   await expect(page.getByLabel("Drop-off day")).toHaveValue("2026-12-27");
   await expect(page.getByLabel("Drop-off time")).toHaveValue("07:30");
   await expect(page.getByLabel("What did it cost?")).toHaveValue("1096.18");
+  // The confirmation is a made-up one with its own days: she corrects them to the trip's.
+  await page.getByLabel("Pick-up day").fill(start);
+  await page.getByLabel("Drop-off day").fill(plusDays(start, 8));
+
+  // A reload does not throw the paste and her corrections away (finding F25).
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Check what we found." })).toBeVisible();
+  await expect(page.getByLabel("Confirmation number")).toHaveValue("1846302957COUNT");
+  await expect(page.getByLabel("Pick-up day")).toHaveValue(start);
+  await expect(page.locator("html")).toHaveAttribute("data-bare", /\d/);
 
   await page.getByRole("button", { name: "Save the booking" }).click();
 
-  // Booked: a quiet word, one thing fewer left, and what to do next, already filled in.
+  // Booked: the star she was promised is seen coming on, once, with the count now that it is
+  // known. No toast repeats the title (finding D3).
   await expect(page.getByRole("heading", { level: 1, name: "Your minivan is booked." })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Your minivan is booked." })).toBeVisible();
-  await expect(page.getByText(`${before - 1} things left for the get-together.`)).toBeVisible();
-  await expect(page.getByText("Sat Dec 19, 5:30 PM")).toBeVisible();
-  const next = page.getByRole("region", { name: "What’s next" });
-  const reminders = next.getByRole("button", { name: "Remind me" });
-  const offered = await reminders.count();
-  expect(offered).toBeGreaterThan(0);
-  await expect(next.getByRole("heading", { level: 3 }).first()).toContainText(/Check in for/);
-  await expect(next.getByRole("button", { name: /^Not needed/ })).toHaveCount(offered);
-  // Take the first one: it is a reminder, so it goes on the list and leaves the screen.
-  const firstStep = await next.getByRole("heading", { level: 3 }).first().innerText();
-  await reminders.first().click();
-  await expect(next.getByText("It’s on your list for this trip. We’ll remind you.")).toBeVisible();
-  await expect(next.getByRole("heading", { level: 3, name: firstStep })).toHaveCount(0);
+  const lit = page.getByRole("link", { name: /^The car’s star is lit\./ });
+  await expect(lit).toBeVisible();
+  await expect(lit).toContainText(`${before - 1} things left.`);
+  await expect(lit.locator("[data-star='car']")).toHaveClass(/is-lit/);
+  await expect(page.getByRole("status").filter({ hasText: "Your minivan is booked." })).toHaveCount(0);
+  await expect(page.getByText(/,\s5:30\sPM$/)).toBeVisible();
+  // A booked minivan is a minivan, not "a minivan, 3 seats" (finding F32).
+  await expect(page.getByText("A minivan", { exact: true })).toBeVisible();
+  // One "Change what's booked", not a pill on every row (finding D20); and nothing about
+  // anybody's flights under a car (finding D10): one soft button for the plan's next thing.
+  await expect(page.getByRole("link", { name: "Change", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Change what’s booked" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "What’s next" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "What to do now" }).getByRole("link")).toHaveCount(1);
+  // A reload shows the star again; the way back tells the trip which star it was.
+  await page.reload();
+  await expect(page.getByRole("link", { name: /^The car’s star is lit\./ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Close" })).toHaveAttribute("href", `/plans/${planId}?lit=car`);
+  await page.getByRole("link", { name: "Close" }).click();
+  await expect(page).toHaveURL(new RegExp(`/plans/${planId}\\?lit=car$`));
+  await expect(page.getByRole("heading", { name: /\d+ things? left/ }).first()).toBeVisible();
 
   // The trip agrees: its count went down by one.
   expect(await thingsLeft(page, planId)).toBe(before - 1);
@@ -170,13 +245,15 @@ test("books the car: change a time, open the seller, come back, paste the confir
   await expect(page.getByRole("heading", { level: 1, name: "Enterprise minivan" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy confirmation: 1846302957COUNT" })).toBeVisible();
   await expect(page.getByText("Booked with Kayak")).toBeVisible();
-  const file = page.getByRole("link", { name: /Apple Calendar/ });
+  // One button adds both times to her calendar; each one by itself waits behind a fold.
+  const file = page.getByRole("link", { name: "Add both to my calendar" });
   const calendar = await page.request.get((await file.getAttribute("href"))!);
   expect(calendar.status()).toBe(200);
   expect(calendar.headers()["content-type"]).toContain("text/calendar");
   const ics = await calendar.text();
   expect(ics).toContain("BEGIN:VEVENT");
   expect(ics).not.toContain("1846302957COUNT");
+  await page.getByText("One at a time, or Google and Outlook").click();
   await expect(page.getByRole("link", { name: /Add to Google Calendar: Pick up the car/ })).toHaveAttribute("href", /^https:\/\/calendar\.google\.com\//);
   await expect(page.getByRole("link", { name: "Directions in Google Maps" })).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\//);
 
@@ -190,11 +267,29 @@ test("records a flight with two legs for a household through Flights", async ({ 
   await signUpFreshAccount(page);
   const planId = await examplePlan(page);
 
+  const there = await planStart(page, planId);
+  const back = plusDays(there, 8);
+
   // Everyone's flights are booked in the example: the tool has nothing to ask.
   await open(page, `/plans/${planId}/flights`);
   await expect(page.getByRole("heading", { level: 1, name: "Your flights are booked." })).toBeVisible();
   await expect(page.getByRole("list", { name: /^Step/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /UA 1722 PDX to MCO/ })).toBeVisible();
+  // A booked row says who is on it and which way, never "4 flights" (finding P28).
+  await expect(page.getByRole("link", { name: /UA 1722 PDX to MCO/ })).toContainText(/there and back/);
+  await expect(page.getByText(/· \d flights/)).toHaveCount(0);
+  // What's next is about her own flights only: one reminder, for a flight she is on, and
+  // nothing about the car, which the one soft button below already names (findings D10, F8).
+  const next = page.getByRole("region", { name: "What’s next" });
+  await expect(next.getByRole("heading", { level: 3 })).toHaveCount(1);
+  await expect(next.getByRole("heading", { level: 3 })).toContainText(/^Check in for DL 1482/);
+  await expect(next.getByRole("button", { name: /Not needed/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "What to do now" }).getByRole("link", { name: "Find a minivan" })).toBeVisible();
+  const reminder = await next.getByRole("heading", { level: 3 }).innerText();
+  await next.getByRole("button", { name: "Remind me" }).click();
+  // Only what is true: the app sends nothing, Heads up shows the to-do when its day is near.
+  await expect(next.getByText("It’s on your list for this trip. Heads up will show it when the day is near.")).toBeVisible();
+  await expect(next.getByRole("heading", { level: 3, name: reminder })).toHaveCount(0);
 
   // Dana and Chris changed their flights: record the new booking, leg by leg.
   await page.getByRole("link", { name: "Paste confirmation" }).click();
@@ -218,30 +313,32 @@ test("records a flight with two legs for a household through Flights", async ({ 
     await page.getByRole("option", { name }).first().click();
     await expect(field).toHaveValue(name);
   }
-  // The plan's own days: the leg home is eight days after the leg there.
-  const there = await page.evaluate(() => new Date(Date.now() + 23 * 86_400_000).toISOString().slice(0, 10));
-  const back = await page.evaluate(() => new Date(Date.now() + 31 * 86_400_000).toISOString().slice(0, 10));
-
-  await leg(1).getByLabel("Flight number").fill("dl 1423");
-  await airport(1, "From", "PDX", /Portland.*\(PDX\)/);
-  await airport(1, "To", "MCO", /Orlando.*\(MCO\)/);
-  await leg(1).getByLabel("Leaves", { exact: true }).fill(there);
-  await leg(1).getByLabel("Leaves at").fill("06:15");
-  await leg(1).getByLabel("Lands", { exact: true }).fill(there);
-  await leg(1).getByLabel("Lands at").fill("16:55");
+  // The plan's own days: the leg home is eight days after the leg there. She types the flight
+  // home first: a booking's flights are kept in the order they fly, not the order they were
+  // typed (finding T4).
+  await leg(1).getByLabel("Flight number").fill("DL 1876");
+  await airport(1, "From", "MCO", /Orlando.*\(MCO\)/);
+  await airport(1, "To", "PDX", /Portland.*\(PDX\)/);
+  await leg(1).getByLabel("Leaves", { exact: true }).fill(back);
+  await leg(1).getByLabel("Leaves at").fill("11:05");
+  // The landing day is left empty: it is taken to be the day it leaves.
+  await leg(1).getByLabel("Lands at").fill("16:32");
 
   await page.getByRole("button", { name: "Add another flight" }).click();
-  await leg(2).getByLabel("Flight number").fill("DL 1876");
-  await airport(2, "From", "MCO", /Orlando.*\(MCO\)/);
-  await airport(2, "To", "PDX", /Portland.*\(PDX\)/);
-  await leg(2).getByLabel("Leaves", { exact: true }).fill(back);
-  await leg(2).getByLabel("Leaves at").fill("11:05");
-  // The landing day is left empty: it is taken to be the day it leaves.
-  await leg(2).getByLabel("Lands at").fill("16:32");
+  await leg(2).getByLabel("Flight number").fill("dl 1423");
+  await airport(2, "From", "PDX", /Portland.*\(PDX\)/);
+  await airport(2, "To", "MCO", /Orlando.*\(MCO\)/);
+  await leg(2).getByLabel("Leaves", { exact: true }).fill(there);
+  await leg(2).getByLabel("Leaves at").fill("06:15");
+  await leg(2).getByLabel("Lands", { exact: true }).fill(there);
+  await leg(2).getByLabel("Lands at").fill("16:55");
+  // The airport's name is readable in its box on a phone: From and To each take the row (finding F23).
+  const fromBox = await leg(2).getByRole("combobox", { name: "From" }).boundingBox();
+  expect(fromBox!.width).toBeGreaterThan(280);
 
   await page.getByRole("button", { name: "Save the booking" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your flights are booked." })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Your flights are booked." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Your flights are booked." })).toHaveCount(0);
 
   // Its own screen has every leg, each time in the time of its own airport.
   await page.getByRole("link", { name: /DL 1423 PDX to MCO/ }).click();
@@ -346,6 +443,102 @@ test("still looking, not this one, and coming back the next day asks once and on
   await expect(question(page)).toBeHidden();
   await comeBack(page);
   await expect(question(page)).toBeHidden();
+
+  expect(trouble, trouble.join("\n")).toEqual([]);
+});
+
+test("a plan of her own: one first question, an airline's own receipt, the planned number, and a booking removed with its cost", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  const trouble = watch(page);
+  await stubSellers(context);
+  await signUpFreshAccount(page, "Zoe OBrien");
+  const planId = await makeFamilyPlan(page);
+  const before = await thingsLeft(page, planId);
+
+  // Flights opens on one question with one filled button, her city's airports one tap away,
+  // and an offer to remember the answer (finding D4, decision 12). No list of "Change" pills.
+  await open(page, `/plans/${planId}/flights`);
+  await expect(page.getByRole("heading", { level: 1, name: "Which airport are you flying from?" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Change/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next: the search" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Remember this as my home airport/ })).toBeChecked();
+  // Pressing the button with nothing chosen says what to do, under the field.
+  await page.getByRole("button", { name: "Next: the search" }).click();
+  await expect(page.getByText("Choose the airport from the list.")).toBeVisible();
+  // (Which airports are offered as one tap depends on where the browser says home is; the
+  // field takes any airport.)
+  const field = page.getByRole("combobox", { name: /airport/i });
+  await field.fill("ORD");
+  await page.getByRole("option", { name: /O.Hare.*\(ORD\)/ }).first().click();
+  await page.getByRole("button", { name: "Next: the search" }).click();
+
+  // The search: the airport by its name, nothing still saying "we don't know", and seats for
+  // all seven she planned for, two of them not named yet (findings F20, P1).
+  await expect(page.getByRole("heading", { level: 1, name: "Ready to search for 7 seats to Duluth." })).toBeVisible();
+  await expect(page.getByText("O’Hare International Airport (ORD)")).toBeVisible();
+  await expect(page.getByText(/We don’t know which airport/)).toHaveCount(0);
+  await expect(page.getByText(/and 2 not named yet/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Kayak:/ })).toHaveAttribute("href", /\/flights\/ORD-DLH\/2026-12-19\/2026-12-24\/7adults/);
+  await expect(page.getByRole("link", { name: /^This lights the star for Flights\./ })).toBeVisible();
+
+  // An airline's own receipt: both airports of both flights, each the right way round (finding F6).
+  await page.getByRole("link", { name: "Paste confirmation" }).click();
+  await page.getByRole("textbox", { name: "Confirmation" }).fill(unitedReceipt);
+  await page.getByRole("button", { name: "Fill in the rest" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Check what we found." })).toBeVisible();
+  const leg = (number: number) => page.getByRole("region", { name: `Flight ${number}` });
+  await expect(leg(1).getByRole("combobox", { name: "From" })).toHaveValue(/O.Hare.*\(ORD\)/);
+  await expect(leg(1).getByRole("combobox", { name: "To" })).toHaveValue(/Duluth.*\(DLH\)/);
+  await expect(leg(2).getByRole("combobox", { name: "From" })).toHaveValue(/Duluth.*\(DLH\)/);
+  await expect(leg(2).getByRole("combobox", { name: "To" })).toHaveValue(/O.Hare.*\(ORD\)/);
+  await expect(page.getByText(/We couldn’t find the airports/)).toHaveCount(0);
+  await expect(page.getByLabel("Confirmation code")).toHaveValue("K8WZ4N");
+  await expect(page.getByLabel("What did it cost?")).toHaveValue("1001.80");
+  // The three travelers on the receipt are the ones ticked; the form asks who paid.
+  await expect(page.getByRole("checkbox", { name: "Zoe OBrien" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Mia OBrien" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Paul Alvarez" })).not.toBeChecked();
+  await expect(page.getByLabel("Who paid?")).toBeVisible();
+  await page.getByRole("button", { name: "Save the booking" }).click();
+
+  // Others still need flights: the screen opens by saying hers are saved, and names who is left (finding F22).
+  await expect(page.getByRole("heading", { level: 1, name: "Your flights are saved." })).toBeVisible();
+  await expect(page.getByText(/Everyone still needs flights/)).toHaveCount(0);
+  await expect(page.getByText("Paul, Renee and 2 more not named yet still need flights.")).toBeVisible();
+
+  // Her home airport was remembered.
+  await page.goto("/you");
+  await expect(page.getByText(/\(ORD\)/).first()).toBeVisible();
+
+  // Money has the flights' cost.
+  await page.goto(`/plans/${planId}/money`);
+  await expect(page.getByText("$1,001.80").first()).toBeVisible();
+
+  // "We don't need a car for this trip" is a real answer: it is said, it is one thing fewer,
+  // and it can be brought back (finding T8).
+  const withCar = await thingsLeft(page, planId);
+  await open(page, `/plans/${planId}/car`);
+  await page.getByRole("button", { name: "We don’t need a car for this trip" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "No car needed for this trip." })).toBeVisible();
+  expect(await thingsLeft(page, planId)).toBe(withCar - 1);
+  await open(page, `/plans/${planId}/car`);
+  await page.getByRole("button", { name: "We need a car after all" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Ready to search for your / })).toBeVisible();
+  expect(await thingsLeft(page, planId)).toBe(withCar);
+
+  // Removing the booking takes its cost out of Money with it (finding T7).
+  await open(page, `/plans/${planId}/flights`);
+  await page.getByRole("link", { name: /UA 5342 ORD to DLH/ }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "UA 5342 ORD to DLH" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove it" }).click();
+  const sure = page.getByRole("dialog").filter({ hasText: "Take it off the plan?" });
+  await expect(sure).toContainText("its cost under Money");
+  await sure.getByRole("button", { name: /Yes, remove it/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/plans/${planId}/flights$`));
+  await page.goto(`/plans/${planId}/money`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByText("$1,001.80")).toHaveCount(0);
+  expect(before).toBeGreaterThan(0);
 
   expect(trouble, trouble.join("\n")).toEqual([]);
 });

@@ -207,6 +207,28 @@ describe("respecting the service's caching rules", () => {
     expect(stub.calls[2].headers.get("if-modified-since")).toBe(LAST_MODIFIED);
   });
 
+  it("asks again for a copy stored by a clock that was ahead, instead of handing it out until that day (finding P20)", async () => {
+    // Someone looked at the page "as if it were Dec 20": the copy says it was fetched then.
+    const DAY = 24 * HOUR;
+    const later = at(22 * DAY);
+    let changed = true;
+    const stub = stubFetch(() => (changed ? good({ expires: httpDate(new Date(later.getTime() + 31 * MINUTE)), "last-modified": LAST_MODIFIED }) : notModified(httpDate(at(31 * MINUTE)))));
+    const pretend = await getMetNorwayDocument(CHICAGO, later);
+    expect(pretend.fetchedAt).toBe(later.toISOString());
+    expect(stub.calls).toHaveLength(1);
+
+    // Today it is not current, whatever its "until" says. The service answers 304: the same
+    // forecast, now checked today, and not asked about again before the new Expires.
+    changed = false;
+    const today = await getMetNorwayDocument(CHICAGO, NOW);
+    expect(stub.calls).toHaveLength(2);
+    expect(today.steps).toEqual(pretend.steps);
+    expect(today.fetchedAt).toBe(NOW.toISOString());
+    expect((await peekCached<MetNorwayDocument>(`v1:met-norway:compact:${CHICAGO.text}`))?.fetchedAt).toEqual(NOW);
+    await getMetNorwayDocument(CHICAGO, at(15 * MINUTE));
+    expect(stub.calls).toHaveLength(2);
+  });
+
   it("takes the new document, and its new Last-Modified, on a 200", async () => {
     let version = 1;
     stubFetch(() => {

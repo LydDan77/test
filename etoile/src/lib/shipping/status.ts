@@ -118,7 +118,8 @@ export function shipmentStatus(input: ShipmentStatusInput): ShipmentStatus {
   const last = present[present.length - 1];
   let tail = "";
   if (last === "shipped" && targetDeliveryDate) {
-    tail = compareDates(today, targetDeliveryDate) > 0 ? `, due ${formatDate(targetDeliveryDate)}` : `, arrives ${formatDate(targetDeliveryDate)}`;
+    // Past its day it is never "due" or "overdue" (decision 4): the same words the trip and Heads up use.
+    tail = compareDates(today, targetDeliveryDate) > 0 ? `, should have arrived ${formatDate(targetDeliveryDate)}` : `, arrives ${formatDate(targetDeliveryDate)}`;
   } else if ((last === "planned" || last === "packed") && shipByDate) {
     tail = `, ship by ${dayAndDate(shipByDate)}`;
   }

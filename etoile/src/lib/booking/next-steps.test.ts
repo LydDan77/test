@@ -24,7 +24,7 @@ describe("suggestNextSteps: after the flights and the stay are saved", () => {
     expect(steps.map((s) => [s.sentence, s.actionLabel])).toEqual([
       ["The Portland Hartleys land at MCO on Sat Dec 19 at 3:55 PM. Plan a ride for 4:25 PM.", "Plan the ride"],
       ["You land at MCO on Sat Dec 19 at 4:10 PM. Plan a ride for 4:40 PM.", "Plan the ride"],
-      ["Your flight home leaves MCO on Sun Dec 27 at 10:30 AM. Plan a ride to the airport for 7:55 AM.", "Plan the ride"],
+      ["Your flight home leaves MCO on Sun Dec 27 at 10:30 AM. Plan a ride to the airport for 7:50 AM.", "Plan the ride"],
       ["Pick up the car at MCO on Sat Dec 19 at 5:00 PM, once you have your bags.", "Find a car"],
       ["Have dinner or groceries waiting on Sat Dec 19. You should be in by about 6:30 PM.", "Plan food for arrival night"],
       ["Check in for AS 1054 from Fri Dec 18 at 7:35 AM, 24 hours before it leaves.", "Remind me"],

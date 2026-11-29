@@ -60,6 +60,7 @@ export function ItemCard({
   why,
   from,
   action,
+  corner,
   align = "start",
   as: Tag = "div",
   headingLevel: Heading = "h3",
@@ -83,10 +84,16 @@ export function ItemCard({
   from?: ReactNode;
   /** One button: primary on the gold card, soft everywhere else. */
   action?: ReactNode;
+  /**
+   * One small round control for the card itself, in its top corner beside the title (Heads up:
+   * the tick that puts a note away). A 44px <RoundButton kind="quiet">; the title keeps clear of it.
+   */
+  corner?: ReactNode;
   /** `center` for a card with no button (the next real event when everything is done). */
   align?: "start" | "center";
   as?: "div" | "article" | "li";
-  headingLevel?: "h2" | "h3" | "h4";
+  /** `"p"` when the title is a whole sentence someone wrote (a host's pinned note): words to read, not a heading to jump to. */
+  headingLevel?: "h2" | "h3" | "h4" | "p";
   className?: string;
 }) {
   return (
@@ -102,7 +109,15 @@ export function ItemCard({
             <p className="text-13 font-bold text-ink-3">{kicker}</p>
           )
         ) : null}
-        <Heading className="text-17 leading-[1.3] font-bold">{tidy(title)}</Heading>
+        {corner ? (
+          // the title and the corner's control share a row; everything under them has the card's full width
+          <div className="flex items-start gap-2">
+            <Heading className="min-w-0 flex-1 text-17 leading-[1.3] font-bold">{tidy(title)}</Heading>
+            <div className="-mt-1.5 -mr-1.5 flex-none">{corner}</div>
+          </div>
+        ) : (
+          <Heading className="text-17 leading-[1.3] font-bold">{tidy(title)}</Heading>
+        )}
         {sub ? <p className="mt-0.5 text-15 text-pretty text-ink-2">{tidy(sub)}</p> : null}
         {text ? <p className="mt-0.5 text-17 text-ink-2">{tidy(text)}</p> : null}
         {why || from ? (

@@ -11,7 +11,7 @@ import { providerName, type RideQuery } from "@/lib/booking";
 import { addressText, placeLabel } from "@/lib/booking/wording";
 import type { PlaceRef, RideDetails, RideType } from "@/lib/domain";
 import type { FlowContext, FlowTarget, FormSpec, FormValues, KindSpec, RowSpec } from "../types";
-import { datesNeedACheck, dayText, fieldsByKey, formatMoney, localParts, moneyText, peopleChoices, placeValue, priceField, readPeople, readPlace, readPrice, readWhen, upperFirst } from "./shared";
+import { bookedPrice, datesNeedACheck, dayText, fieldsByKey, formatMoney, localParts, peopleChoices, placeValue, priceField, priceValues, readPeople, readPlace, readPrice, readWhen, upperFirst } from "./shared";
 
 const NOT_SET = "Not set yet";
 
@@ -170,7 +170,7 @@ function form(target: FlowTarget | null, booking: Booking | null, ctx: FlowConte
       pickupDate: pickup.date,
       pickupTime: pickup.time,
       code: settled?.confirmationCode ?? "",
-      price: settled?.priceAmount != null && settled.priceCurrency ? moneyText({ amount: settled.priceAmount, currency: settled.priceCurrency }) : "",
+      ...priceValues(bookedPrice(settled)),
     },
   };
 }
@@ -267,7 +267,7 @@ export const rideSpec: KindSpec<"ride"> = {
       if (found.confirmationCode) values.code = found.confirmationCode;
       take("pickupDate", found.pickupDate);
       take("pickupTime", found.pickupTime);
-      if (found.total) values.price = moneyText(found.total);
+      if (found.total) Object.assign(values, priceValues(found.total));
       if (datesNeedACheck(parsed.warnings) && values.pickupDate && !unsure.includes("pickupDate")) unsure.push("pickupDate");
       return { values, unsure, notes: parsed.warnings };
     },

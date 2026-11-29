@@ -151,16 +151,18 @@ export function weatherRule(facts: WeatherInput, signals: WeatherSignals): RuleI
   if (typical?.ok && facts.daysToStart > FORECAST_REACH_DAYS) {
     const t = typical.data;
     const cold = (t.units === "imperial" ? t.low : (t.low * 9) / 5 + 32) <= 32;
-    const wet = t.typicalWetDays === 0 ? "mostly dry" : `${cold ? "rain or snow" : "rain"} on about ${t.typicalWetDays} ${t.typicalWetDays === 1 ? "day" : "days"} in ${t.days}`;
+    // Said the way a neighbour would, and the way the family's page says it (finding D15):
+    // "Orlando is usually about 71° by day in late December."
+    const wet = t.typicalWetDays === 0 ? `it rarely ${cold ? "rains or snows" : "rains"} then` : `it usually ${cold ? "rains or snows" : "rains"} on about ${t.typicalWetDays} ${t.typicalWetDays === 1 ? "day" : "days"} in ${t.days}`;
     items.push({
       ruleId: "W1",
       subject: "weather:typical",
       category: "weather",
       severity: "info",
       bucket: { rank: 1, label: "typical weather" },
-      headline: `${placeName} in ${partOfMonth(t.startDate)}: typically ${degrees(t.high)} / ${degrees(t.low)}, ${wet}.`,
-      detail: `From the same dates in ${t.years.length} past years. A forecast takes over about two weeks ahead.`,
-      explain: "Your dates are too far off for a forecast, so this is what the weather usually does there on those dates.",
+      headline: `${placeName} is usually about ${degrees(t.high)} by day in ${partOfMonth(t.startDate)}.`,
+      detail: `About ${degrees(t.low)} at night, and ${wet}. A forecast takes over about two weeks ahead.`,
+      explain: `Your dates are too far off for a forecast, so this is what the weather usually does there on those dates, from the same dates in ${t.years.length} past years.`,
       affects: { date: start, place: placeName },
       when: noon(start, plan.tz),
       directness: "place",

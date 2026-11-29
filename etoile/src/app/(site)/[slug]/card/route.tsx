@@ -22,7 +22,7 @@ export async function GET(_request: Request, { params }: RouteContext<"/[slug]/c
   const { slug } = await params;
   const now = new Date();
   const loaded = await loadSharePage(slug, undefined, { now });
-  if (loaded.state === "not_found") return new Response("This page isn’t available.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" } });
+  if (loaded.state === "not_found") return new Response("This page isn’t available.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "private, no-store", "x-robots-tag": "noindex" } });
 
   // The picture is the same for everyone who asks for this address, and it is kept by whoever
   // fetched it (a chat app, a cache): a browser that has entered the page's passcode gets the
@@ -56,6 +56,8 @@ export async function GET(_request: Request, { params }: RouteContext<"/[slug]/c
         </div>
       </div>
     ),
-    { ...SIZE, headers: { "cache-control": "public, max-age=300", "x-robots-tag": "noindex" } },
+    // Nothing a share page serves may be kept by a shared cache (finding S4): a page that is
+    // taken down, or put behind a passcode, takes its picture down with it at once.
+    { ...SIZE, headers: { "cache-control": "private, no-store", "x-robots-tag": "noindex" } },
   );
 }

@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Schedule" };
 
 export default function SchedulePage({ params }: PageProps<"/plans/[planId]/schedule">) {
   return (
-    <Suspense fallback={<ScheduleLoading cards={3} />}>
+    <Suspense fallback={<ScheduleLoading cards={3} layout="list" />}>
       <Schedule params={params} />
     </Suspense>
   );

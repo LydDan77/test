@@ -3,10 +3,12 @@
 // the same answers the server will give.
 
 import type { PlaceRef, PlanTemplate, WorkMode } from "@/lib/domain";
-import { parseLocalDate, toLocalDate, weekday } from "@/lib/time/dates";
+import { isLocalDate, toLocalDate, weekday } from "@/lib/time/dates";
 
 export const MAX_PEOPLE = 500;
 export const MAX_NAMES = 200;
+/** The most plans one account can hold at a time, the example not counted (finding S12). */
+export const MAX_PLANS = 200;
 
 export type NamedPerson = { name: string; email: string | null };
 
@@ -78,12 +80,32 @@ function nthWeekday(year: number, month: number, day: number, n: number): string
   return toLocalDate(year, month, 1 + ((day - first + 7) % 7) + (n - 1) * 7);
 }
 
-/** A holiday the dates include that people name a plan after, or null. */
-function occasion(startDate: string | null | undefined, endDate: string | null | undefined, countryCode: string | undefined): string | null {
+/** The earliest and latest years a plan can be dated in. Anything else is a year half typed, or a slip. */
+export const FIRST_PLAN_YEAR = 2000;
+export const LAST_PLAN_YEAR = 2199;
+
+/**
+ * What a date field holds, as a date a plan can have: the value itself when it is a real
+ * calendar day in a sensible year, otherwise null.
+ *
+ * A date field reports every keystroke. Typing the year 2026 reports 0002, 0020 and 0202 on
+ * the way (finding A1), and those must never reach anything that formats, counts or names a
+ * date. Everything the new-plan flow shows about its dates goes through this first.
+ */
+export function planDate(value: string | null | undefined): string | null {
+  if (!value || !isLocalDate(value)) return null;
+  const year = Number(value.slice(0, 4));
+  return year >= FIRST_PLAN_YEAR && year <= LAST_PLAN_YEAR ? value : null;
+}
+
+/** A holiday the dates include that people name a plan after, or null. Never throws, whatever it is handed. */
+function occasion(start: string | null | undefined, last: string | null | undefined, countryCode: string | undefined): string | null {
+  const startDate = planDate(start);
   if (!startDate) return null;
+  const endDate = planDate(last);
   const end = endDate && endDate >= startDate ? endDate : startDate;
   const includes = (date: string) => date >= startDate && date <= end;
-  const startYear = parseLocalDate(startDate).year;
+  const startYear = Number(startDate.slice(0, 4));
   const us = !countryCode || countryCode === "US";
   for (const year of [startYear, startYear + 1]) {
     if (includes(toLocalDate(year, 12, 25))) return "Christmas";
@@ -137,6 +159,7 @@ const STEP_OF_FIELD: Record<string, NewPlanStep> = {
   place: 1,
   placeText: 1,
   origin: 1,
+  originText: 1,
   startDate: 2,
   endDate: 2,
   people: 3,
@@ -167,6 +190,9 @@ export function dateMistakes(answers: DateAnswers, today: string): { startDate?:
   const { startDate, endDate } = answers;
   if (!startDate && !endDate) return { startDate: "Choose the first day, or tick “Not sure yet”." };
   if (!startDate) return { startDate: "Choose the first day too." };
+  // A year half typed (0002, 0202), or a day that does not exist.
+  if (!planDate(startDate)) return { startDate: "Check the first day. The year looks unfinished." };
+  if (endDate && !planDate(endDate)) return { endDate: "Check the last day. The year looks unfinished." };
   if (endDate && endDate < startDate) return { endDate: "The last day cannot be before the first." };
   if ((endDate || startDate) < today) return { [endDate ? "endDate" : "startDate"]: "That day has already passed. Check the year." };
   return {};
@@ -177,14 +203,85 @@ const hours = (count: number) => `${count} ${count === 1 ? "hour" : "hours"}`;
 /**
  * One line of proof under the dates: "Orlando is 1 hour ahead of Minneapolis." `minutes` is how
  * far the place's clocks are ahead of home's (offsetFromHome(place.tz, home.tz, at).minutes).
+ *
+ * `home` is null while her home is only a guess from her phone's clock (decision 12): the zone
+ * is real, the city's name is not hers yet, so the line says "where you are now" instead.
  */
-export function timeDifferenceSentence(place: string, home: string, minutes: number): string {
-  if (minutes === 0) return `${place} keeps the same time as ${home}.`;
+export function timeDifferenceSentence(place: string, home: string | null, minutes: number): string {
+  if (minutes === 0) return home ? `${place} keeps the same time as ${home}.` : `${place} keeps the same time as where you are now.`;
   const abs = Math.abs(minutes);
   const whole = Math.floor(abs / 60);
   const rest = abs % 60;
   const amount = whole === 0 ? `${rest} minutes` : rest === 0 ? hours(whole) : `${hours(whole)} ${rest} minutes`;
-  return `${place} is ${amount} ${minutes > 0 ? "ahead of" : "behind"} ${home}.`;
+  return `${place} is ${amount} ${minutes > 0 ? "ahead of" : "behind"} ${home ?? "where you are now"}.`;
+}
+
+// --- what the flow keeps for this tab -------------------------------------------------------------
+
+/** The answers of a flow that is not finished yet, as they are kept in the browser for this tab. */
+export type SavedAnswers = {
+  /** When they were last saved (epoch milliseconds). */
+  at: number;
+  place: PlaceRef | null;
+  placeText: string;
+  /** Where she is starting from, when the flow asked (her home was not known yet). */
+  origin: PlaceRef | null;
+  unsure: boolean;
+  startDate: string;
+  endDate: string;
+  people: number | null;
+  names: string;
+  /** The name she typed; null while the suggestion stands. */
+  title: string | null;
+};
+
+/** Answers older than this are a flow she walked away from: the next one starts empty. */
+export const SAVED_ANSWERS_MAX_AGE_MS = 12 * 3_600_000;
+
+/** One set of answers per kind of plan: nothing typed for a trip carries into a work event. */
+export function savedAnswersKey(template: PlanTemplate, workMode: WorkMode | null | undefined): string {
+  return `etoile:new-plan:${template}:${workMode ?? ""}`;
+}
+
+function savedPlace(value: unknown): PlaceRef | null {
+  if (!value || typeof value !== "object") return null;
+  const place = value as Record<string, unknown>;
+  // The shape a place field hands back. The server reads it again with the real schema.
+  return typeof place.name === "string" && place.name !== "" && typeof place.tz === "string" && typeof place.kind === "string" ? (value as PlaceRef) : null;
+}
+
+/**
+ * Reads what the flow kept (the text of its sessionStorage entry). Null for nothing, for
+ * something unreadable, and for answers too old to be the flow she is in. Never throws:
+ * whatever a browser's storage holds, the flow opens.
+ */
+export function readSavedAnswers(text: string | null | undefined, nowMs: number): SavedAnswers | null {
+  if (!text) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!raw || typeof raw !== "object") return null;
+  const saved = raw as Record<string, unknown>;
+  const at = typeof saved.at === "number" ? saved.at : 0;
+  if (!(nowMs - at >= 0 && nowMs - at <= SAVED_ANSWERS_MAX_AGE_MS)) return null;
+  const text_ = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
+  const people = typeof saved.people === "number" && Number.isInteger(saved.people) && saved.people >= 1 && saved.people <= MAX_PEOPLE ? saved.people : null;
+  return {
+    at,
+    place: savedPlace(saved.place),
+    placeText: text_(saved.placeText, 200),
+    origin: savedPlace(saved.origin),
+    unsure: saved.unsure === true,
+    // A date half typed when the page was reloaded is not kept: the field would show nothing for it.
+    startDate: planDate(text_(saved.startDate, 10)) ?? "",
+    endDate: planDate(text_(saved.endDate, 10)) ?? "",
+    people,
+    names: text_(saved.names, 20_000),
+    title: typeof saved.title === "string" ? saved.title.slice(0, 120) : null,
+  };
 }
 
 /** "Megan, Tom and Ben"; past four names, "Megan, Tom, Ben and 6 more". */

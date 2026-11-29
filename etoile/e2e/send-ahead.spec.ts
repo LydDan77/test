@@ -187,7 +187,7 @@ test("a new plan with a stay: send a box, see when and why, copy the label, add 
   // --- What you're sending: nothing sent yet, so the tool opens on its first question.
   await open(page, `${plan}/send-ahead`);
   await expect(heading(page, "What are you sending?")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Step 1 of 3" })).toContainText("What you’re sending");
+  await expect(page.getByRole("list", { name: "Step 1 of 3" })).toContainText("What");
   for (const choice of ["A box of gifts", "Clothes or a suitcase", "Gear", "Groceries that keep", "My mail"]) {
     await expect(page.getByRole("link", { name: new RegExp(`^${choice}`) })).toBeVisible();
   }
@@ -203,7 +203,7 @@ test("a new plan with a stay: send a box, see when and why, copy the label, add 
 
   // --- Where and when: the stay's address and the day she arrives are already filled in.
   await expect(heading(page, "Where should the box be waiting?")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Step 2 of 3" })).toContainText("Where and when");
+  await expect(page.getByRole("list", { name: "Step 2 of 3" })).toContainText("Where");
   const here = region(page, "Here’s the plan");
   await expect(here.getByText("Lakefront Family House")).toBeVisible();
   await expect(here.getByText(new RegExp(STREET))).toBeVisible();
@@ -248,7 +248,7 @@ test("a new plan with a stay: send a box, see when and why, copy the label, add 
   await page.getByRole("link", { name: "Get the label" }).click();
 
   await expect(heading(page, "Here’s what to write on the box.")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Step 3 of 3" })).toContainText("Get the label");
+  await expect(page.getByRole("list", { name: "Step 3 of 3" })).toContainText("Label");
   const label = region(page, "The label");
   await expect(label.getByRole("blockquote", { name: "The label" })).toContainText("Lydia Hartley");
   await expect(label.getByRole("blockquote", { name: "The label" })).toContainText(STREET);
@@ -305,25 +305,23 @@ test("a new plan with a stay: send a box, see when and why, copy the label, add 
   expect(trouble).toEqual([]);
 });
 
-test("the example plan: the box that is on its way reads correctly", async ({ page, context }) => {
+test("the example plan: the box that is on its way reads correctly", async ({ page, context, baseURL }) => {
   test.setTimeout(120_000);
   const trouble = watch(page);
   await stubOutside(context);
   await signUpFreshAccount(page);
   const plan = await examplePlan(page);
 
-  // The trip's tile and the tool say the same thing.
+  // The trip's tile and the tool say the same thing. A box on its way is settled, so the tile
+  // says only that; the day it lands is the tool's to say.
   await page.goto(plan);
-  const tile = tileOf(page);
-  await expect(tile).toContainText(/1 box on its way, arrives [A-Z][a-z]{2}\s\d{1,2}/);
-  const lands = (plain(await tile.innerText()).match(/arrives ([A-Z][a-z]{2} \d{1,2})/) ?? [])[1];
+  await expect(tileOf(page)).toContainText("1 box on its way");
 
   await open(page, `${plan}/send-ahead`);
   await expect(heading(page, "The box is on its way.")).toBeVisible();
   // A box on its way is settled, so it is no longer one of the trip's things left: the screen
   // says it in its own words, and the day it lands is in "When it lands".
   await expect(page.getByText("It should arrive", { exact: true })).toBeVisible();
-  expect(lands).toMatch(/^[A-Z][a-z]{2} \d{1,2}$/);
   // A thing that is settled in the flow has no step line.
   await expect(page.getByRole("list", { name: /^Step/ })).toHaveCount(0);
 
@@ -333,7 +331,19 @@ test("the example plan: the box that is on its way reads correctly", async ({ pa
   const landing = region(page, "When it lands");
   await expect(landing.getByText("It should arrive")).toBeVisible();
   await expect(landing.getByText("At Lakeside house")).toBeVisible();
-  await expect(landing.locator("b").first()).toHaveText(lands);
+  await expect(landing.locator("b").first()).toHaveText(/^[A-Z][a-z]{2}\s\d{1,2}$/);
+  const lands = plain(await landing.locator("b").first().innerText());
+
+  // Past its day and still on its way, it is never "due" or "overdue": the same words the trip
+  // and Heads up use (decision 4). Looked at 26 days from now, then back to today.
+  const later = new Date(Date.now() + 26 * 86_400_000);
+  await context.addCookies([{ name: "etoile_now", value: encodeURIComponent(later.toISOString()), url: baseURL ?? "http://localhost:3000" }]);
+  await open(page, `${plan}/send-ahead`);
+  await expect(region(page, "When it lands").getByText("It should have arrived", { exact: true })).toBeVisible();
+  await expect(page.getByText(/\b(was due|overdue)\b/i)).toHaveCount(0);
+  await context.clearCookies({ name: "etoile_now" });
+  await open(page, `${plan}/send-ahead`);
+  await expect(page.getByText("It should arrive", { exact: true })).toBeVisible();
 
   await expect(standing(page, "On its way")).toHaveAttribute("aria-pressed", "true");
   for (const other of ["Planned", "Waiting for you", "A problem"]) await expect(standing(page, other)).toHaveAttribute("aria-pressed", "false");

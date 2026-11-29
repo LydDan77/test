@@ -543,6 +543,45 @@ describe("rides", () => {
     expect(things(ride({}, { rideType: "personal_pickup", toPlace: undefined }))[0]).toMatchObject({ sentence: "Find a driver for the ride.", actionLabel: "Pick a driver" });
     expect(things(ride({ status: "booked" }))).toEqual([]);
   });
+
+  // Finding F37: the To-do screen showed "Arrange airport pickups" as "Settled in Rides" while
+  // the trip still counted it among the things left.
+  it("counts the starting to-do 'Arrange airport pickups' as done once Rides has everyone covered, ticked or not", () => {
+    const pickups = makeTask(t.plan.id, "Arrange airport pickups", { essential: true, source: "template", ruleKey: "template:airport-pickups", dueDate: "2026-12-12" });
+    const bookings = [...flights, t.stay, t.car];
+    const open = [arrivalFor(t.seattle, flights[0], { rideNeed: "rental_car" }), arrivalFor(t.portland, flights[1], { rideNeed: "needs_ride" }), ...leaving];
+    const driven = [arrivalFor(t.seattle, flights[0], { rideNeed: "rental_car" }), arrivalFor(t.portland, flights[1], { rideNeed: "driver_assigned", driverPersonId: t.mark.id }), ...leaving];
+    const todos = (data: PlanData) => computeReadiness(data, tripConfig, early).thingsLeft.filter((x) => x.kind === "task").map((x) => x.sentence);
+    const tasksRow = (data: PlanData) => computeReadiness(data, tripConfig, early).breakdown.find((row) => row.component === "tasks");
+
+    // Someone still lands with no ride: the to-do stands.
+    const before = t.data({ bookings, arrivals: open, tasks: [pickups] });
+    expect(tile(before, tripConfig, early, "rides")[2]).toBe("needs_you");
+    expect(todos(before)).toEqual(["Arrange airport pickups."]);
+
+    // A driver is named: Rides shows a tick, and the to-do is no longer a thing left.
+    const after = t.data({ bookings, arrivals: driven, tasks: [pickups] });
+    expect(tile(after, tripConfig, early, "rides")[2]).toBe("done");
+    expect(todos(after)).toEqual([]);
+    expect(tasksRow(after)).toMatchObject({ credit: 1, state: "1 of 1 essential to-dos done" });
+    expect(computeReadiness(after, tripConfig, early).headline).toBe(computeReadiness(t.data({ bookings, arrivals: driven }), tripConfig, early).headline);
+
+    // Only the plan's own starting to-do: one she wrote herself in the same words is hers to tick.
+    const hers = makeTask(t.plan.id, "Arrange airport pickups", { essential: true, source: "user" });
+    expect(todos(t.data({ bookings, arrivals: driven, tasks: [hers] }))).toEqual(["Arrange airport pickups."]);
+    // And not while Rides is out of the plan: nothing there says the pickups are arranged.
+    const without = { ...after, plan: { ...after.plan, kindsNotNeeded: ["ride" as const] } };
+    expect(todos(without)).toEqual(["Arrange airport pickups."]);
+  });
+
+  it("counts 'Note the project code' as done once the plan has a code", () => {
+    const code = makeTask(t.plan.id, "Note the project code", { essential: true, source: "template", ruleKey: "template:project-code", dueDate: "2026-12-12" });
+    const data = t.data({ bookings: [...flights, t.stay, t.car], arrivals: [...t.ownCar(t.seattle), ...t.ownCar(t.portland)], tasks: [code] });
+    const todos = (plan: Partial<PlanData["plan"]>) => computeReadiness({ ...data, plan: { ...data.plan, ...plan } }, tripConfig, early).thingsLeft.filter((x) => x.kind === "task").map((x) => x.sentence);
+    expect(todos({ projectCode: null })).toEqual(["Note the project code."]);
+    expect(todos({ projectCode: "   " })).toEqual(["Note the project code."]);
+    expect(todos({ projectCode: "ACME-2027" })).toEqual([]);
+  });
 });
 
 describe("food and send ahead", () => {

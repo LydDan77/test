@@ -18,7 +18,7 @@ describe("after the landing", () => {
   it("offers the ride, the car, the stay and dinner before the trip", () => {
     expect(sentences("2027-03-10")).toEqual([
       "You land at MCO on Sat Mar 20 at 4:10 PM. Plan a ride for 4:40 PM.",
-      "Your flight home leaves MCO on Sat Mar 27 at 10:30 AM. Plan a ride to the airport for 7:45 AM.",
+      "Your flight home leaves MCO on Sat Mar 27 at 10:30 AM. Plan a ride to the airport for 7:40 AM.",
       "Pick up the car at MCO on Sat Mar 20 at 5:00 PM, once you have your bags.",
       "Look for a place to stay from Sat Mar 20 to Sat Mar 27, the same days as your flights.",
       "Have dinner or groceries waiting on Sat Mar 20. You should be in by about 6:30 PM.",
@@ -29,7 +29,7 @@ describe("after the landing", () => {
 
   it("three days in, only what is still ahead: the ride to the airport and the check-in for the flight home", () => {
     expect(sentences("2027-03-23")).toEqual([
-      "Your flight home leaves MCO on Sat Mar 27 at 10:30 AM. Plan a ride to the airport for 7:45 AM.",
+      "Your flight home leaves MCO on Sat Mar 27 at 10:30 AM. Plan a ride to the airport for 7:40 AM.",
       "Check in for AS 1055 from Fri Mar 26 at 10:30 AM, 24 hours before it leaves.",
     ]);
   });

@@ -11,7 +11,9 @@
 # never start a second `next dev` by hand, and never open ./.data from another process.
 #
 # "Healthy" means GET /api/health answers 200 with "app":"etoile", which also means the local
-# database is open and migrated. The server's output goes to .dev.log.
+# database is open and migrated. The server's output goes to .dev.log. When a new server is
+# started, what the one before it wrote is kept (the script says where): read it to learn why
+# that one ended.
 #
 # It never stops or restarts a server that is running unless you pass --stop or --restart: a
 # server that is slow to answer (a long compile, a busy machine) is everybody's server.
@@ -106,6 +108,8 @@ LOCK_HELD=0
 LOCK_NAME="${TMPDIR:-/tmp}/etoile-dev-ensure-$(printf '%s' "$ROOT" | cksum | cut -d' ' -f1)"
 LOCK_FILE="$LOCK_NAME.lock"
 TAKEOVER="$LOCK_NAME.takeover"
+# What the server before this one wrote, kept when a new one is started (see start_server).
+PREVIOUS_LOG="$LOCK_NAME.previous.log"
 USE_FLOCK=0
 if [ "${DEV_ENSURE_NO_FLOCK:-}" != 1 ] && command -v flock >/dev/null 2>&1; then USE_FLOCK=1; fi
 
@@ -211,9 +215,31 @@ use_outbound_proxy() {
   say "outbound requests go through this machine's proxy (NODE_USE_ENV_PROXY=1)"
 }
 
+# Pages served in development stay off Next's live-reload channel unless the server is started
+# with ETOILE_LIVE_RELOAD=on (the root layout reads it: src/components/shell/live-reload-script.ts).
+#
+# This server is shared: several people edit files while their scripts drive pages on it. With
+# live reload on, every open page reloads when anyone's compile lands, and in this version of
+# Next.js a page can be told to reload for ever (a few times a second, each a full render).
+# Nobody here watches a page update as they type; a page shows an edit when it is next loaded.
+say_live_reload() {
+  if [ "${ETOILE_LIVE_RELOAD:-}" = on ]; then
+    say "live reload is ON for this server (ETOILE_LIVE_RELOAD=on): every open page reloads when a compile lands"
+  else
+    say "live reload is off: reload a page to see an edit (ETOILE_LIVE_RELOAD=on scripts/dev-ensure.sh --restart to change that)"
+  fi
+}
+
 start_server() {
+  # The server that was here before ended somehow (it ran out of memory, it crashed, someone
+  # stopped it), and its last lines say how. Keep them, outside the checkout, before the log
+  # starts again.
+  if [ -s "$LOG" ]; then
+    cp -f "$LOG" "$PREVIOUS_LOG" 2>/dev/null && say "the last server's output is kept at $PREVIOUS_LOG"
+  fi
   : > "$LOG"
   use_outbound_proxy
+  say_live_reload
   say "starting the development server on port $PORT (log: .dev.log)"
   # Its own session (setsid) so it outlives this script and the terminal that ran it.
   # "9>&-": the server must not inherit the lock file, or it would hold the lock for as long as

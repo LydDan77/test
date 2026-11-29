@@ -21,12 +21,14 @@ const MOMENT = "2026-11-26T20:41:00Z";
 const LONDON = { kind: "city", name: "London", region: "England", countryCode: "GB", lat: 51.50853, lon: -0.12574, tz: "Europe/London" };
 const TOKYO = { kind: "city", name: "Tokyo", region: "Tokyo", countryCode: "JP", lat: 35.6895, lon: 139.69171, tz: "Asia/Tokyo" };
 const DENVER = { kind: "city", name: "Denver", region: "Colorado", countryCode: "US", lat: 39.73915, lon: -104.9847, tz: "America/Denver" };
+const KOLKATA = { kind: "city", name: "Kolkata", region: "West Bengal", countryCode: "IN", lat: 22.56263, lon: 88.36304, tz: "Asia/Kolkata" };
+const CHICAGO = { kind: "city", name: "Chicago", region: "Illinois", countryCode: "US", lat: 41.85003, lon: -87.65005, tz: "America/Chicago" };
 
-/** Answers the place lookups: London, Tokyo and Denver by the start of their names, nothing else. */
+/** Answers the place lookups: London, Tokyo, Denver, Kolkata and Chicago by the start of their names, nothing else. */
 async function answerPlaces(page: Page): Promise<void> {
   await page.route("**/api/places?**", async (route) => {
     const query = (new URL(route.request().url()).searchParams.get("q") ?? "").trim().toLowerCase();
-    const found = [LONDON, TOKYO, DENVER].filter((place) => query.length >= 2 && place.name.toLowerCase().startsWith(query));
+    const found = [LONDON, TOKYO, DENVER, KOLKATA, CHICAGO].filter((place) => query.length >= 2 && place.name.toLowerCase().startsWith(query));
     await route.fulfill({
       json: { ok: true, stale: false, unavailable: false, source: "test", results: found.map((place) => ({ place, label: `${place.name}, ${place.region}`, detail: place.region })) },
     });
@@ -57,15 +59,21 @@ const placeNames = (page: Page) => places(page).getByRole("listitem").evaluateAl
 /** Waits until the clocks stand in this order, home first. */
 const expectPlaces = (page: Page, names: string[]) => expect.poll(() => placeNames(page)).toEqual(names);
 
-/** Adds a place on the world-clock screen: type the start of its name, press its row. */
+/**
+ * Adds a place on the world-clock screen: type the start of its name, choose its row. The
+ * field is the same place field as everywhere else in the app: a combobox (finding A17).
+ */
 async function addPlace(page: Page, name: string, difference: string): Promise<void> {
-  await page.getByRole("textbox", { name: "Add a place" }).fill(name.slice(0, 3));
-  const row = page.getByRole("list", { name: "Places that match" }).getByRole("button", { name: new RegExp(name) });
+  const field = page.getByRole("combobox", { name: "Add a place" });
+  await field.fill(name.slice(0, 3));
+  const row = page.getByRole("option", { name: new RegExp(name) });
   // Each match says how far it is from home before it is added.
   await expect(row).toContainText(difference);
   await row.click();
   await expect(page.getByText(`${name} is on your clocks now.`)).toBeVisible();
   await expect(place(page, name)).toBeVisible();
+  // The field is empty again, ready for the next place.
+  await expect(page.getByRole("combobox", { name: "Add a place" })).toHaveValue("");
 }
 
 test("the world clock: London and Tokyo, each with the 12-hour time and four 24-hour digits beneath, Tomorrow where it applies, and nothing moves when the minute turns", async ({ page, context, baseURL }) => {
@@ -90,12 +98,40 @@ test("the world clock: London and Tokyo, each with the 12-hour time and four 24-
   // Home is first, marked as home, with both times; the example trip's place says why it is there.
   await expectPlaces(page, ["Chicago", "Orlando"]);
   await expect(clockOf(place(page, "Chicago"))).toHaveAccessibleName(/^Chicago, home: 2:41 PM, 1441 in 24-hour time\./);
-  await expect(place(page, "Orlando")).toContainText(/All 9 of you, Dec \d+/);
+  // (who is there is the Home view's own line: the example says that it is the example)
+  await expect(place(page, "Orlando")).toContainText(/The example trip, Dec \d+|All 9 of you, Dec \d+/);
   await expect(place(page, "Orlando")).toContainText("Here for Hartley Family Christmas, and for a week after.");
   await expect(place(page, "Orlando").getByText("+1 hr", { exact: true })).toBeVisible();
 
+  // The screen opens on her places, with "Add a place" within reach: the field comes before the
+  // first clock, and the way to reorder or remove is the last thing, quiet (finding D24).
+  const top = async (target: Locator) => (await target.boundingBox())!.y;
+  expect(await top(page.getByRole("combobox", { name: "Add a place" }))).toBeLessThan(await top(place(page, "Chicago")));
+  await expect(page.getByRole("button", { name: /^Remove a place$/ })).toBeVisible();
+  expect(await top(page.getByRole("button", { name: "Remove a place" }))).toBeGreaterThan(await top(place(page, "Orlando")));
+
   await addPlace(page, "London", "+6 hrs");
   await addPlace(page, "Tokyo", "+15 hrs");
+  await expectPlaces(page, ["Chicago", "Orlando", "London", "Tokyo"]);
+  // With more than one place the button is "Change the order", still at the foot.
+  await expect(page.getByRole("button", { name: "Change the order", exact: true })).toBeVisible();
+  expect(await top(page.getByRole("button", { name: "Change the order", exact: true }))).toBeGreaterThan(await top(place(page, "Tokyo")));
+
+  // The field is a combobox, like every other place field: arrows move, Enter chooses (finding A17).
+  const add = page.getByRole("combobox", { name: "Add a place" });
+  await add.fill("Kol");
+  // A place half an hour off the hour says hours and minutes, never a decimal (finding T37).
+  await expect(page.getByRole("option", { name: /Kolkata/ })).toContainText("West Bengal · +11 hrs 30 min");
+  await add.press("ArrowDown");
+  await add.press("Enter");
+  await expect(page.getByText("Kolkata is on your clocks now.")).toBeVisible();
+  await expect(place(page, "Kolkata").getByText("+11 hrs 30 min", { exact: true })).toBeVisible();
+  await expect(page.getByText(/\d\.\d+ hrs/)).toHaveCount(0);
+  // Taken off again by the way at the foot, so the rest of this walk has the four it expects.
+  await page.getByRole("button", { name: "Change the order", exact: true }).click();
+  await page.getByRole("button", { name: "Remove Kolkata" }).click();
+  await expect(page.getByText("Kolkata is off your clocks.")).toBeVisible();
+  await page.getByRole("button", { name: "Back to the clocks" }).click();
   await expectPlaces(page, ["Chicago", "Orlando", "London", "Tokyo"]);
 
   // London: 8:41 PM over 2041, six hours ahead, the same day.
@@ -130,7 +166,9 @@ test("the world clock: London and Tokyo, each with the 12-hour time and four 24-
   }
 
   // Who is there: Change asks one question with three answers.
-  await london.getByRole("button", { name: "Change who’s there" }).click();
+  // Every row has a Change: each says which place it is for (finding T40).
+  await expect(page.getByRole("button", { name: "Change who’s there", exact: true })).toHaveCount(0);
+  await london.getByRole("button", { name: "Change who’s there in London" }).click();
   const sheet = page.getByRole("dialog", { name: "Why is London on your clocks?" });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole("button", { name: /^Someone’s there/ })).toBeFocused();
@@ -147,10 +185,10 @@ test("the world clock: London and Tokyo, each with the 12-hour time and four 24-
   await expect(london.getByRole("status")).toHaveText("Saved. The London clock now says Megan · until June.");
   await expect(clockOf(london)).toHaveAccessibleName(/^London: 8:41 PM, 2041 in 24-hour time\. Megan · until June\./);
   // The sheet gives the focus back to the button that opened it.
-  await expect(london.getByRole("button", { name: "Change who’s there" })).toBeFocused();
+  await expect(london.getByRole("button", { name: "Change who’s there in London" })).toBeFocused();
 
   // A plan's place can be kept after the trip: "Just keep it".
-  await place(page, "Orlando").getByRole("button", { name: "Change who’s there" }).click();
+  await place(page, "Orlando").getByRole("button", { name: "Change who’s there in Orlando" }).click();
   const why = page.getByRole("dialog", { name: "Why is Orlando on your clocks?" });
   await expect(why.getByText(/Right now it is here for Hartley Family Christmas/)).toBeVisible();
   await expect(why.getByRole("button", { name: /^A trip of mine/ })).toContainText("Hartley Family Christmas. It leaves a week after the trip");
@@ -158,7 +196,7 @@ test("the world clock: London and Tokyo, each with the 12-hour time and four 24-
   await expect(place(page, "Orlando").getByRole("status")).toHaveText("Saved. Orlando stays until you remove it.");
   await expect(place(page, "Orlando")).not.toContainText("for a week after");
   // And tied to the trip again: "A trip of mine" knows which trip goes there.
-  await place(page, "Orlando").getByRole("button", { name: "Change who’s there" }).click();
+  await place(page, "Orlando").getByRole("button", { name: "Change who’s there in Orlando" }).click();
   await expect(why.getByText("Right now it is a place you keep.")).toBeVisible();
   await why.getByRole("button", { name: /^A trip of mine/ }).click();
   await expect(place(page, "Orlando").getByRole("status")).toHaveText("Saved. Orlando is here for Hartley Family Christmas, and leaves a week after it.");
@@ -204,7 +242,7 @@ test("putting the places in order and removing one, by keyboard alone", async ({
   await addPlace(page, "Tokyo", "+15 hrs");
 
   // One button turns the clocks into rows, and stays under the keyboard as it does.
-  await page.getByRole("button", { name: "Change the order or remove a place" }).focus();
+  await page.getByRole("button", { name: "Change the order", exact: true }).focus();
   await page.keyboard.press("Enter");
   const rows = page.getByRole("list", { name: "Your places, in order" });
   await expect(rows).toBeVisible();
@@ -270,11 +308,16 @@ test("her home city: the home clock, and every other clock's difference from hom
   await expect(clockOf(place(page, "Chicago"))).toHaveAccessibleName(/^Chicago, home: 2:41 PM, 1441/);
   await expect(place(page, "Orlando").getByText("+1 hr", { exact: true })).toBeVisible();
 
-  // Change, on the home clock's row, goes to the one question about home.
-  await place(page, "Chicago").getByRole("link", { name: "Change home" }).click();
+  // Her home is only a guess from her phone's clock so far: her own clock asks, and "Change"
+  // under it goes to the one question about home, with the guess typed in and its matches open.
+  await expect(clockOf(place(page, "Chicago"))).toHaveAccessibleName(/Is this home\?$/);
+  await expect(place(page, "Chicago").getByRole("heading", { name: "Is Chicago home?" })).toBeVisible();
+  await place(page, "Chicago").getByRole("link", { name: "Change your home city" }).click();
   await expect(page).toHaveURL(/\/you\/home$/);
   await expect(page.getByRole("heading", { level: 1, name: "Where’s home?" })).toBeVisible();
-  // Saving nothing is a mistake said under the field.
+  await expect(page.getByRole("combobox", { name: "Home city" })).toHaveValue("Chicago");
+  await expect(page.getByRole("option", { name: /Chicago/ })).toBeVisible();
+  // Typed words are not a place: saving before choosing is a mistake said under the field.
   await page.getByRole("button", { name: "Save my home city" }).click();
   await expect(page.getByText("Choose your home city from the list.")).toBeVisible();
   await page.getByRole("combobox", { name: "Home city" }).fill("Den");
@@ -382,7 +425,7 @@ test("You: 24-hour time everywhere changes Home's clocks; the theme survives a r
   await expect(theme.getByRole("button", { name: /^Match my phone/ })).toHaveAttribute("aria-pressed", "true");
   await theme.getByRole("button", { name: /^Dark/ }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("region", { name: "Light or dark" }).getByRole("status")).toHaveText("Saved. It stays dark.");
+  await expect(page.getByRole("region", { name: "Light or dark" }).getByRole("status").first()).toHaveText("Saved. It stays dark.");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(theme.getByRole("button", { name: /^Dark/ })).toHaveAttribute("aria-pressed", "true");
@@ -416,7 +459,7 @@ test("You: 24-hour time everywhere changes Home's clocks; the theme survives a r
   expect(heard, heard.join("\n")).toEqual([]);
 
   // Sign out: a soft button at the foot of the screen.
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect.poll(() => hasSessionCookie(page)).toBe(false);
   await expect(page).toHaveURL(/\/$/);
   // And You asks her to sign in again.
@@ -476,7 +519,7 @@ test("a change that cannot be stored says so beside the control, and the control
   await page.route("**/*", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
 
   // The order: the row moves under her thumb, then goes back, and a sentence says why.
-  await page.getByRole("button", { name: "Change the order or remove a place" }).click();
+  await page.getByRole("button", { name: "Change the order", exact: true }).click();
   const rows = page.getByRole("list", { name: "Your places, in order" });
   await page.getByRole("button", { name: "Move Orlando down" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "We couldn’t save that just now. Nothing changed. Try again in a moment." })).toBeVisible();
@@ -489,4 +532,138 @@ test("a change that cannot be stored says so beside the control, and the control
   await expect(news.getByRole("alert")).toHaveText("We couldn’t save that just now. Nothing changed. Try again in a moment.");
   await expect(news.getByRole("switch", { name: /^Skift/ })).toBeChecked();
   await expect(news.getByRole("status")).toHaveText("");
+});
+
+test("her home is asked, never assumed: her own clock asks once, Yes makes it home, and the clock then has its weather line", async ({ page, context, baseURL }) => {
+  test.setTimeout(150_000);
+  await signUpFreshAccount(page, "Lydia Hartley");
+  await answerPlaces(page);
+  await serverSays(context, MOMENT, baseURL!);
+  await page.clock.setFixedTime(new Date(MOMENT));
+
+  // Home: her own clock is never the empty one. While home is a guess it asks; under the
+  // clocks, on paper, the question with its two answers (decision 12, finding D9).
+  await page.goto("/");
+  const onHome = page.getByRole("region", { name: "World clock" });
+  await expect(onHome.getByRole("link", { name: /^Chicago, home: 2:41 PM, 1441 in 24-hour time\. Is this home\?$/ })).toBeVisible();
+  await expect(onHome.getByRole("heading", { name: "Is Chicago home?" })).toBeVisible();
+  await expect(onHome.getByRole("link", { name: "Change your home city" })).toHaveAttribute("href", "/you/home");
+  // You says it is a guess, too.
+  await page.goto("/you");
+  await expect(page.getByRole("region", { name: "About you" })).toContainText("Chicago, as a guess");
+
+  // Yes: the city is looked up and saved as her home. (When the place service cannot find it
+  // for certain she lands on "Where's home?" with the guess typed in, and chooses it there.)
+  await page.goto("/");
+  await onHome.getByRole("button", { name: "Yes, Chicago is home" }).click();
+  await expect
+    .poll(async () => (new URL(page.url()).pathname === "/you/home" ? "asked" : (await onHome.getByRole("heading", { name: "Is Chicago home?" }).count()) === 0 ? "saved" : "waiting"), { timeout: 30_000 })
+    .not.toBe("waiting");
+  if (new URL(page.url()).pathname === "/you/home") {
+    await expect(page.getByRole("combobox", { name: "Home city" })).toHaveValue("Chicago");
+    await page.getByRole("option", { name: /Chicago/ }).click();
+    await page.getByRole("button", { name: "Save my home city" }).click();
+    await expect(page).toHaveURL(/\/you\?saved=home$/);
+    await page.goto("/");
+  }
+
+  // Her home is known now: the question is gone for good, and her clock says she is here.
+  await expect(onHome.getByRole("heading", { name: "Is Chicago home?" })).toHaveCount(0);
+  await expect(onHome.getByRole("link", { name: /^Chicago, home: 2:41 PM, 1441 in 24-hour time\. You’re here\./ })).toBeVisible();
+  await page.goto("/you");
+  const about = page.getByRole("region", { name: "About you" });
+  await expect(about).toContainText("Chicago, Illinois");
+  await expect(about).not.toContainText("as a guess");
+  await expect(about).toContainText("(ORD)");
+  // On the world clock her row is the plain one again, with its Change.
+  await page.goto("/clocks");
+  await expect(place(page, "Chicago").getByRole("heading", { name: "Is Chicago home?" })).toHaveCount(0);
+  await expect(place(page, "Chicago").getByRole("link", { name: "Change your home city" })).toHaveAttribute("href", "/you/home");
+  await expect(place(page, "Chicago")).toContainText("You’re here");
+});
+
+test("You: she can change her password, keep the sky still, and sign out everywhere", async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  const heard = complaints(page);
+  const account = await signUpFreshAccount(page, "Lydia Hartley");
+  const NEW_PASSWORD = "three quiet lanterns drifting";
+
+  // A second device, signed in to the same account.
+  const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const phone = await other.newPage();
+  await phone.goto("/sign-in");
+  await submitSignIn(phone, account);
+  await expect.poll(() => hasSessionCookie(phone)).toBe(true);
+
+  await page.goto("/you");
+  const mine = page.getByRole("region", { name: "Your account" });
+
+  // Keep the sky still: one switch beside light or dark, applied at once and kept on this device (finding A24).
+  const look = page.getByRole("region", { name: "Light or dark" });
+  await expect(page.locator("html")).toHaveClass(/\bmotion\b/);
+  await look.getByText("Keep the sky still", { exact: true }).click();
+  await expect(page.locator("html")).not.toHaveClass(/\bmotion\b/);
+  await expect(look.getByRole("status").filter({ hasText: "Saved. The sky stays still on this device." })).toBeVisible();
+  await page.reload();
+  await expect(page.locator("html")).not.toHaveClass(/\bmotion\b/);
+  await expect(look.getByRole("switch", { name: /^Keep the sky still/ })).toBeChecked();
+  // Nothing on Home is moving either: no animation is running on a sky.
+  await page.goto("/");
+  await page.waitForLoadState("load");
+  expect(await page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === "running").length)).toBe(0);
+  await page.goto("/you");
+  await look.getByText("Keep the sky still", { exact: true }).click();
+  await expect(page.locator("html")).toHaveClass(/\bmotion\b/);
+
+  // Change my password (finding T35): the wrong current password is said under its field…
+  await mine.getByRole("button", { name: "Change my password" }).click();
+  const sheet = page.getByRole("dialog", { name: "Choose a new password." });
+  await expect(sheet).toBeVisible();
+  await sheet.getByLabel("The password you have now").fill("not her password");
+  await sheet.getByLabel("Your new password").fill(NEW_PASSWORD);
+  await sheet.getByRole("button", { name: "Change my password" }).click();
+  await expect(sheet.getByText("That is not your current password.")).toBeVisible();
+  // …a password that is too short is said under the other, and neither is ever sent back.
+  await expect(sheet.getByLabel("The password you have now")).toHaveValue("");
+  await sheet.getByLabel("The password you have now").fill(account.password);
+  await sheet.getByLabel("Your new password").fill("short");
+  await sheet.getByRole("button", { name: "Change my password" }).click();
+  await expect(sheet.getByText(/^Use at least \d+ characters\.$/)).toBeVisible();
+  // With both right it is changed, and said in words beside the button.
+  await sheet.getByLabel("The password you have now").fill(account.password);
+  await sheet.getByLabel("Your new password").fill(NEW_PASSWORD);
+  await sheet.getByRole("button", { name: "Change my password" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(mine.getByRole("status").filter({ hasText: "Saved. Your password is changed, and every other device is signed out." })).toBeVisible();
+  // This device stays signed in; the other one is out.
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Lydia Hartley" })).toBeVisible();
+  await phone.goto("/you");
+  await expect(phone).toHaveURL(/\/sign-in(\?next=%2Fyou)?$/);
+  // The old password no longer opens the account; the new one does. (The browser may still
+  // hold the cookie of the session that was ended: drop it, so the cookie says who is signed in.)
+  await other.clearCookies();
+  await phone.goto("/sign-in");
+  await submitSignIn(phone, account);
+  await expect.poll(() => hasSessionCookie(phone), { timeout: 4_000 }).toBe(false);
+  await phone.goto("/sign-in");
+  await submitSignIn(phone, { email: account.email, password: NEW_PASSWORD });
+  await expect.poll(() => hasSessionCookie(phone)).toBe(true);
+
+  expect(heard, heard.join("\n")).toEqual([]);
+
+  // Sign out everywhere: it asks first, and "Stay signed in" changes nothing.
+  await mine.getByRole("button", { name: "Sign out everywhere" }).click();
+  const ask = page.getByRole("dialog", { name: "Sign out on every device?" });
+  await expect(ask).toContainText("this one too");
+  await ask.getByRole("button", { name: "Stay signed in" }).click();
+  await expect(ask).toBeHidden();
+  expect(await hasSessionCookie(page)).toBe(true);
+  // Yes: this device is signed out, and so is the other.
+  await mine.getByRole("button", { name: "Sign out everywhere" }).click();
+  await ask.getByRole("button", { name: "Yes, sign out everywhere" }).click();
+  await expect.poll(() => hasSessionCookie(page)).toBe(false);
+  await phone.goto("/you");
+  await expect(phone).toHaveURL(/\/sign-in(\?next=%2Fyou)?$/);
+  await other.close();
 });

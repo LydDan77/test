@@ -8,14 +8,18 @@ import { tidy } from "./text";
 // nothing a person does with one); each is built from parts that are. See them all, in every
 // state, at /dev/kit/heads-up.
 //
-//   <LevelMark>     how much a note matters: a word plus a shape, never a colour
-//   <NoteFoot>      the one quiet line at the foot of a note's card, under a hairline
-//   <QuietAction>   a thing to press in that line: "Why am I seeing this?", "Done", "Undo"
 //   <PutAwayStrip>  what stands where a note was, right after it was put away, with its Undo
+//   <QuietAction>   a quiet thing to press in that strip: "Undo", "Stop weather notes"
+//
+// A note's card itself is <ItemCard> with one round tick in its corner (`corner`), which puts
+// the note away. After the first review a card carries no level of its own and no foot line
+// (findings D8 and D15): its group's heading says what it is ("Today", "Needs you", "Also left
+// to do", "Good to know"), and the two quiet lines say why she sees it and where it came from.
+// <LevelMark>, <LevelShape> and <NoteFoot> are kept for the gallery, and for a screen that has
+// to name a level in words; the Heads up screen no longer uses them.
 //
 // Heads up is deliberately the plainest screen: a list she reads when something might be
-// wrong. So nothing here is filled, nothing is gold and nothing is red; a note that matters
-// more says so with a heavier shape and a plain word.
+// wrong. So nothing here is filled, nothing is gold and nothing is red.
 
 /**
  * The three levels, as shapes. A diamond, so that it is never mistaken for a status (a status

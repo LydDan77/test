@@ -365,7 +365,8 @@ function travellers(personIds: readonly string[], look: Lookup): string {
   const on = new Set(personIds);
   const expected = people.filter(isExpected);
   if (expected.length > 1 && expected.every((person) => on.has(person.id))) return "Everyone";
-  const mine = people.filter((person) => on.has(person.id));
+  // Someone who has said no is not named on a flight they were booked on (finding F4).
+  const mine = expected.filter((person) => on.has(person.id));
   if (mine.length === 0) return "Someone";
   const shown = firstNames(people);
   const firstOf = (person: (typeof people)[number]) => curly(shown[people.indexOf(person)]);

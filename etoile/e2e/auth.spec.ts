@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import {
   authForm,
   authFormAlert,
@@ -120,7 +120,7 @@ test("sign up, land on Home, sign out, sign in again; a wrong password is refuse
 
   // Sign out with the real button (it lives under You): back to the landing page, cookie gone from the browser.
   await page.goto("/you");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   await expect(page).toHaveURL("/");
   await expect(homeHeading(page)).toHaveCount(0);
@@ -403,7 +403,7 @@ test("the shared steps survive a restyle of the auth form", async ({ page }) => 
   await submitSignIn(page, account);
   await expect(homeHeading(page)).toBeVisible();
   await page.evaluate(() => document.querySelectorAll("form").forEach((form) => form.remove()));
-  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toHaveCount(0);
   await signOut(page);
   expect(await hasSessionCookie(page)).toBe(false);
   await page.goto("/");
@@ -515,13 +515,14 @@ test("the tabs reach every page of the signed-in app, on a phone and on a wide s
     await expect(nav.getByRole("link", { name: tab, exact: true })).toHaveAttribute("aria-current", "page");
   }
   // Everything that says "needs you" counts the same set: the number on the tab and the
-  // sentence on the page agree. (A new account starts with the example plan, so there is
-  // usually one; the count itself belongs to the Home feature.)
+  // sentence on the page agree. (A new account starts with the example plan, which never
+  // counts as hers, so there is usually none; the count itself belongs to the Home feature.)
   await page.goto("/heads-up");
   await expect(page.getByRole("heading", { name: "Heads up", level: 1 })).toBeVisible();
   // The page's sentence and the tab's badge each stream in on their own, so neither is read
   // once and trusted: the sentence is waited for, then the badge is expected to agree with it.
-  const sentence = page.locator("main p").filter({ hasText: /^(Nothing needs you right now\.|Just one thing needs you\.|\w+ things need you\.)/ });
+  // (While the example is her only plan nothing is hers yet: "Nothing of your own needs you yet." Decision 1.)
+  const sentence = page.locator("main p").filter({ hasText: /^(Nothing needs you right now\.|Nothing of your own needs you yet\.|Just one thing needs you\.|\w+ things need you\.)/ });
   await expect(sentence).toBeVisible();
   const said = (await sentence.innerText()).trim();
   const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
@@ -565,7 +566,7 @@ test("under You: light or dark can be chosen, and Sign out signs out", async ({ 
   await theme.getByRole("button", { name: /^Match my phone/ }).click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme");
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   expect(await hasSessionCookie(page)).toBe(false);

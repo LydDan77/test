@@ -9,11 +9,13 @@ import {
   kindTitle,
   kindValue,
   leftSentence,
+  litStar,
   losingSentence,
   pageName,
   replyMark,
   rowWhere,
   sayName,
+  todaySentence,
   shownFirst,
   tileMark,
   tileWords,
@@ -87,6 +89,9 @@ describe("what is left", () => {
   it("says one sentence under the count", () => {
     expect(leftSentence({ ...family, title: "Christmas" }, { count: 3, needsYouNow: 3 })).toBe("Do these and Christmas is all set.");
     expect(leftSentence({ ...family, title: "Christmas" }, { count: 1, needsYouNow: 1 })).toBe("Do this and Christmas is all set.");
+    // "Do these" counts what she can do now, not what is only waiting on a date (finding D12).
+    expect(leftSentence({ ...family, title: "Christmas" }, { count: 3, needsYouNow: 1 })).toBe("Do this and Christmas is all set.");
+    expect(leftSentence({ ...family, title: "Christmas" }, { count: 3, needsYouNow: 2 })).toBe("Do these and Christmas is all set.");
     expect(leftSentence({ ...trip, title: "Trip to Lisbon" }, { count: 2, needsYouNow: 0 })).toBe("Nothing needs you right now. These are on their way.");
     expect(leftSentence({ ...workEvent, title: "Q1 Sales Kickoff" }, { count: 0, needsYouNow: 0 })).toBe("Nothing left to do. Q1 Sales Kickoff is all set.");
     expect(leftSentence({ ...family, title: "Hartley Family Christmas" }, { count: 0, needsYouNow: 0 })).toBe("Nothing left to do. The get-together is all set.");
@@ -94,6 +99,29 @@ describe("what is left", () => {
 
   it("shows a short list whole and folds a long one after three", () => {
     expect([0, 1, 3, 4, 5, 9].map((count) => shownFirst(count))).toEqual([0, 1, 3, 4, 3, 3]);
+  });
+});
+
+describe("during the stay", () => {
+  it("opens with the day and what is on it (finding D7)", () => {
+    const day4 = { figure: "Day 4", words: "of 9" };
+    expect(todaySentence(day4, [{ title: "A day at the parks", key: true }])).toBe("Day 4 of 9. Today: A day at the parks.");
+    // The key moment is named, not just the first thing on the list.
+    expect(todaySentence(day4, [{ title: "Groceries arrive", key: false }, { title: "Christmas Eve dinner", key: true }])).toBe("Day 4 of 9. Today: Christmas Eve dinner.");
+    expect(todaySentence(day4, [{ title: "Pick up the car.", key: false }])).toBe("Day 4 of 9. Today: Pick up the car.");
+    expect(todaySentence(day4, [])).toBe("Day 4 of 9. Nothing is planned for today.");
+    // A plan of one day has no "Day 1 of 1".
+    expect(todaySentence({ figure: "Today", words: "" }, [{ title: "Grandma June's 80th", key: true }])).toBe("Today: Grandma June’s 80th.");
+  });
+});
+
+describe("a star carried back in the address", () => {
+  it("takes a star's id and nothing else", () => {
+    expect(litStar("car")).toBe("car");
+    expect(litStar("send-ahead")).toBe("send-ahead");
+    expect(litStar("food:abc123def456")).toBe("food:abc123def456");
+    expect(litStar(["car", "stay"])).toBe("car");
+    for (const junk of [undefined, "", " car", "<script>", "car?x=1", "a".repeat(80), "../etc"]) expect(litStar(junk)).toBeNull();
   });
 });
 
@@ -113,6 +141,22 @@ describe("tiles", () => {
     expect(tileWords({ state: "Needs you", note: null, tone: "needs_you", isNext: false })).toBe("Not started");
     expect(tileWords({ state: "7 of 9", note: "2 haven't replied", tone: "underway", isNext: false })).toBe("7 of 9, 2 haven’t replied");
   });
+
+  it("says one fact, short enough for two lines of a tile (finding D34)", () => {
+    const quiet = { tone: "underway" as const, isNext: false };
+    // Who's coming reads as the drawn tile does.
+    expect(tileWords({ ...quiet, tool: "people", state: "7 of 9", note: "2 have not replied" })).toBe("7 of 9 have replied");
+    expect(tileWords({ ...quiet, tool: "people", state: "1 of 2", note: "1 to add" })).toBe("1 of 2, 1 to add");
+    // A schedule says what it still needs; money says the total; a box says where it is.
+    expect(tileWords({ ...quiet, tool: "schedule", state: "5 things planned", note: "3 need a time or place" })).toBe("3 need a time");
+    expect(tileWords({ ...quiet, tool: "money", state: "$4,280 so far", note: "$1,858 left of $6,500" })).toBe("$4,280 so far");
+    expect(tileWords({ ...quiet, tool: "send-ahead", state: "1 box on its way, arrives Dec 21", note: null, tone: "done" })).toBe("1 box on its way");
+    expect(tileWords({ ...quiet, tool: "food", state: "2 deliveries set", note: "1 more planned", tone: "waiting" })).toBe("2 deliveries set");
+    // Short enough already: nothing is cut.
+    expect(tileWords({ ...quiet, tool: "stay", state: "Booked: Lakeside house", note: null, tone: "done" })).toBe("Booked: Lakeside house");
+    expect(tileWords({ ...quiet, tool: "flights", state: "All 9 booked", note: null, tone: "done" })).toBe("All 9 booked");
+    for (const words of ["7 of 9 have replied", "3 need a time", "$4,280 so far", "1 box on its way", "2 deliveries set"]) expect(words.length).toBeLessThanOrEqual(22);
+  });
 });
 
 describe("people", () => {
@@ -121,7 +165,8 @@ describe("people", () => {
     expect(replyMark("invited")).toMatchObject({ kind: "wait", words: "No reply yet" });
     expect(replyMark("no")).toMatchObject({ kind: "none", words: "Can’t make it" });
     expect(replyMark("maybe")).toMatchObject({ kind: "going", words: "Maybe" });
-    expect(replyMark("not_invited")).toMatchObject({ kind: "wait", words: "Not asked yet" });
+    // Short enough for three to stand side by side under their initials (finding D29).
+    expect(replyMark("not_invited")).toMatchObject({ kind: "wait", words: "Not asked" });
   });
 
   it("says how each person at work is getting there", () => {

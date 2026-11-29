@@ -14,6 +14,9 @@
 //   someone can't make it        one note for the household: "worth a look" while a ride or a
 //                                meal was counting on them, otherwise a note; for three days
 //                                when nothing was (decision 9, finding F4)
+//   what her guests told the     a reply typed under a name, to check ("worth a look"); a note
+//   page (finding F44)           someone left her; the answers to a question of her own. Each
+//                                stays until she puts it away, and comes back when there is more
 
 import { hasReplied, isExpected } from "@/lib/people";
 import { clockText, dayText, firstNames, listOf } from "@/lib/people/text";
@@ -21,6 +24,7 @@ import { whatDependedOnDeclined, type DeclinedDependency, type DeclinedParty } f
 import { diffDays, toEpochMs } from "@/lib/time";
 import { isMissingTravel, itemFromThing, severityForUrgency } from "./deadlines";
 import { appAction, planHref, planSource, type PlanFacts, type RuleItem } from "./types";
+import { clip } from "./words";
 
 export type PeopleInput = Pick<PlanFacts, "plan" | "data" | "now" | "today" | "phase" | "daysToStart" | "readiness" | "board"> & Partial<Pick<PlanFacts, "wording">>;
 
@@ -126,6 +130,9 @@ export function peopleRule(facts: PeopleInput): RuleItem[] {
     if (item) items.push(item);
   }
 
+  // P5 to P7: what her guests told the page (finding F44).
+  items.push(...fromGuests(facts));
+
   // P3: a guest marked themselves as landed in the last two hours.
   for (const row of facts.board.arrivals.rows) {
     if (row.status.value !== "landed" || !row.status.at) continue;
@@ -150,6 +157,108 @@ export function peopleRule(facts: PeopleInput): RuleItem[] {
     });
   }
 
+  return items;
+}
+
+/** A short stable name for a piece of text, so that a different note is a different item. */
+function textId(text: string): string {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) >>> 0;
+  return hash.toString(36);
+}
+
+/** The most notes from guests Heads up lists one by one; Who's coming has them all. */
+const GUEST_NOTES_SHOWN = 4;
+
+/**
+ * What her guests told the page, which she would otherwise have to go looking for (finding
+ * F44): a reply somebody typed under a name without that person's own link (P5, hers to
+ * check), a note a guest left her (P6), and the answers to a question of her own (P7). All
+ * three are on Who's coming under "From your guests"; the button goes there.
+ */
+function fromGuests(facts: PeopleInput): RuleItem[] {
+  const { plan, data, now } = facts;
+  const guests = data.people.filter((person) => person.role !== "organizer");
+  const href = planHref(plan.id, "people");
+  const items: RuleItem[] = [];
+
+  const unchecked = guests.filter((person) => person.needsHostConfirmation);
+  if (unchecked.length > 0) {
+    const one = unchecked.length === 1;
+    items.push({
+      ruleId: "P5",
+      subject: "replies-to-check",
+      category: "people",
+      severity: "caution",
+      // One more reply to check is worse: it comes back if she had put the note away.
+      bucket: { rank: unchecked.length, label: "replies to check" },
+      headline: one ? `${firstNames(unchecked)[0]}'s reply was typed on the page under their name.` : `${unchecked.length} replies were typed on the page under a name.`,
+      detail: one ? "It did not come from their own link. Check with them before you count on it." : "They did not come from those people's own links. Check with them before you count on it.",
+      explain: "Anyone who has the page's address can reply under a name on it. A reply that did not come from that person's own link waits for you to check it.",
+      affects: { personIds: unchecked.map((person) => person.id) },
+      when: null,
+      directness: "place",
+      confidence: "plan",
+      action: appAction(one ? "Check the reply" : "Check the replies", href),
+      source: planSource(now),
+    });
+  }
+
+  // A household's note is stored on one of its people, so each is said once.
+  for (const person of guests.filter((candidate) => candidate.messageToHost?.trim()).slice(0, GUEST_NOTES_SHOWN)) {
+    const note = person.messageToHost!.trim();
+    items.push({
+      ruleId: "P6",
+      subject: `guest-note:${person.id}:${textId(note)}`,
+      category: "people",
+      severity: "info",
+      bucket: { rank: 1, label: "a note from a guest" },
+      headline: `${firstNames([person])[0]} left you a note.`,
+      detail: `“${clip(note, 160)}”`,
+      explain: "A guest wrote this on the page when they replied. Only you see it.",
+      affects: { personIds: [person.id] },
+      when: null,
+      directness: "place",
+      confidence: "plan",
+      action: appAction("See who's coming", href),
+      source: planSource(now),
+    });
+  }
+
+  for (const question of data.site?.rsvpQuestions ?? []) {
+    if (question.builtIn) continue;
+    // A household's answer is stored on each of its people: counted once for the household.
+    const byParty = new Map<string, string>();
+    for (const person of guests) {
+      const answer = person.rsvpAnswers?.[question.id];
+      if (answer === undefined || answer === null || answer === "") continue;
+      const text = typeof answer === "boolean" ? (answer ? "Yes" : "No") : Array.isArray(answer) ? answer.join(", ") : String(answer);
+      if (!text.trim() || byParty.has(person.partyId)) continue;
+      byParty.set(person.partyId, `${firstNames([person])[0]}: ${clip(text, 60)}`);
+    }
+    const answers = [...byParty.values()];
+    if (answers.length === 0) continue;
+    const shown = answers.slice(0, 2).map((line) => (/[.?!…]$/.test(line) ? line : `${line}.`));
+    items.push({
+      ruleId: "P7",
+      subject: `answers:${question.id}`,
+      category: "people",
+      severity: "info",
+      // More answers bring the note back after she has put it away.
+      bucket: { rank: answers.length, label: "answers to her own question" },
+      headline: `${answers.length === 1 ? "1 household has" : `${answers.length} households have`} answered “${clip(question.label, 60)}”`,
+      detail: [...shown, answers.length > shown.length ? `And ${answers.length - shown.length} more.` : null].filter(Boolean).join(" "),
+      explain: "You asked this on the page. Each household's answer is listed on Who's coming.",
+      affects: { personIds: guests.filter((person) => person.rsvpAnswers?.[question.id] !== undefined).map((person) => person.id) },
+      when: null,
+      directness: "place",
+      confidence: "plan",
+      action: appAction("See the answers", href),
+      source: planSource(now),
+      // The trip's three rows and Home are for what is pressing: this one lives on the Heads up tab.
+      showOnHome: false,
+    });
+  }
   return items;
 }
 

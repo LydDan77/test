@@ -65,7 +65,19 @@ export type WhosComing = ReplyCounts & {
   households: HouseholdSummary[];
   /** People whose reply the host still has to confirm (a name typed on the public form that matched nobody). */
   toConfirm: { personId: string; name: string }[];
-  /** "9 guests · 7 coming · 2 no reply · 3 need a ride · 4 with a ride to settle". Parts with nothing to say are left out. */
+  /**
+   * How many people the plan is for: the number she gave when she made it, or everyone on the
+   * list once that is more. "Who's coming · 1 of 2" counts against this, never against the
+   * list alone, so a trip for two with only her on it does not read "1 of 1" (finding D18).
+   */
+  planned: number;
+  /** Places still without a name: `planned` less everyone on the list. */
+  toAdd: number;
+  /**
+   * "9 guests · 7 coming · 2 no reply · 3 need a ride · 4 with a ride to settle". Parts with
+   * nothing to say are left out. While names are still to add it opens "1 of 2 travelers on
+   * the list".
+   */
   line: string;
 };
 
@@ -130,7 +142,10 @@ export function whosComing(
   });
 
   const { needRide, planned: rideNotSettled } = resolveArrivals(input, now).arrivals.counts;
-  const parts = [count(totals.total, words.person, words.people)];
+  // The same number the tile and "things left" go by (readiness): what she said, or the list once it is longer.
+  const planned = Math.max(totals.total, input.plan.expectedPeople ?? 0);
+  const toAdd = planned - totals.total;
+  const parts = [toAdd > 0 && totals.total > 0 ? `${totals.total} of ${count(planned, words.person, words.people)} on the list` : count(totals.total, words.person, words.people)];
   if (totals.total > 0) {
     parts.push(`${totals.coming} coming`);
     if (totals.maybe) parts.push(`${totals.maybe} maybe`);
@@ -149,6 +164,8 @@ export function whosComing(
     rideNotSettled,
     households,
     toConfirm: input.people.filter((person) => person.needsHostConfirmation).map((person) => ({ personId: person.id, name: person.name })),
+    planned,
+    toAdd,
     line: parts.join(DOT),
   };
 }

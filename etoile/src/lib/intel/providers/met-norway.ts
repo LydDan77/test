@@ -1,7 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
-import { cached, peekCached } from "@/lib/cache";
+import { cached, isStampedAhead, peekCached } from "@/lib/cache";
 import { DEFAULT_USER_AGENT, HTTP_DEFAULTS, HttpError, userAgent } from "../http";
 import { pauseSource, sourcePause } from "./pause";
 import { HOUR_MS, MINUTE_MS, type UsablePoint } from "./shared";
@@ -302,7 +302,9 @@ async function refresh(point: UsablePoint, key: string, held: MetNorwayDocument 
   let document: MetNorwayDocument;
   if (!answer.changed) {
     if (!held) throw new HttpError("shape", "MET Norway answered 304 to a request that carried no If-Modified-Since");
-    document = { ...held, expiresAt: keepUntil(answer.expires, now).toISOString() };
+    // The same forecast, good for a while longer. (A copy stamped by a clock that was ahead
+    // takes this moment as its own, or it would be asked about again on every call.)
+    document = { ...held, ...(heldAhead(held, now) ? { fetchedAt: now.toISOString() } : {}), expiresAt: keepUntil(answer.expires, now).toISOString() };
   } else {
     if (answer.status === 203 && !warnedOfRetirement) {
       warnedOfRetirement = true;
@@ -316,6 +318,16 @@ async function refresh(point: UsablePoint, key: string, held: MetNorwayDocument 
   const lifetime = Math.max(Date.parse(document.expiresAt) - now.getTime(), MIN_KEEP_MS);
   const stored = await cached<MetNorwayDocument>(key, lifetime, async () => document, { now });
   return stored.ok ? stored.data : document;
+}
+
+/**
+ * True for a copy that says it was fetched at a time still to come: it was stored while a
+ * development server was looking at another day, and its "current until" is that day's
+ * (finding P20). It is asked about again instead of being handed out until then.
+ */
+function heldAhead(held: MetNorwayDocument, now: Date): boolean {
+  const fetched = Date.parse(held.fetchedAt);
+  return Number.isFinite(fetched) && isStampedAhead(new Date(fetched), now);
 }
 
 /**
@@ -335,7 +347,7 @@ export async function getMetNorwayDocument(point: UsablePoint, now: Date): Promi
   } catch {
     // No cache table: ask the service, and keep nothing.
   }
-  if (held && Date.parse(held.expiresAt) > now.getTime()) return held;
+  if (held && Date.parse(held.expiresAt) > now.getTime() && !heldAhead(held, now)) return held;
 
   const pause = await sourcePause("met-norway", now);
   if (pause?.kind === "rate_limited") throw new HttpError("rate_limited", "MET Norway: waiting after a rate limit, nothing was sent", { status: 429 });

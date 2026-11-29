@@ -14,12 +14,13 @@
 // what a shared page holds (src/lib/guest/public-data.ts leaves it out for every visitor).
 
 import type { Booking } from "@/db/schema";
-import { fieldsByKey, dayText, codeFields, datesNeedACheck, firstNamesOf, formatMoney, moneyText, peopleChoices, priceField, readCode, readDate, readPeople, readPlace, readPrice, upperFirst } from "@/features/booking/kinds/shared";
-import type { FieldSpec, FlowContext, FlowTarget, FormSpec, FormValues, KindSpec, Moment, RowSpec } from "@/features/booking/types";
+import { bookedPrice, fieldsByKey, dayText, codeFields, datesNeedACheck, firstNamesOf, formatMoney, peopleChoices, priceField, priceValues, readCode, readDate, readPeople, readPlace, readPrice, upperFirst } from "@/features/booking/kinds/shared";
+import type { BookingView, FieldSpec, FlowContext, FlowTarget, FormSpec, FormValues, KindSpec, Moment, RowSpec } from "@/features/booking/types";
 import type { StayQuery } from "@/lib/booking";
 import { addressText, placeLabel, placeSearchText } from "@/lib/booking/wording";
 import { countWord } from "@/lib/constellation";
 import { DEFAULT_CHECK_IN_TIME, DEFAULT_CHECK_OUT_TIME, httpUrlSchema, type LodgingDetails, type LodgingType, type PlaceRef } from "@/lib/domain";
+import { sleepingPlan } from "@/lib/people";
 import { airportPlaceByIata } from "@/lib/places";
 import { compareDates, nightsBetween, zonedToUtc } from "@/lib/time";
 import { hasAddress, oneLine, placeAt } from "./address";
@@ -56,9 +57,20 @@ function stayDetails(booking: Booking | null | undefined): LodgingDetails | null
 
 const isSettled = (booking: Booking | null | undefined): booking is Booking => booking !== null && booking !== undefined && (booking.status === "booked" || booking.status === "done");
 
-/** How many stays the plan has on record that count (not canceled, not waved away). */
-function stayCount(ctx: FlowContext): number {
-  return ctx.view.data.bookings.filter((row) => row.kind === "lodging" && row.status !== "cancelled" && row.status !== "not_needed").length;
+/**
+ * Who sleeps in a stay, by the same reading "Who sleeps where" and each person's own page use
+ * (sleepingPlan): the three can no longer disagree (finding F10). Someone who lives nearby
+ * needs no bed and is never counted.
+ */
+function sleepersOf(view: BookingView, bookingId: string): string[] {
+  return sleepingPlan(view.data, view.now)
+    .people.filter((person) => person.nights.some((night) => night.bookingId === bookingId))
+    .map((person) => person.personId);
+}
+
+/** People who live where the plan is: they need no bed, so no stay's tick boxes start with them ticked. */
+function localsOf(view: BookingView): Set<string> {
+  return new Set(sleepingPlan(view.data, view.now).people.filter((person) => person.need === "lives_here").map((person) => person.personId));
 }
 
 /** The airport people fly into, as the plan's own flight search has it. */
@@ -141,7 +153,9 @@ function rows(target: FlowTarget, ctx: FlowContext): RowSpec[] {
     value: nights !== null ? nightsText(nights) : query.checkInDate ? `From ${dayText(query.checkInDate)}` : NOT_SET,
     sub: query.checkInDate && query.checkOutDate ? `${dayText(query.checkInDate)} to ${dayText(query.checkOutDate)}` : query.checkInDate ? "Check-out not set yet" : undefined,
     because:
-      line.checkIn?.because && line.checkOut?.because
+      line.checkIn?.because === "the day your trip starts" && line.checkOut?.because === "the day your trip ends"
+        ? "Your trip’s dates"
+        : line.checkIn?.because && line.checkOut?.because
         ? upperFirst(`${line.checkIn.because} to ${line.checkOut.because}`)
         : line.checkIn?.because
           ? upperFirst(line.checkIn.because)
@@ -212,10 +226,15 @@ function form(target: FlowTarget | null, booking: Booking | null, ctx: FlowConte
   const place = details?.place;
   const city = place?.locality ?? query?.place?.locality ?? view.plan.destination?.locality ?? view.plan.destination?.name ?? null;
   const people = peopleChoices(view);
-  // Who sleeps here is only a question once there is more than one place to sleep.
-  const several = stayCount(ctx) + (booking || target?.booking ? 0 : 1) > 1 && people.length > 1;
+  // Who sleeps here is asked on every stay's form once there is anyone but her to tick: it is
+  // the one place it can be said, and changed (finding F10).
+  const several = people.length > 1;
   const everyone = people.map((person) => person.id);
-  const who = booking?.personIds.length ? booking.personIds : target?.booking?.personIds.length ? target.booking.personIds : (target?.search.personIds ?? everyone);
+  const locals = localsOf(view);
+  // A stay on record starts with the people who really sleep there; a new one with everyone who needs a bed.
+  const here = settled ? sleepersOf(view, settled.id) : [];
+  const named = booking?.personIds.length ? booking.personIds : target?.booking?.personIds.length ? target.booking.personIds : (target?.search.personIds ?? everyone);
+  const who = here.length > 0 ? here : named.filter((id) => !locals.has(id));
 
   const fields: FieldSpec[] = [
     ...(family ? [] : codeFields("Confirmation number", "HMXQ4T9RPA")),
@@ -255,7 +274,7 @@ function form(target: FlowTarget | null, booking: Booking | null, ctx: FlowConte
       checkInTime: details?.checkInTime ?? DEFAULT_CHECK_IN_TIME,
       checkOutDate: details?.checkOutDate ?? query?.checkOutDate ?? "",
       checkOutTime: details?.checkOutTime ?? DEFAULT_CHECK_OUT_TIME,
-      price: settled?.priceAmount != null && settled.priceCurrency ? moneyText({ amount: settled.priceAmount, currency: settled.priceCurrency }) : "",
+      ...priceValues(bookedPrice(settled)),
       access: details?.accessNotes ?? "",
       ...(type === "room_block" ? { blockCode: details?.roomBlock?.code ?? "", blockBookBy: details?.roomBlock?.bookBy ?? "", blockUrl: details?.roomBlock?.bookingUrl ?? "" } : {}),
       ...(several ? { who: who.filter((id) => everyone.includes(id)).join(",") } : {}),
@@ -382,6 +401,14 @@ export const staySpec: KindSpec<"lodging"> = {
 
   record: {
     pasteLead: "The email from the hotel or the rental site. We’ll pull out the address, the dates and the check-in time.",
+    // A home has no confirmation number: its form asks for none, and says none is needed (finding F51).
+    typedWords: (target, booking) => {
+      const type = stayDetails(booking ?? target?.booking)?.lodgingType ?? stayQuery(target)?.lodgingType;
+      if (type !== "family_home") return null;
+      return booking && isSettled(booking)
+        ? { title: "Change this stay.", lead: "Fix what changed, then save." }
+        : { title: "Where are you staying?", lead: "Whose place it is, the address and the days you’ll be there. That’s all we need." };
+    },
     form,
 
     fromParsed: (parsed, spec) => {
@@ -401,7 +428,7 @@ export const staySpec: KindSpec<"lodging"> = {
       take("checkInTime", found.checkInTime);
       take("checkOutDate", found.checkOutDate);
       take("checkOutTime", found.checkOutTime);
-      if (found.total) values.price = moneyText(found.total);
+      if (found.total) Object.assign(values, priceValues(found.total));
       // A home booked where hotel rooms were looked for (or the other way round) is what it is.
       if (found.lodgingType && spec.values.lodgingType !== "room_block" && spec.values.lodgingType !== "family_home") values.lodgingType = found.lodgingType;
       if (found.provider) values.site = found.provider;
@@ -534,8 +561,11 @@ export const staySpec: KindSpec<"lodging"> = {
       const nights = details.checkInDate ? nightsBetween(details.checkInDate, details.checkOutDate) : null;
       out.push({ key: "checkOut", icon: "calendar-check", label: "Check-out", value: whenText(details.checkOutDate, details.checkOutTime, tz, ctx), sub: nights ? nightsText(nights) : undefined, moment: true });
     }
+    // The same people "Who sleeps where" lists under it: never somebody who sleeps elsewhere
+    // or lives nearby, whatever the row once named.
     const expected = peopleChoices(ctx.view).map((person) => person.id);
-    const here = booking.personIds.filter((id) => expected.includes(id));
+    const sleeping = sleepersOf(ctx.view, booking.id);
+    const here = sleeping.length > 0 ? sleeping : booking.personIds.filter((id) => expected.includes(id));
     if (here.length > 0) {
       const all = expected.length > 1 && expected.every((id) => here.includes(id));
       out.push({ key: "who", icon: "bed", label: "Sleeping here", value: all ? `All ${here.length} of you` : firstNamesOf(ctx.view, here) });
@@ -580,6 +610,9 @@ export const staySpec: KindSpec<"lodging"> = {
     const place = details?.place;
     return hasAddress(place) ? { label: placeWord(details?.lodgingType), place } : null;
   },
+
+  // Whoever was ticked sleeps here now: they leave any other stay on the same nights.
+  afterSave: (booking) => ({ sleepers: booking.personIds }),
 
   bookedLine: (booking) => {
     const details = stayDetails(booking);

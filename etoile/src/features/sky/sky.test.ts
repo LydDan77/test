@@ -1,6 +1,8 @@
 // Your sky, the keepsake and the week after a trip: what is kept, who may have the picture,
-// and what Heads up says afterwards. Driven through the example plan every account starts
-// with ("Hartley Family Christmas": nine invited, seven said yes), on a private database.
+// and what Heads up says afterwards. Driven through the trip every account's example is made
+// from ("Hartley Family Christmas": nine invited, seven said yes), as a plan of her own, on a
+// private database. The made-up example itself is never kept (decision 1): see "what is never
+// kept", below.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +15,13 @@ vi.mock("next/navigation", async (importOriginal) => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
+}));
+
+// The moment a request believes it is (outside production a cookie can say so): each test sets it.
+const request: { now: Date | null } = { now: null };
+vi.mock("@/lib/request", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/request")>()),
+  requestNow: async () => request.now ?? new Date(),
 }));
 
 import { eq } from "drizzle-orm";
@@ -28,9 +37,12 @@ import { seedExamplePlan } from "@/features/plans/seed";
 import { planViewFrom } from "@/features/plans/view";
 import type { SessionUser } from "@/lib/auth";
 import { PRESETS, layoutConstellation } from "@/lib/constellation";
+import { emptyBookingDetails } from "@/lib/domain";
 import { HTTP_DEFAULTS } from "@/lib/intel/http";
+import { seg } from "@/lib/people/testing";
 import { stubFetch } from "@/lib/intel/providers/test-support";
-import { AFTER_PARTS, KEPT_BUCKET, KEPT_RULE, afterTrip, inYourSky, keepsakeFrom, keptFrom, keptNote, keptNoteKey, nightWords, pictureOf, sendWords, skyFact, whereLine } from "./keep";
+import { saveWhoWasThere } from "./actions";
+import { AFTER_PARTS, KEPT_BUCKET, KEPT_RULE, afterTrip, inYourSky, keepsakeFrom, keptFrom, keptNote, keptNoteKey, nightWords, pictureOf, sendWords, skyFact, somethingWasDone, whereLine, whoWasThere } from "./keep";
 import { loadKeepsake, loadYourSky } from "./queries";
 
 const HOME = { kind: "home" as const, name: "Minneapolis", region: "Minnesota", countryCode: "US", lat: 44.97997, lon: -93.26384, tz: "America/Chicago" };
@@ -78,9 +90,16 @@ beforeAll(async () => {
   t = await createTestDb();
   lydia = await addUser("lydia@example.com", "Lydia Hartley");
   other = await addUser("someone@example.com", "Someone Else");
-  await seedExamplePlan(lydia, { now: SEEDED });
-  planId = (await findExamplePlan(lydia))!.id;
+  planId = await seedAsHerOwn();
 });
+
+/** The seeded trip, as a plan of her own: the example itself is never kept, so these tests make it hers. */
+async function seedAsHerOwn(): Promise<string> {
+  await seedExamplePlan(lydia, { now: SEEDED });
+  const id = (await findExamplePlan(lydia))!.id;
+  await t.db.update(schema.plans).set({ isExample: false }).where(eq(schema.plans.id, id));
+  return id;
+}
 afterAll(() => t.close());
 beforeEach(async () => {
   currentUser.id = lydia.id;
@@ -162,8 +181,175 @@ describe("what is kept", () => {
     } finally {
       await t.db.delete(schema.people).where(eq(schema.people.planId, planId));
       await t.db.delete(schema.plans).where(eq(schema.plans.id, planId));
-      await seedExamplePlan(lydia, { now: SEEDED });
-      planId = (await findExamplePlan(lydia))!.id;
+      planId = await seedAsHerOwn();
+    }
+  });
+});
+
+describe("what is never kept", () => {
+  it("the made-up example: a trip that did not happen is not in her sky, on any screen, however long it is left alone (findings F3, D19)", async () => {
+    const fresh = await addUser("fresh@example.com", "Lydia Hartley");
+    await seedExamplePlan(fresh, { now: SEEDED });
+    const example = (await findExamplePlan(fresh))!;
+    for (const now of [DURING, AFTER, LATER, new Date("2027-01-24T16:00:00Z")]) {
+      const sky = await loadYourSky(fresh, { now });
+      expect([sky.newest, sky.earlier, sky.total, sky.after]).toEqual([null, [], 0, null]);
+      // nor is it "your first one": the empty sky waits for a plan of her own
+      expect(sky.coming).toBeNull();
+      expect(await loadKeptTrips(fresh, { now, limit: 6 })).toEqual({ trips: [], total: 0 });
+      // and Heads up never says it is in her sky
+      const page = await loadHeadsUpPage(fresh, { now });
+      expect(page.sections.flatMap((section) => section.items).some((item) => item.ruleId === KEPT_RULE)).toBe(false);
+    }
+    // Before it begins it is not what her sky is waiting for either.
+    expect((await loadYourSky(fresh, { now: BEFORE })).coming).toBeNull();
+    // Even read as a finished plan, the example keeps nothing.
+    const data = (await findPlanData(fresh, example.id))!;
+    const view = planViewFrom(data, fresh, { now: AFTER, include: AFTER_PARTS });
+    const asIfOver = { ...view, plan: { ...view.plan, status: "past" as const } };
+    expect(asIfOver.plan.isExample).toBe(true);
+    expect(keptFrom(asIfOver)).toBeNull();
+    expect(keepsakeFrom(asIfOver, fresh.home, AFTER)).toBeNull();
+    expect(keptNote(asIfOver, AFTER)).toBeNull();
+    expect(afterTrip(asIfOver, fresh)?.headline ?? null).toBeNull();
+  });
+
+  it("a plan in which nothing was done: the star that is lit from the start is no reason to keep it (finding T11)", async () => {
+    const solo = await addUser("solo@example.com", "Maggie Torres");
+    const SEATTLE = { kind: "city" as const, name: "Seattle", region: "Washington", countryCode: "US", lat: 47.606, lon: -122.332, tz: "America/Los_Angeles" };
+    const trip = async (title: string, expectedPeople: number) => {
+      const [plan] = await t.db
+        .insert(schema.plans)
+        .values({ ownerId: solo.id, template: "work", workMode: "travel", title, origin: HOME, destination: SEATTLE, tz: SEATTLE.tz, startDate: "2026-12-08", endDate: "2026-12-10", expectedPeople, kindsInUse: ["flight", "lodging"] })
+        .returning();
+      const [party] = await t.db.insert(schema.parties).values({ planId: plan.id, name: "Maggie Torres", origin: HOME }).returning();
+      await t.db.insert(schema.people).values({ planId: plan.id, partyId: party.id, name: "Maggie Torres", role: "organizer", rsvpStatus: "yes" });
+      // A place to stay is still to find: a thing left, and a hollow star.
+      await t.db.insert(schema.bookings).values({ planId: plan.id, kind: "lodging", status: "needed", title: "A place to stay", details: emptyBookingDetails("lodging") });
+      return plan.id;
+    };
+    const now = new Date("2026-12-12T18:00:00Z");
+    const viewOf = async (id: string) => planViewFrom((await findPlanData(solo, id))!, solo, { now, include: AFTER_PARTS });
+
+    // For one, with nothing booked: Who's coming is "1 of 1" from the start, and that is all.
+    const empty = await trip("Work trip to Seattle", 1);
+    const emptyView = await viewOf(empty);
+    expect(emptyView.figure.stars.filter((star) => star.state === "lit").map((star) => star.id)).toEqual(["people"]);
+    expect(somethingWasDone(emptyView)).toBe(false);
+    expect(keptFrom(emptyView)).toBeNull();
+    expect(keptNote(emptyView, now)).toBeNull();
+    // For two, with nothing booked: the same answer, not the opposite one.
+    const two = await trip("Trip to Milwaukee", 2);
+    expect(keptFrom(await viewOf(two))).toBeNull();
+
+    // One count everywhere (finding T12): neither is in her sky, on the strip or on the screen.
+    expect((await loadKeptTrips(solo, { now, limit: 6 })).total).toBe(0);
+    expect((await loadYourSky(solo, { now })).total).toBe(0);
+
+    // With her flight saved, the first is kept, and says how much of it was lit, not "every star".
+    await t.db.insert(schema.bookings).values({
+      planId: empty,
+      kind: "flight",
+      status: "booked",
+      title: "Flights",
+      confirmationCode: "PX4T9L",
+      details: { kind: "flight", tripType: "round_trip", segments: [seg("AS 23", "MSP", "2026-12-08T09:00", "SEA", "2026-12-08T11:00"), seg("AS 24", "SEA", "2026-12-10T12:00", "MSP", "2026-12-10T18:00")] },
+    });
+    const flown = await viewOf(empty);
+    const kept = keptFrom(flown)!;
+    expect(kept).not.toBeNull();
+    expect(kept.lit).toBe(2);
+    // The stay was never found: nothing may say that every star was lit. How many were is always true.
+    const note = keptNote(flown, now)!;
+    expect(note.headline).toBe("Work trip to Seattle is in your sky.");
+    expect(note.detail).toBe("Two stars lit. Its constellation is kept there for good.");
+    expect(note.detail).not.toMatch(/every star/i);
+    // And now the count is one, in both places.
+    expect((await loadKeptTrips(solo, { now, limit: 6 })).total).toBe(1);
+    const sky = await loadYourSky(solo, { now });
+    expect([sky.total, sky.newest?.name, sky.earlier.length]).toEqual([1, "Work trip to Seattle", 0]);
+  });
+
+  it("the kept note never claims that every star was lit: for a get-together it says who came", async () => {
+    const view = await viewAt(AFTER);
+    expect(keptNote(view, AFTER)?.detail).not.toMatch(/every star/i);
+    const trip = { ...view, plan: { ...view.plan, template: "trip" as const } };
+    expect(keptNote(trip, AFTER)?.detail).toMatch(/^(One star|[A-Z][a-z]+ stars|\d+ stars) lit\. Its constellation is kept there for good\.$/);
+  });
+});
+
+describe("who was there (finding F45)", () => {
+  it("after a get-together, asks about the guests who never said for sure, and nobody else", async () => {
+    expect(whoWasThere(await viewAt(BEFORE))).toEqual([]);
+    const unsure = whoWasThere(await viewAt(AFTER));
+    expect(unsure.map((guest) => guest.name.split(" ")[0]).sort()).toEqual(["Chris", "Dana"]);
+    expect(unsure.every((guest) => guest.said === "No reply")).toBe(true);
+    // The picture's own data says so too, and the Heads up note asks.
+    const sky = await loadYourSky(lydia, { now: AFTER });
+    expect(sky.newest?.unsure.map((guest) => guest.id).sort()).toEqual(unsure.map((guest) => guest.id).sort());
+    const note = keptNote(await viewAt(AFTER), AFTER)!;
+    expect(note.detail).toBe("Seven of you came. Chris and Dana never said for sure: say who was there, and the picture is right.");
+    expect(note.action).toEqual({ label: "Say who was there", href: `/plans/${planId}/keepsake/who`, external: false });
+    // A trip of her own keeps things, not people: nothing to ask.
+    const view = await viewAt(AFTER);
+    expect(whoWasThere({ ...view, plan: { ...view.plan, template: "trip" } })).toEqual([]);
+  });
+
+  it("her answer puts them in the picture, or out of it, and changes nobody's own answer", async () => {
+    const before = (await findPlanData(lydia, planId))!.people;
+    const dana = before.find((person) => person.name.startsWith("Dana"))!;
+    const chris = before.find((person) => person.name.startsWith("Chris"))!;
+    const ruth = before.find((person) => person.name.startsWith("Ruth"))!;
+    try {
+      // The request is made the week after the trip.
+      request.now = AFTER;
+      // Not hers: the not-found page. A person from another plan: refused, and nothing is changed.
+      currentUser.id = other.id;
+      await expect(saveWhoWasThere(null, form({ planId, came: dana.id }))).rejects.toThrow("NOT_FOUND");
+      currentUser.id = lydia.id;
+      const elsewhere = new FormData();
+      elsewhere.set("planId", planId);
+      elsewhere.append("came", "nosuchperson00");
+      expect(await saveWhoWasThere(null, elsewhere)).toMatchObject({ ok: false, error: "One of those people is no longer part of this plan." });
+      expect((await findPlanData(lydia, planId))!.people.find((person) => person.id === dana.id)?.rsvpStatus).toBe("invited");
+
+      // Dana was there; Chris was not. Ruth said yes herself, and is ticked by nobody: she stays a yes.
+      const said = new FormData();
+      said.set("planId", planId);
+      said.append("came", dana.id);
+      await expect(saveWhoWasThere(null, said)).rejects.toThrow("REDIRECT /you/sky");
+    } finally {
+      request.now = null;
+    }
+    try {
+      const people = (await findPlanData(lydia, planId))!.people;
+      expect(people.find((person) => person.id === dana.id)).toMatchObject({ rsvpStatus: "yes", rsvpVia: "organizer" });
+      expect(people.find((person) => person.id === chris.id)).toMatchObject({ rsvpStatus: "no", rsvpVia: "organizer" });
+      expect(people.find((person) => person.id === ruth.id)).toMatchObject({ rsvpStatus: "yes", rsvpVia: ruth.rsvpVia });
+      // Eight of us now, with Dana's name in the picture, and nobody left to ask about.
+      const sky = await loadYourSky(lydia, { now: AFTER });
+      expect(sky.newest).toMatchObject({ came: 8, who: "Eight of us", unsure: [] });
+      expect(sky.newest!.stars.map((star) => star.name).filter(Boolean)).toContain("Dana");
+      expect(keptNote(await viewAt(AFTER), AFTER)).toMatchObject({ detail: "Eight of you came. You can send the family its picture from there.", action: { label: "See it in your sky", href: "/you/sky" } });
+    } finally {
+      await t.db.delete(schema.people).where(eq(schema.people.planId, planId));
+      await t.db.delete(schema.plans).where(eq(schema.plans.id, planId));
+      planId = await seedAsHerOwn();
+    }
+  });
+
+  it("is not asked before the trip is over, and never for the example", async () => {
+    request.now = DURING;
+    try {
+      expect(await saveWhoWasThere(null, form({ planId }))).toMatchObject({ ok: false, error: "This can be said once the trip is over." });
+      // The example is put away from its first day: there is never anything to ask about it.
+      const fresh = await addUser("fresh2@example.com", "Lydia Hartley");
+      await seedExamplePlan(fresh, { now: SEEDED });
+      currentUser.id = fresh.id;
+      request.now = LATER;
+      expect(await saveWhoWasThere(null, form({ planId: (await findExamplePlan(fresh))!.id }))).toMatchObject({ ok: false });
+    } finally {
+      request.now = null;
     }
   });
 });
@@ -306,9 +492,9 @@ describe("Heads up, the week after", () => {
     expect(kept).toMatchObject({
       key: keptNoteKey(planId),
       headline: "Hartley Family Christmas is in your sky.",
-      detail: "Seven of you came, and every star is lit. You can send the family its picture from there.",
+      detail: "Seven of you came. Chris and Dana never said for sure: say who was there, and the picture is right.",
       why: "For Hartley Family Christmas",
-      action: { label: "See it in your sky", href: "/you/sky", external: false },
+      action: { label: "Say who was there", href: `/plans/${planId}/keepsake/who`, external: false },
       bucket: KEPT_BUCKET,
       section: "good_to_know",
     });

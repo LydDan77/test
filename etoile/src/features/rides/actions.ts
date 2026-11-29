@@ -8,7 +8,8 @@
 //   startCar       "Book them a car": a planned ride, then the search opens (Uber, Lyft)
 //   theyHaveIt     "They've got it", or "They'll ride in the rental car"
 //   addRide        a ride for any other moment (dinner out)
-//   removeRide     a ride for another moment taken away again
+//   removeRide     a ride for another moment taken away again (and a pickup nobody counts on any more)
+//   keepRide       a pickup its people no longer count on, kept anyway as a ride of its own
 //   settleRides    "Everyone's covered" / "We don't need rides": the ride a new plan was waiting for is let go
 //
 // A ride is a booking of kind "ride" (who drives, from where, when); an arrival keeps how it is
@@ -496,6 +497,25 @@ export async function removeRide(_prev: RideResult | null, formData: FormData): 
 
   const db = await getDb();
   await db.delete(schema.bookings).where(and(eq(schema.bookings.id, ride.id), eq(schema.bookings.planId, plan.id)));
+  redirect(ridesHref(plan.id));
+}
+
+/**
+ * A pickup that was arranged for a landing which no longer counts on it, kept all the same
+ * (she is meeting them anyway). It stops being tied to that landing and stands as a ride of
+ * its own, so Rides stops asking about it.
+ *
+ * Fields: planId, ride.
+ */
+export async function keepRide(_prev: RideResult | null, formData: FormData): Promise<RideResult> {
+  const { plan, view, model } = await load(formText(formData, "planId"));
+  const subject = findSubject(view, model, formText(formData, "ride"));
+  if (!subject || !subject.orphan || !subject.ride || subject.ride.details.kind !== "ride") return fail(GONE);
+  const db = await getDb();
+  await db
+    .update(schema.bookings)
+    .set({ details: { ...subject.ride.details, arrivalIds: [] } })
+    .where(and(eq(schema.bookings.id, subject.ride.id), eq(schema.bookings.planId, plan.id)));
   redirect(ridesHref(plan.id));
 }
 

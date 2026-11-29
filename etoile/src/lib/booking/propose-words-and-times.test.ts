@@ -75,7 +75,7 @@ describe("times are rounded on the clocks of the place", () => {
 
   it("gives a car pick-up and return that match their reasons", () => {
     const [car] = proposeSearch("car", ctx);
-    expect(because(car, "pickup")).toBe("about 45 minutes after you land at 10:10 AM");
+    expect(because(car, "pickup")).toBe("about 50 minutes after you land at 10:10 AM");
     expect(because(car, "return")).toBe("2 hours 30 minutes before your 2:00 PM flight");
     expect([car.query.pickupTime, car.query.returnTime]).toEqual(["11:00", "11:30"]);
   });
@@ -87,8 +87,8 @@ describe("times are rounded on the clocks of the place", () => {
 
   it("rounds a ride to the airport down to the five minutes on local clocks", () => {
     const ride = proposeSearch("ride", ctx).find((p) => p.query.direction === "to_airport");
-    // 2:00 PM, less 3 hours at the airport (another country), less a 20 minute drive: 10:40 AM.
-    expect(ride?.query.pickupTime).toBe("10:40");
+    // 2:00 PM, less 3 hours at the airport (another country), a 20 minute drive and 5 minutes to spare: 10:35 AM.
+    expect(ride?.query.pickupTime).toBe("10:35");
   });
 });
 
@@ -156,7 +156,7 @@ describe("sentences with the household names the app itself creates", () => {
     const data = makePlanData({ plan, parties, people });
     const ctx = ctxFor(data, new Date("2027-02-18T18:00:00Z"), { homeAirportIata: "SEA", nearestAirport: nearest });
     // Nobody else has said where they set out from, so they are searched with her, from home.
-    expect(proposeSearch("flight", ctx).map((p) => [p.title, display(p, "travelers"), because(p, "travelers")])).toEqual([["Flights", "4 adults", "everyone who's coming"]]);
+    expect(proposeSearch("flight", ctx).map((p) => [p.title, display(p, "travelers"), because(p, "travelers")])).toEqual([["Flights", "4 adults", "all 4 of you"]]);
     // With the others setting out from elsewhere, each group is named by its people.
     const apart = { ...data, parties: parties.map((party, index) => (index === 0 ? party : { ...party, origin: CHICAGO })) };
     expect(proposeSearch("flight", { ...ctx, data: apart }).map((p) => [p.title, display(p, "travelers"), because(p, "travelers")])).toEqual([
@@ -165,7 +165,7 @@ describe("sentences with the household names the app itself creates", () => {
     ]);
     // The car is for the friends together, not for a household of one.
     const [car] = proposeSearch("car", ctx);
-    expect([car.query.seats, because(car, "seats")]).toEqual([4, "everyone who's coming"]);
+    expect([car.query.seats, because(car, "seats")]).toEqual([4, "all 4 of you"]);
   });
 
   it("picks the verb from how many are flying", () => {
@@ -183,8 +183,8 @@ describe("sentences with the household names the app itself creates", () => {
     expect(sentences).toEqual([
       "Carol Okafor lands at MCO on Sat Dec 19 at 12:48 PM. Plan a ride for 1:20 PM.",
       "The Seattle Hartleys land at MCO on Sat Dec 19 at 12:48 PM. Plan a ride for 1:20 PM.",
-      "Carol Okafor flies home from MCO on Sun Dec 27 at 2:00 PM. Plan a ride to the airport for 11:15 AM.",
-      "The Seattle Hartleys fly home from MCO on Sun Dec 27 at 2:00 PM. Plan a ride to the airport for 11:15 AM.",
+      "Carol Okafor flies home from MCO on Sun Dec 27 at 2:00 PM. Plan a ride to the airport for 11:10 AM.",
+      "The Seattle Hartleys fly home from MCO on Sun Dec 27 at 2:00 PM. Plan a ride to the airport for 11:10 AM.",
     ]);
   });
 });

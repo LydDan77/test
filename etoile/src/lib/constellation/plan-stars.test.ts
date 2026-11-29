@@ -288,6 +288,64 @@ describe("a plan's people as stars", () => {
   });
 });
 
+// Findings A22 and F43: the list under the picture said "Flights: lit", "Rides: not yet",
+// and "Yours: not replied yet" to a guest who had said no.
+describe("the plain list under the picture", () => {
+  const words = (stars: Parameters<typeof constellationList>[0], options?: Parameters<typeof constellationList>[1]) => constellationList(stars, options).map((item) => `${item.name}: ${item.words}`);
+
+  it("says where a thing stands in plain words, never the picture's own", () => {
+    const stars = planThingStars({ seed, readiness, tools }).stars;
+    const said = words(stars);
+    expect(said.length).toBeGreaterThan(0);
+    for (const line of said) expect(line).toMatch(/: (done|needs you|not done yet)$/);
+    expect(said.join(" ")).not.toMatch(/\blit\b|dark|not yet$|star/i);
+    const lit = stars.find((star) => star.state === "lit" && star.name)!;
+    const hollow = stars.find((star) => star.state === "hollow" && star.name)!;
+    const next = stars.find((star) => star.state === "next")!;
+    expect(said).toContain(`${lit.name}: done`);
+    expect(said).toContain(`${hollow.name}: not done yet`);
+    expect(said).toContain(`${next.name}: needs you`);
+  });
+
+  const guests = [
+    { id: "a", name: "Lydia Hartley", rsvpStatus: "yes" as const, role: "organizer" as const },
+    { id: "b", name: "Paul Reyes", rsvpStatus: "yes" as const },
+    { id: "c", name: "Renée Reyes", rsvpStatus: "no" as const },
+    { id: "d", name: "Dana Okafor", rsvpStatus: "maybe" as const },
+    { id: "e", name: "Chris Okafor", rsvpStatus: "invited" as const },
+    { id: "f", name: "Rob Hartley", rsvpStatus: "not_invited" as const },
+  ];
+
+  it("says what each person answered, for the person who planned it", () => {
+    expect(words(planPeopleStars({ seed: 4, people: guests }).stars)).toEqual(["Lydia: coming", "Paul: coming", "Renée: can’t make it", "Dana: maybe", "Chris: no reply yet", "Rob: no reply yet"]);
+  });
+
+  it("tells a guest their own answer, and never 'not replied yet' once they have said no or maybe", () => {
+    const own = (id: string) => words(planPeopleStars({ seed: 4, people: guests, viewerId: id }).stars, { yours: "Yours" }).find((line) => line.startsWith("Yours"));
+    expect(own("b")).toBe("Yours: coming");
+    expect(own("c")).toBe("Yours: can’t make it");
+    expect(own("d")).toBe("Yours: maybe");
+    expect(own("e")).toBe("Yours: no reply yet");
+    // The page takes the ring off the star of a guest who said no or maybe (it is then
+    // plain hollow): the words are still their answer.
+    const view = planPeopleStars({ seed: 4, people: guests, viewerId: "c" }).stars.map((star) => (star.you ? { ...star, state: "hollow" as const } : star));
+    expect(words(view, { yours: "Yours" })).toContain("Yours: can’t make it");
+  });
+
+  it("tells a guest about the others only what their page does: coming, can't, or yet to say", () => {
+    const said = words(planPeopleStars({ seed: 4, people: guests, viewerId: "b" }).stars, { yours: "Yours" });
+    expect(said).toEqual(["Lydia: coming", "Yours: coming", "Renée: can’t make it", "Dana: yet to say", "Chris: yet to say", "Rob: yet to say"]);
+  });
+
+  it("keeps the word and the picture together: a lit star is a yes, and a kept figure lists only who came", () => {
+    const stars = planPeopleStars({ seed: 4, people: guests }).stars;
+    expect(words(allLit(stars)).every((line) => line.endsWith(": coming"))).toBe(true);
+    expect(words(stars, { kept: true })).toEqual(["Lydia: coming", "Paul: coming"]);
+    // A viewer's own star with nothing noted beside it (drawn by hand in a gallery).
+    expect(words([{ id: "x", name: "Tom", state: "next", you: true }, { id: "y", name: "Tom", state: "lit", you: true }], { yours: "Yours" })).toEqual(["Yours: no reply yet", "Yours: coming"]);
+  });
+});
+
 describe("the one pair of lines on an after-card (decision 5, finding D14)", () => {
   it("is the same two short lines for every tool", () => {
     expect(afterCardLines("Car", 8)).toEqual({ title: "This lights the car's star.", sub: "8 things left after that." });

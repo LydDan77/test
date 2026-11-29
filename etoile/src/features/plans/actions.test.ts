@@ -31,7 +31,10 @@ import { findPlanData } from "./queries";
 import { planViewFrom } from "./view";
 import { seedExamplePlan } from "./seed";
 
-const chicago: PlaceRef = { kind: "home", name: "Chicago", countryCode: "US", tz: "America/Chicago" };
+// A home she has chosen from the list: it has coordinates and a country (decision 12).
+const chicago: PlaceRef = { kind: "home", name: "Chicago", region: "Illinois", countryCode: "US", lat: 41.85003, lon: -87.65005, tz: "America/Chicago" };
+/** A new account's home: only a guess from the phone's clock. A city's name and a zone, nothing else. */
+const guessedChicago: PlaceRef = { kind: "home", name: "Chicago", tz: "America/Chicago" };
 const orlando: PlaceRef = { kind: "city", name: "Orlando", region: "Florida", countryCode: "US", lat: 28.53834, lon: -81.37924, tz: "America/New_York" };
 const lisbon: PlaceRef = { kind: "city", name: "Lisbon", region: "Lisbon District", countryCode: "PT", lat: 38.72509, lon: -9.1498, tz: "Europe/Lisbon" };
 const austin: PlaceRef = { kind: "city", name: "Austin", region: "Texas", countryCode: "US", lat: 30.26715, lon: -97.74306, tz: "America/Chicago" };
@@ -296,9 +299,148 @@ describe("createPlan", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it("asks for a name when the name was on screen and left empty, instead of making the plan under its own guess (finding F27)", async () => {
+    // (Days with no holiday in them, so the suggestion is the plain one.)
+    const fields = { template: "family_event", place: place(orlando), startDate: "2028-06-10", endDate: "2028-06-13", people: "4" };
+    // The flow's last step shows the name: an empty one is a mistake, said under its field.
+    const refused = await createPlan(null, form({ ...fields, title: "", named: "1" }));
+    expect(refused).toMatchObject({ ok: false, error: "Give the plan a name.", fieldErrors: { title: ["Give the plan a name."] }, values: { place: place(orlando) } });
+    expect(await t.db.select().from(schema.plans)).toHaveLength(0);
+    // Spaces are not a name either.
+    expect(await createPlan(null, form({ ...fields, title: "   ", named: "1" }))).toMatchObject({ ok: false, fieldErrors: { title: ["Give the plan a name."] } });
+    // With a name it is made; and a caller that never showed a name still gets the suggestion.
+    expect(await createPlan(null, form({ ...fields, title: "Grandma June’s 80th", named: "1" }))).toMatchObject({ ok: true });
+    const guessed = await created(fields);
+    expect((await planRow(guessed)).title).toBe("Family get-together in Orlando");
+  });
+
+  it("refuses a date in a year nobody plans for: a year half typed never becomes a plan (finding A1)", async () => {
+    const fields = { template: "trip", place: place(orlando) };
+    for (const [startDate, endDate, field] of [
+      ["0002-01-15", "", "startDate"],
+      ["0202-01-15", "0202-01-20", "startDate"],
+      ["2027-01-15", "0020-01-20", "endDate"],
+      ["9999-01-15", "", "startDate"],
+    ] as const) {
+      const result = await createPlan(null, form({ ...fields, startDate, endDate }));
+      expect(result, startDate).toMatchObject({ ok: false });
+      if (!result.ok) expect(Object.keys(result.fieldErrors ?? {}), startDate).toEqual([field]);
+    }
+    expect(await t.db.select().from(schema.plans)).toHaveLength(0);
+    // The same guard on a change of dates.
+    const planId = await created({ ...fields, startDate: inDays(30), endDate: inDays(33) });
+    expect(await updatePlan(null, form({ planId, startDate: "0002-01-15", endDate: "" }))).toMatchObject({ ok: false, fieldErrors: { startDate: ["Check the year of the first day"] } });
+    expect((await planRow(planId)).startDate).toBe(inDays(30));
+  });
+
+  it("stops at 200 plans with a sentence, not a plan (finding S12)", async () => {
+    const rows = Array.from({ length: 200 }, (_, index) => ({ ownerId: lydia.id, template: "trip" as const, title: `Plan ${index + 1}`, origin: chicago, tz: chicago.tz }));
+    await t.db.insert(schema.plans).values(rows);
+    // The example does not count toward the limit; her own two hundred do.
+    await seedExamplePlan(lydia);
+    const refused = await createPlan(null, form({ template: "trip", place: place(orlando), title: "One too many" }));
+    expect(refused).toMatchObject({ ok: false, values: { title: "One too many" } });
+    if (!refused.ok) expect(refused.error).toMatch(/^You have 200 plans, which is as many as one account holds\./);
+    expect(await duplicatePlan(null, form({ planId: (await t.db.select().from(schema.plans).where(eq(schema.plans.title, "Plan 1")))[0].id }))).toMatchObject({ ok: false });
+    expect((await t.db.select().from(schema.plans).where(eq(schema.plans.ownerId, lydia.id))).filter((plan) => !plan.isExample)).toHaveLength(200);
+    // Somebody else is not held back by her two hundred.
+    as(mallory);
+    expect(await createPlan(null, form({ template: "trip", place: place(orlando) }))).toMatchObject({ ok: true });
+    // And once she deletes one, she can make one again.
+    as(lydia);
+    const [gone] = await t.db.select().from(schema.plans).where(eq(schema.plans.title, "Plan 200"));
+    await deletePlan(null, form({ planId: gone.id }));
+    expect(await createPlan(null, form({ template: "trip", place: place(orlando), title: "Room again" }))).toMatchObject({ ok: true });
+  });
+
   it("needs someone signed in", async () => {
     session.user = null;
     await expect(createPlan(null, form({ template: "trip", place: place(orlando) }))).rejects.toThrow("REDIRECT /sign-in");
+  });
+});
+
+describe("home is asked, never assumed (decision 12)", () => {
+  // A new account: home is only the guess made from the phone's clock.
+  let nora: TestUser;
+  const reload = async () => {
+    const [row] = await t.db.select().from(schema.users).where(eq(schema.users.id, nora.id));
+    const { passwordHash: _hash, ...user } = row;
+    void _hash;
+    nora = user;
+    as(nora);
+  };
+  const minneapolis: PlaceRef = { kind: "city", name: "Minneapolis", region: "Minnesota", countryCode: "US", lat: 44.97997, lon: -93.26384, tz: "America/Chicago" };
+
+  beforeEach(async () => {
+    await t.db.delete(schema.users).where(eq(schema.users.email, "nora@example.com"));
+    const [row] = await t.db.insert(schema.users).values({ email: "nora@example.com", name: "Nora Lind", passwordHash: "x", home: guessedChicago }).returning();
+    await t.db.insert(schema.clocks).values({ userId: row.id, place: guessedChicago, isHome: true });
+    const { passwordHash: _hash, ...user } = row;
+    void _hash;
+    nora = user;
+    as(nora);
+  });
+
+  it("a plan made before she has said where home is starts from the guess, and is not treated as a trip abroad or at home", async () => {
+    const planId = await created({ template: "trip", place: place(lisbon), startDate: "2028-04-10", endDate: "2028-04-17", people: "1" });
+    const data = (await findPlanData(nora, planId))!;
+    // The guess: a name and a zone. No country, so nothing is decided from it.
+    expect(data.plan.origin).toEqual(guessedChicago);
+    expect(data.tasks.map((task) => task.ruleKey)).not.toContain("template:passport");
+    // A starting place typed by hand is no better than the guess: the guess stands, and home is still not known.
+    const typed = await created({ template: "trip", place: place(orlando), originText: "My flat" });
+    expect((await planRow(typed)).origin).toEqual(guessedChicago);
+    await reload();
+    expect(nora.home).toEqual(guessedChicago);
+  });
+
+  it("her answer to “Where are you starting from?” becomes her home, and every earlier plan takes it", async () => {
+    // Made before she answered: Lisbon, from the guess. No passport to-do, no home airport.
+    const lisbonTrip = await created({ template: "trip", place: place(lisbon), startDate: "2028-04-10", endDate: "2028-04-17", people: "1" });
+    expect(nora.homeAirportIata).toBeNull();
+
+    // The next plan asks, and she picks Minneapolis from the list.
+    const rome: PlaceRef = { kind: "city", name: "Rome", region: "Lazio", countryCode: "IT", lat: 41.89193, lon: 12.51133, tz: "Europe/Rome" };
+    const romeTrip = await created({ template: "trip", place: place(rome), origin: place(minneapolis), startDate: "2028-06-01", endDate: "2028-06-08", people: "1" });
+    await reload();
+    // It is her home now: a place with coordinates and a country, her airport, and the home clock.
+    expect(nora.home).toMatchObject({ kind: "home", name: "Minneapolis", countryCode: "US", lat: 44.97997, lon: -93.26384, tz: "America/Chicago" });
+    expect(nora.homeAirportIata).toBe("MSP");
+    const clocks = await clocksOf(nora.id);
+    expect(clocks.filter((clock) => clock.isHome).map((clock) => clock.place.name)).toEqual(["Minneapolis"]);
+
+    // The new plan starts there and knows it is abroad.
+    const romeData = (await findPlanData(nora, romeTrip))!;
+    expect(romeData.plan.origin).toMatchObject({ kind: "home", name: "Minneapolis", countryCode: "US" });
+    expect(romeData.tasks.map((task) => task.ruleKey)).toContain("template:passport");
+    expect(romeData.parties[0].origin).toMatchObject({ name: "Minneapolis", lat: 44.97997 });
+
+    // And the plan made earlier takes the new home too: its starting point, her own household's,
+    // and the passport to-do it never got (findings T1 and P4).
+    const lisbonData = (await findPlanData(nora, lisbonTrip))!;
+    expect(lisbonData.plan.origin).toMatchObject({ kind: "home", name: "Minneapolis", countryCode: "US", lat: 44.97997 });
+    expect(lisbonData.plan.tz).toBe("Europe/Lisbon");
+    expect(lisbonData.parties[0].origin).toMatchObject({ name: "Minneapolis" });
+    expect(lisbonData.tasks.filter((task) => task.ruleKey === "template:passport")).toHaveLength(1);
+    // Nothing it already had was doubled.
+    const keys = lisbonData.tasks.map((task) => task.ruleKey).filter(Boolean);
+    expect(new Set(keys).size).toBe(keys.length);
+
+    // Once home is known, a starting place given for one plan is that plan's alone.
+    const fromLisbon = await created({ template: "trip", place: place(orlando), origin: place(lisbon), title: "Back to Orlando" });
+    expect((await planRow(fromLisbon)).origin).toEqual(lisbon);
+    await reload();
+    expect(nora.home.name).toBe("Minneapolis");
+  });
+
+  it("never touches somebody else's plans, nor the example", async () => {
+    as(mallory);
+    const theirs = await created({ template: "trip", place: place(lisbon) });
+    as(nora);
+    const example = (await seedExamplePlan(nora)).planId!;
+    await created({ template: "trip", place: place(orlando), origin: place(minneapolis) });
+    expect((await planRow(theirs)).origin).toEqual(chicago);
+    expect((await planRow(example)).origin).toMatchObject({ name: "Minneapolis", kind: "city" });
   });
 });
 
@@ -435,6 +577,158 @@ describe("updatePlan", () => {
     expect(before).toHaveLength(6);
   });
 
+  it("lets a page that was never put up follow a new name to a new address, and leaves a shared one alone (finding F27)", async () => {
+    const planId = await created({ template: "family_event", place: place(orlando), startDate: "2028-06-10", endDate: "2028-06-13" });
+    const slugOf = async () => (await t.db.select().from(schema.sites).where(eq(schema.sites.planId, planId)))[0].slug;
+    expect(await slugOf()).toBe("family-get-together-in-orlando");
+    await updatePlan(null, form({ planId, title: "Grandma June’s 80th" }));
+    expect(await slugOf()).toBe("grandma-junes-80th");
+    // Once the page has been put up, its address is out in the world: a rename leaves it.
+    await t.db.update(schema.sites).set({ status: "published", publishedAt: new Date() }).where(eq(schema.sites.planId, planId));
+    await updatePlan(null, form({ planId, title: "June turns eighty" }));
+    expect(await slugOf()).toBe("grandma-junes-80th");
+    // An address she chose herself is hers, draft or not.
+    const other = await created({ template: "trip", place: place(austin), title: "Austin weekend" });
+    await t.db.update(schema.sites).set({ slug: "our-austin-trip" }).where(eq(schema.sites.planId, other));
+    await updatePlan(null, form({ planId: other, title: "Austin long weekend" }));
+    expect((await t.db.select().from(schema.sites).where(eq(schema.sites.planId, other)))[0].slug).toBe("our-austin-trip");
+  });
+
+  it("moves her own schedule with the first day when she asks, each thing keeping its time of day; bookings never move (finding F13)", async () => {
+    const planId = await created({ template: "family_event", place: place(orlando), startDate: "2028-12-19", endDate: "2028-12-24" });
+    const ET = "America/New_York";
+    await t.db.insert(schema.itineraryItems).values([
+      { planId, type: "event", title: "The party", localDate: "2028-12-20", startTz: ET, startsAt: new Date("2028-12-20T23:00:00Z"), endsAt: new Date("2028-12-21T02:00:00Z"), endTz: ET },
+      { planId, type: "event", title: "Goodbye breakfast", localDate: "2028-12-24", startTz: ET, allDay: true },
+    ]);
+    const [flight] = await t.db
+      .insert(schema.bookings)
+      .values({ planId, kind: "flight", status: "booked", title: "DL 1482", startsAt: new Date("2028-12-19T17:45:00Z"), startTz: "America/Chicago", endsAt: new Date("2028-12-24T19:40:00Z"), endTz: "America/Chicago", details: emptyBookingDetails("flight") })
+      .returning();
+    const items = async () => (await t.db.select().from(schema.itineraryItems).where(eq(schema.itineraryItems.planId, planId))).sort((a, b) => a.localDate.localeCompare(b.localDate));
+
+    // Not asked: the dates move and the schedule stays where it is.
+    await updatePlan(null, form({ planId, startDate: "2028-12-26", endDate: "2028-12-31" }));
+    expect((await items()).map((item) => item.localDate)).toEqual(["2028-12-20", "2028-12-24"]);
+    await updatePlan(null, form({ planId, startDate: "2028-12-19", endDate: "2028-12-24" }));
+
+    // Asked: a week later, the party is a week later at the same hour, and the all-day thing on its new day.
+    await updatePlan(null, form({ planId, startDate: "2028-12-26", endDate: "2028-12-31", moveSchedule: "1" }));
+    const moved = await items();
+    expect(moved.map((item) => [item.title, item.localDate])).toEqual([
+      ["The party", "2028-12-27"],
+      ["Goodbye breakfast", "2028-12-31"],
+    ]);
+    expect(moved[0].startsAt!.toISOString()).toBe("2028-12-27T23:00:00.000Z");
+    expect(moved[0].endsAt!.toISOString()).toBe("2028-12-28T02:00:00.000Z");
+    expect(moved[1].startsAt).toBeNull();
+    // The flight is on the day it was booked for.
+    const [same] = await t.db.select().from(schema.bookings).where(eq(schema.bookings.id, flight.id));
+    expect(same.startsAt!.toISOString()).toBe("2028-12-19T17:45:00.000Z");
+
+    // Across the day the clocks change, a thing keeps its time of day (6 PM stays 6 PM).
+    await t.db.update(schema.itineraryItems).set({ localDate: "2029-03-09", startsAt: new Date("2029-03-09T23:00:00Z"), endsAt: null }).where(eq(schema.itineraryItems.title, "The party"));
+    await updatePlan(null, form({ planId, startDate: "2029-01-02", endDate: "2029-01-07", moveSchedule: "1" }));
+    const later = (await items()).find((item) => item.title === "The party")!;
+    expect(later.localDate).toBe("2029-03-16");
+    expect(later.startsAt!.toISOString()).toBe("2029-03-16T22:00:00.000Z");
+  });
+
+  it("after the dates move, what is booked for the old days stops reading as settled, and the trip says so first (findings F13, T6, P18)", async () => {
+    const denver: PlaceRef = { kind: "city", name: "Denver", region: "Colorado", countryCode: "US", lat: 39.73915, lon: -104.9847, tz: "America/Denver" };
+    const planId = await created({ template: "trip", place: place(denver), startDate: "2028-03-10", endDate: "2028-03-14", people: "1" });
+    // Flights out on Mar 10 and home on Mar 13, and a hotel for all four nights: both with a confirmation.
+    const before = (await findPlanData(lydia, planId))!;
+    const flight = before.bookings.find((booking) => booking.kind === "flight")!;
+    const stay = before.bookings.find((booking) => booking.kind === "lodging")!;
+    const me = before.people[0].id;
+    await t.db
+      .update(schema.bookings)
+      .set({
+        status: "booked",
+        title: "UA 1 ORD to DEN",
+        personIds: [me],
+        confirmationCode: "ABC123",
+        startsAt: new Date("2028-03-10T15:00:00Z"),
+        startTz: "America/Chicago",
+        endsAt: new Date("2028-03-13T23:00:00Z"),
+        endTz: "America/Chicago",
+        details: bookingDetailsSchema.parse({
+          kind: "flight",
+          tripType: "round_trip",
+          segments: [
+            { airlineIata: "UA", flightNumber: "1", originIata: "ORD", originTz: "America/Chicago", departsAt: "2028-03-10T15:00:00.000Z", destinationIata: "DEN", destinationTz: "America/Denver", arrivesAt: "2028-03-10T17:30:00.000Z" },
+            { airlineIata: "UA", flightNumber: "2", originIata: "DEN", originTz: "America/Denver", departsAt: "2028-03-13T20:00:00.000Z", destinationIata: "ORD", destinationTz: "America/Chicago", arrivesAt: "2028-03-13T23:00:00.000Z" },
+          ],
+        }),
+      })
+      .where(eq(schema.bookings.id, flight.id));
+    await t.db
+      .update(schema.bookings)
+      .set({ status: "booked", title: "The Curtis Denver", personIds: [me], confirmationCode: "H-1", details: bookingDetailsSchema.parse({ kind: "lodging", lodgingType: "hotel", propertyName: "The Curtis Denver", checkInDate: "2028-03-10", checkOutDate: "2028-03-14" }) })
+      .where(eq(schema.bookings.id, stay.id));
+
+    const NOW = new Date("2028-01-05T18:00:00Z");
+    const view = async () => planViewFrom((await findPlanData(lydia, planId))!, lydia, { now: NOW });
+    const settled = await view();
+    expect(settled.outOfStep).toEqual([]);
+    const tile = (which: Awaited<ReturnType<typeof view>>, key: string) => which.tools.find((entry) => entry.tool === key)!;
+    expect([tile(settled, "flights").tone, tile(settled, "stay").tone]).toEqual(["done", "done"]);
+    const litBefore = settled.figure.lit;
+    const leftBefore = settled.thingsLeft.count;
+
+    // She moves the trip three days later.
+    expect(await updatePlan(null, form({ planId, startDate: "2028-03-13", endDate: "2028-03-17" }))).toMatchObject({ ok: true });
+    const moved = await view();
+    expect(moved.outOfStep.map((entry) => [entry.tool, entry.sentence])).toEqual([
+      ["flights", "Your flights are for Mar 10–13, outside the trip’s dates."],
+      ["stay", "Your stay is for Mar 10–14, outside the trip’s dates."],
+    ]);
+    // Neither tile shows a tick any more; the first is the one that needs her.
+    expect([tile(moved, "flights").tone, tile(moved, "stay").tone]).toEqual(["underway", "underway"]);
+    expect(tile(moved, "flights")).toMatchObject({ state: "Booked for other dates", isNext: true });
+    expect(tile(moved, "stay")).toMatchObject({ state: "Booked for other dates", isNext: false });
+    // They are the first things left, and the first is the plan's next thing.
+    expect(moved.thingsLeft.count).toBe(leftBefore + 2);
+    expect(moved.thingsLeft.items.slice(0, 2).map((thing) => [thing.kind, thing.sentence, thing.actionLabel, thing.target.href])).toEqual([
+      ["flights", "Your flights are for Mar 10–13, outside the trip’s dates.", "Look at the flights", `/plans/${planId}/flights`],
+      ["stay", "Your stay is for Mar 10–14, outside the trip’s dates.", "Look at the stay", `/plans/${planId}/stay`],
+    ]);
+    expect(moved.thingsLeft.next).toBe(moved.thingsLeft.items[0]);
+    expect(moved.thingsLeft.headline).toBe(`${leftBefore + 2} things left`);
+    // The figure agrees: two stars that were lit are hollow again, and the count is the count.
+    expect(moved.figure.lit).toBe(litBefore - 2);
+    expect(moved.figure.left).toBe(moved.thingsLeft.count);
+    expect(moved.figure.next?.tool).toBe("flights");
+
+    // She puts the dates back: everything reads as settled again, with nothing left over.
+    await updatePlan(null, form({ planId, startDate: "2028-03-10", endDate: "2028-03-14" }));
+    const back = await view();
+    expect(back.outOfStep).toEqual([]);
+    expect([tile(back, "flights").tone, tile(back, "stay").tone]).toEqual(["done", "done"]);
+    expect(back.figure.lit).toBe(litBefore);
+    expect(back.thingsLeft.count).toBe(leftBefore);
+  });
+
+  it("lets a name she never typed follow a new place or new dates, and leaves a name of her own alone", async () => {
+    const denver: PlaceRef = { kind: "city", name: "Denver", region: "Colorado", countryCode: "US", lat: 39.73915, lon: -104.9847, tz: "America/Denver" };
+    const honolulu: PlaceRef = { kind: "city", name: "Honolulu", region: "Hawaii", countryCode: "US", lat: 21.30694, lon: -157.85833, tz: "Pacific/Honolulu" };
+    const planId = await created({ template: "trip", place: place(denver), startDate: "2028-03-10", endDate: "2028-03-14" });
+    expect((await planRow(planId)).title).toBe("Trip to Denver");
+    await updatePlan(null, form({ planId, place: place(honolulu) }));
+    expect((await planRow(planId)).title).toBe("Trip to Honolulu");
+    // Its page, never put up, follows too: title and address.
+    const [site] = await t.db.select().from(schema.sites).where(eq(schema.sites.planId, planId));
+    expect(site).toMatchObject({ title: "Trip to Honolulu", slug: "trip-to-honolulu" });
+    // New dates that take in a holiday rename it the same way.
+    await updatePlan(null, form({ planId, startDate: "2028-12-20", endDate: "2028-12-27" }));
+    expect((await planRow(planId)).title).toBe("Christmas in Honolulu");
+    // A name of her own stays where she put it.
+    await updatePlan(null, form({ planId, title: "Our winter escape" }));
+    await updatePlan(null, form({ planId, place: place(denver), startDate: "2028-03-10", endDate: "2028-03-14" }));
+    expect((await planRow(planId)).title).toBe("Our winter escape");
+  });
+
   it("changes the kind of plan without touching what is in it", async () => {
     expect(await update({ template: "work" })).toMatchObject({ ok: false, error: "Say whether you are traveling or hosting." });
     expect(await update({ template: "work", workMode: "event" })).toMatchObject({ ok: true });
@@ -489,7 +783,7 @@ describe("duplicatePlan", () => {
     const copy = (await findPlanData(lydia, result.planId))!;
 
     expect(copy.plan).toMatchObject({
-      title: "Hartley Family Christmas copy",
+      title: "Hartley Family Christmas, next time",
       template: "family_event",
       startDate: null,
       endDate: null,
@@ -538,8 +832,9 @@ describe("duplicatePlan", () => {
     // The page keeps its look, sections and questions, as a draft at a new address.
     expect(copy.site).toMatchObject({
       status: "draft",
-      slug: "hartley-family-christmas-copy",
-      title: "Hartley Family Christmas copy",
+      // Called for next time, never "… copy" (finding F49), until she names it.
+      slug: "hartley-family-christmas-next-time",
+      title: "Hartley Family Christmas, next time",
       theme: original.site!.theme,
       accent: original.site!.accent,
       subtitle: original.site!.subtitle,
@@ -562,6 +857,35 @@ describe("duplicatePlan", () => {
     const dated = (await findPlanData(lydia, copy.plan.id))!;
     expect(dated.tasks.find((task) => task.ruleKey === "template:dietary")?.dueDate).toBe("2028-12-04");
     expect(dated.plan.replyDeadline).toBe("2028-11-27");
+  });
+
+  it("names a copy for next time, once, and leaves last time's reminders behind (finding F49)", async () => {
+    const planId = await created({ template: "family_event", place: place(orlando), startDate: inDays(40), endDate: inDays(45), title: "Grandma June’s 80th" });
+    // A reminder a rule wrote about these dates, and a to-do of her own.
+    await t.db.insert(schema.tasks).values([
+      { planId, title: "USPS can hold your mail Dec 19–23. Ask any time from Nov 28", source: "rule", ruleKey: "rule:hold-mail", essential: false },
+      { planId, title: "Borrow the long table from Ruth", source: "user", essential: false },
+    ]);
+    const first = await duplicatePlan(null, form({ planId }));
+    if (!first.ok) throw new Error("no copy");
+    const copy = (await findPlanData(lydia, first.planId))!;
+    expect(copy.plan.title).toBe("Grandma June’s 80th, next time");
+    expect(copy.site!.slug).toBe("grandma-junes-80th-next-time");
+    const titles = copy.tasks.map((task) => task.title);
+    expect(titles).toContain("Borrow the long table from Ruth");
+    expect(titles.some((title) => /USPS|Dec 19/.test(title))).toBe(false);
+    expect(copy.tasks.every((task) => task.source !== "rule" && task.dueDate === null)).toBe(true);
+    // A copy of the copy does not stammer.
+    const second = await duplicatePlan(null, form({ planId: first.planId }));
+    if (!second.ok) throw new Error("no second copy");
+    expect((await planRow(second.planId)).title).toBe("Grandma June’s 80th, next time");
+    // A name at the limit still fits, whole words and all.
+    const long = await created({ template: "trip", place: place(austin), title: "A".repeat(120) });
+    const third = await duplicatePlan(null, form({ planId: long }));
+    if (!third.ok) throw new Error("no third copy");
+    const title = (await planRow(third.planId)).title;
+    expect(title.length).toBeLessThanOrEqual(120);
+    expect(title.endsWith(", next time")).toBe(true);
   });
 
   it("never copies another person's plan", async () => {
@@ -701,7 +1025,8 @@ describe("a plan made close to its dates", () => {
     // And things left never says "This was due" on the day it was made.
     const view = planViewFrom(data, lydia, { now: new Date() });
     expect(view.thingsLeft.items.filter((thing) => thing.kind === "task").map((thing) => thing.detail).join(" ")).not.toContain("This was due");
-    expect(view.thingsLeft.items.filter((thing) => thing.kind === "people").map((thing) => [thing.sentence, thing.actionLabel])).toEqual([["Invite your guests.", "Copy the invite"]]);
+    // The new plan's page is still a draft, and an invite is a link to it (finding D28).
+    expect(view.thingsLeft.items.filter((thing) => thing.kind === "people").map((thing) => [thing.sentence, thing.actionLabel])).toEqual([["Publish the page, then invite your guests.", "Review and publish"]]);
 
     // Moving the dates out again brings the usual dates back: they still follow the plan.
     const moved = await updatePlan(null, form({ planId, startDate: inDays(200), endDate: inDays(204) }));

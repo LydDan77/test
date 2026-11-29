@@ -44,7 +44,9 @@ async function Loaded({ searchParams }: Pick<PageProps<"/plans/new">, "searchPar
       key={`${template}-${workMode ?? ""}`}
       template={template}
       workMode={workMode}
-      home={{ name: user.home.name, tz: user.home.tz }}
+      // A home is known once she has chosen it from the list (it then has coordinates). Until
+      // then it is a guess from her phone's clock, and the flow asks where she is starting from.
+      home={{ name: user.home.name, tz: user.home.tz, known: user.home.lat !== undefined && user.home.lon !== undefined }}
       today={localDateOf(now, user.home.tz)}
       defaultPeople={templateConfig({ template, workMode }).defaultPeopleCount}
     />

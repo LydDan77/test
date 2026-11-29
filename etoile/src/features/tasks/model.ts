@@ -75,11 +75,20 @@ export type TasksModel = {
   pageLive: boolean;
 };
 
-type Person = { id: string; name: string; role: string };
+type Person = { id: string; name: string; role: string; rsvpStatus?: string };
 
 function nameOf(person: Person | undefined): string | null {
   if (!person) return null;
   return person.role === "organizer" ? "You" : firstNameOf(person.name);
+}
+
+/**
+ * The person a to-do or a thing to bring is down to, unless they have since said they can't
+ * make it. Nothing is rewritten when a guest says no (decision 9): their to-dos read as nobody's
+ * again and what they were bringing as not taken, until she hands it to someone else.
+ */
+function stillComing(person: Person | undefined): Person | undefined {
+  return person && person.rsvpStatus !== "no" ? person : undefined;
 }
 
 /** "these" for several of something, "it" for one. */
@@ -130,8 +139,9 @@ function wayTo(task: Pick<Task, "done" | "ruleKey">, view: Pick<PlanHub, "plan" 
 
 function modelOf(task: Task, people: Map<string, Person>, today: LocalDate, byTool: string | null, go: TaskModel["go"]): TaskModel {
   const kind = task.kind as TaskKindKey;
-  const doer = nameOf(task.assigneePersonId ? people.get(task.assigneePersonId) : undefined);
-  const taker = task.claimedByPersonId ? people.get(task.claimedByPersonId) : undefined;
+  const owner = stillComing(task.assigneePersonId ? people.get(task.assigneePersonId) : undefined);
+  const doer = nameOf(owner);
+  const taker = stillComing(task.claimedByPersonId ? people.get(task.claimedByPersonId) : undefined);
   const typedName = !taker && task.claimedByName?.trim() ? task.claimedByName.trim() : null;
   const takerName = nameOf(taker) ?? typedName;
   const due = task.dueDate;
@@ -153,7 +163,7 @@ function modelOf(task: Task, people: Map<string, Person>, today: LocalDate, byTo
     taken: kind === "bring" && takerName ? (takerName === "You" ? `You’re bringing ${itOrThese(task)}` : `${takerName}’s bringing ${itOrThese(task)}`) : null,
     values: {
       title: task.title,
-      who: kind === "bring" ? (taker ? taker.id : typedName ? "typed" : "") : task.assigneePersonId && people.has(task.assigneePersonId) ? task.assigneePersonId : "",
+      who: kind === "bring" ? (taker ? taker.id : typedName ? "typed" : "") : (owner?.id ?? ""),
       dueDate: due ?? "",
       quantity: task.quantity ? String(task.quantity) : "",
     },

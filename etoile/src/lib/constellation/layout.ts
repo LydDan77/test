@@ -54,6 +54,12 @@ export type ConstellationStar = {
   href?: string;
   /** The viewer's own star, on a page a guest sees. */
   you?: boolean;
+  /**
+   * What the plain list under the picture says for this star, in place of the word its state
+   * would get: a person's answer ("coming", "can’t make it", "maybe", "no reply yet").
+   * planPeopleStars() fills it in; a thing's star has none. Never drawn.
+   */
+  said?: string;
   /** Name this star whatever the label mode says. */
   show?: boolean;
   /** A side the name would rather sit on. */
@@ -254,6 +260,82 @@ type Seat = { cost: number; b: Box; x: number; y: number; lead: boolean; line: b
 
 const EMPTY_REPORT: LayoutReport = { worst: 0, dropped: 0, tagOff: false, foreign: 0, overlaps: 0, tight: 0, smallest: 99, thin: 0, thinnest: 99, stolen: 0 };
 
+/**
+ * The lines that join a kept figure across its gaps (DESIGN.md section 15, "a kept figure with
+ * someone missing can come apart"; finding D19). A guest who could not come is left out of the
+ * kept picture along with their lines; if they sat in the middle, their neighbours are joined
+ * by one line, so what is kept is still one figure and nobody's star stands alone.
+ *
+ * For each run of missing stars, the stars around it that are no longer joined by any path are
+ * joined again: the shortest line first, and a line that would cross another, or run through a
+ * star, only when there is no other way. No star moves; only lines are added, and as few as
+ * make the figure whole (one fewer than the pieces a gap leaves).
+ */
+export function bridgesAcrossGaps<T extends Point & { r?: number }>(
+  edges: readonly (readonly [number, number])[],
+  points: readonly T[],
+  isShown: (point: T) => boolean,
+  drawn: readonly (readonly [number, number])[],
+): [number, number][] {
+  const n = points.length;
+  const shownAt = points.map((point) => isShown(point));
+  const piece = Array.from({ length: n }, (_, index) => index);
+  const find = (index: number): number => {
+    let root = index;
+    while (piece[root] !== root) root = piece[root];
+    while (piece[index] !== root) [piece[index], index] = [root, piece[index]];
+    return root;
+  };
+  for (const [a, b] of drawn) piece[find(a)] = find(b);
+  const next: number[][] = Array.from({ length: n }, () => []);
+  for (const [a, b] of edges) {
+    if (a < n && b < n) {
+      next[a].push(b);
+      next[b].push(a);
+    }
+  }
+
+  const lines: (readonly [number, number])[] = [...drawn];
+  const added: [number, number][] = [];
+  const seen = new Set<number>();
+  for (let start = 0; start < n; start++) {
+    if (shownAt[start] || seen.has(start)) continue;
+    // one run of missing stars, and the stars that stand around it
+    const around = new Set<number>();
+    const stack = [start];
+    seen.add(start);
+    while (stack.length > 0) {
+      const at = stack.pop() as number;
+      for (const other of next[at]) {
+        if (shownAt[other]) around.add(other);
+        else if (!seen.has(other)) {
+          seen.add(other);
+          stack.push(other);
+        }
+      }
+    }
+    const border = [...around].sort((a, b) => a - b);
+    const pairs: { a: number; b: number; length: number; messy: boolean }[] = [];
+    for (let i = 0; i < border.length; i++) {
+      for (let j = i + 1; j < border.length; j++) {
+        const a = border[i];
+        const b = border[j];
+        const crossing = lines.some(([c, d]) => c !== a && c !== b && d !== a && d !== b && crosses(points[a], points[b], points[c], points[d]));
+        const through = points.some((point, index) => shownAt[index] && index !== a && index !== b && distSeg(point, points[a], points[b]) < (point.r ?? 6) * 1.6 + 3);
+        pairs.push({ a, b, length: dist(points[a], points[b]), messy: crossing || through });
+      }
+    }
+    pairs.sort((first, second) => Number(first.messy) - Number(second.messy) || first.length - second.length || first.a - second.a || first.b - second.b);
+    for (const pair of pairs) {
+      if (find(pair.a) === find(pair.b)) continue;
+      piece[find(pair.a)] = find(pair.b);
+      added.push([pair.a, pair.b]);
+      lines.push([pair.a, pair.b]);
+    }
+  }
+  return added;
+}
+
 /** Where everything in the picture sits. See the top of this file. */
 export function layoutConstellation(o: ConstellationOptions): ConstellationLayout {
   const w = o.width;
@@ -320,7 +402,10 @@ export function layoutConstellation(o: ConstellationOptions): ConstellationLayou
 
   const linkTag = o.links === "tag" || o.links === "named";
   const linkNamed = o.links === "named";
-  const drawn = fig.edges.filter((e) => shown(PP[e[0]]) && shown(PP[e[1]]));
+  const drawn: (readonly [number, number])[] = fig.edges.filter((e) => shown(PP[e[0]]) && shown(PP[e[1]]));
+  // A kept figure leaves out what was never lit, and its lines with it. Where that would leave
+  // the figure in pieces, the neighbours across the gap are joined, so it stays one figure.
+  if (o.kept) drawn.push(...bridgesAcrossGaps(fig.edges, PP, shown, drawn));
 
   /* a caption: one quiet line of words in the lane along the bottom of the picture. A tag that has no clean seat
      beside its star may take the lane instead, and then the caption is left out. */

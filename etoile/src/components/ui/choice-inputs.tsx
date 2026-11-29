@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { Check, CircleAlert } from "lucide-react";
-import { useId, type ComponentProps, type ReactNode } from "react";
+import { useId, type ComponentProps, type ReactNode, type Ref } from "react";
 import { Bubble } from "./bubble";
 import { cx } from "./cx";
 import { FieldFrame, type FieldProps } from "./field";
@@ -13,6 +13,35 @@ import { FieldFrame, type FieldProps } from "./field";
 type InputRest = Omit<ComponentProps<"input">, "className" | "children" | "type">;
 
 /**
+ * A choice a component holds (`checked` with `onChange`) must come through a save as it is.
+ *
+ * React resets a form once its action has run, and a reset puts every box and radio back to
+ * its DEFAULT. React sets that default once, when the input is first drawn, and never again
+ * for an input it holds. So a held choice she had changed came back as it first was, on
+ * screen and in the next save, while the component still believed the new one (hand-over
+ * H-7: both arrival forms carried a hidden field and a remount to get round it).
+ *
+ * This keeps the default in step with the held choice, so a reset changes nothing. It is a
+ * ref, which only a client component can give: a held choice always comes from one (it needs
+ * `onChange`), and without one nothing is attached, so these still render from a server
+ * component.
+ */
+function heldThroughReset(checked: boolean, own?: Ref<HTMLInputElement>): (node: HTMLInputElement | null) => void {
+  return (node) => {
+    // After a reset the browser follows the default again, so setting it here also puts right
+    // a choice that changed in the very update that reset the form.
+    if (node && node.defaultChecked !== checked) node.defaultChecked = checked;
+    if (typeof own === "function") own(node);
+    else if (own) own.current = node;
+  };
+}
+
+/** The ref for a box given `checked` and `onChange` by its caller; the caller's own ref otherwise. */
+function refFor(rest: InputRest): Ref<HTMLInputElement> | undefined {
+  return typeof rest.checked === "boolean" && typeof rest.onChange === "function" ? heldThroughReset(rest.checked, rest.ref) : rest.ref;
+}
+
+/**
  * On or off, for something that takes effect as a setting ("Show who's coming on the page").
  * The whole row is the target, at least 56 tall.
  */
@@ -23,7 +52,7 @@ export function Switch({ label, sub, className, ...rest }: InputRest & { label: 
         <span className="text-17 leading-[1.3] font-bold">{label}</span>
         {sub ? <span className="text-15 text-ink-2">{sub}</span> : null}
       </span>
-      <input {...rest} type="checkbox" role="switch" className="peer sr-only" />
+      <input {...rest} ref={refFor(rest)} type="checkbox" role="switch" className="peer sr-only" />
       <span
         aria-hidden="true"
         data-mark=""
@@ -45,7 +74,7 @@ export function Checkbox({ label, sub, error, className, ...rest }: InputRest & 
   const errorId = useId();
   const box = (
     <label className={cx("flex min-h-11 cursor-pointer items-start gap-3 py-2.5 has-disabled:cursor-not-allowed has-disabled:opacity-60", !error && className)}>
-      <input {...rest} type="checkbox" aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} className="peer sr-only" />
+      <input {...rest} ref={refFor(rest)} type="checkbox" aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} className="peer sr-only" />
       <span
         aria-hidden="true"
         data-mark=""
@@ -134,6 +163,8 @@ export function RadioCards({
                 // Only a client component can pass onChange; without one nothing is attached,
                 // so these also render from a server component.
                 onChange={onChange ? () => onChange(option.value) : undefined}
+                // a held choice stays chosen when the form is reset after a save
+                ref={controlled && onChange ? heldThroughReset(value === option.value) : undefined}
                 className="peer sr-only"
               />
               {option.icon ? <Bubble icon={option.icon} /> : null}
@@ -201,6 +232,8 @@ export function Segmented({
                 // Only a client component can pass onChange; without one nothing is attached,
                 // so these also render from a server component.
                 onChange={onChange ? () => onChange(option.value) : undefined}
+                // a held choice stays chosen when the form is reset after a save
+                ref={controlled && onChange ? heldThroughReset(value === option.value) : undefined}
                 className="peer sr-only"
               />
               {/* data-mark: in a contrast theme the pill's fill is gone, and the chosen words take the highlight instead */}

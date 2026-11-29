@@ -142,7 +142,7 @@ export function leaveByPlans(facts: LeaveByRuleInput): LeaveByPlan[] {
  *
  *   leaveByRule(facts)
  *   // [{ ruleId: "A9", headline: "Leave by about 8:30 AM for your 11:45 AM flight.",
- *   //    detail: "Leave by about 8:30 AM: 11:45 AM flight, 2 hours 30 minutes at the airport, 35 minutes' drive. The drive is an estimate from the distance.", … }]
+ *   //    detail: "Leave by about 8:30 AM: 11:45 AM flight, 2 hours 30 minutes at the airport, 35 minutes' drive, 5 minutes to spare. The drive is an estimate from the distance.", … }]
  */
 export function leaveByRule(facts: LeaveByRuleInput): RuleItem[] {
   const { now, wording } = facts;

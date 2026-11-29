@@ -1,8 +1,8 @@
 "use client";
 
-import { Download, Trash2 } from "lucide-react";
+import { Download, KeyRound, LogOut, Trash2 } from "lucide-react";
 import { unstable_rethrow } from "next/navigation";
-import { useActionState, useOptimistic, useState, useTransition } from "react";
+import { useActionState, useEffect, useOptimistic, useState, useSyncExternalStore, useTransition } from "react";
 import { MoreFold, Problem } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
 import { Segmented, Switch } from "@/components/ui/choice-inputs";
@@ -12,6 +12,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { ThemeChoice, type ThemeChoiceValue } from "@/components/ui/theme-choice";
 import { SavedNote } from "@/components/ui/you-parts";
 import type { ActionResult } from "@/lib/action";
+import { changePassword, signOutEverywhere, type ChangePasswordState } from "@/features/auth/actions";
 import type { MilitaryStyle, TimeStyle, UnitSystem } from "@/lib/domain";
 import { deleteAccount, exportMyData, setNewsSource, updateSettings, type DeleteAccountState } from "./actions";
 import { DELETE_WORD } from "./words";
@@ -264,6 +265,184 @@ export function ThemeSetting({ label }: { label: string }) {
     <>
       <ThemeChoice label={label} onChoose={(choice) => save({ theme: choice }, THEME_SAVED[choice])} />
       <Outcome said={said} error={error} />
+    </>
+  );
+}
+
+/* ---------- keep the sky still ---------- */
+
+/** Where the choice is kept, on this device: the script in src/app/layout.tsx reads it before the first paint. */
+const MOTION_KEY = "motion";
+const STILL = "still";
+
+function readStill(): boolean {
+  try {
+    return window.localStorage.getItem(MOTION_KEY) === STILL;
+  } catch {
+    return false; // a private window, or storage switched off: nothing was chosen
+  }
+}
+
+const stillListeners = new Set<() => void>();
+function subscribeStill(listener: () => void) {
+  stillListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    stillListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+/**
+ * "Keep the sky still" (finding A24): one switch for people who do not know their phone has a
+ * "reduce motion" setting. On, the stars stop twinkling, the clock's colon stops blinking,
+ * nothing falls and nothing draws itself in: every picture is simply complete, exactly as it
+ * is with the phone's own setting. It is remembered on this device, like light or dark, and
+ * applied before the first paint by the script in the root layout (window.__etoileMotion is
+ * that script's own switch: it puts the class `motion` on <html>, or takes it away).
+ */
+export function MotionSetting() {
+  // Not known on the server: the switch shows "off" until the page is alive, then what was chosen.
+  const stored = useSyncExternalStore(subscribeStill, readStill, () => false);
+  const [said, setSaid] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // The phone's own setting already keeps everything still: say so, so the switch is not a puzzle.
+  const [phoneAsksStill, setPhoneAsksStill] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const read = () => setPhoneAsksStill(media.matches);
+    read();
+    media.addEventListener("change", read);
+    return () => media.removeEventListener("change", read);
+  }, []);
+
+  function choose(still: boolean) {
+    setError(null);
+    try {
+      if (still) window.localStorage.setItem(MOTION_KEY, STILL);
+      else window.localStorage.removeItem(MOTION_KEY);
+    } catch {
+      setSaid(null);
+      setError("We couldn’t remember that on this device. Your phone’s own “reduce motion” setting does the same thing.");
+      return;
+    }
+    (window as unknown as { __etoileMotion?: () => void }).__etoileMotion?.();
+    for (const listener of stillListeners) listener();
+    setSaid(still ? "Saved. The sky stays still on this device." : phoneAsksStill ? "Saved. Your phone’s own setting still keeps things still." : "Saved. The stars twinkle again.");
+  }
+
+  return (
+    <>
+      <RowList>
+        <Switch
+          label="Keep the sky still"
+          sub={phoneAsksStill && !stored ? "Your phone already asks for less motion, so everything is still." : "No twinkling stars, no blinking clock, nothing falling. On this device."}
+          checked={stored}
+          onChange={(event) => choose(event.target.checked)}
+        />
+      </RowList>
+      <Outcome said={said} error={error} />
+    </>
+  );
+}
+
+/* ---------- a new password; every device signed out ---------- */
+
+/**
+ * "Change my password", behind a sheet with two fields (finding T35: with no reset email in
+ * this version, a signed-in change is the only way to replace a password). Changing it signs
+ * every other device out; this one stays signed in. What was typed is never sent back.
+ */
+export function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const [state, formAction, pending] = useActionState<ChangePasswordState, FormData>(async (prev, formData) => {
+    const result = await changePassword(prev, formData);
+    if (result?.ok) {
+      setOpen(false);
+      setSaid("Saved. Your password is changed, and every other device is signed out.");
+    }
+    return result;
+  }, null);
+  const failed = state && !state.ok ? state : null;
+  const currentError = failed?.fieldErrors?.currentPassword?.[0];
+  const newError = failed?.fieldErrors?.newPassword?.[0];
+  return (
+    <div className="min-w-0">
+      <Button
+        icon={KeyRound}
+        onClick={() => {
+          setSaid(null);
+          setOpen(true);
+        }}
+      >
+        Change my password
+      </Button>
+      <SavedNote>{said}</SavedNote>
+      <Sheet open={open} onClose={() => setOpen(false)} kicker="Your account" title="Choose a new password." sub="Every other phone and computer is signed out when you change it. This one stays signed in.">
+        {/* made afresh each time it opens: a password typed and abandoned does not wait in the field */}
+        {open ? (
+          <form action={formAction} noValidate>
+            <FieldStack>
+              <TextInput label="The password you have now" name="currentPassword" type="password" autoComplete="current-password" error={currentError ? `${currentError}.` : undefined} />
+              <TextInput label="Your new password" name="newPassword" type="password" autoComplete="new-password" hint="A few words together are easy to remember and hard to guess." error={newError ? `${newError}.` : undefined} />
+            </FieldStack>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <Button type="submit" kind="primary" size="main" icon={KeyRound} busy={pending} busyLabel="Changing it…">
+                Change my password
+              </Button>
+              <Button size="main" onClick={() => setOpen(false)}>
+                Keep the one I have
+              </Button>
+            </div>
+            {failed && !currentError && !newError ? <Problem>{failed.error}</Problem> : null}
+          </form>
+        ) : null}
+      </Sheet>
+    </div>
+  );
+}
+
+/**
+ * "Sign out everywhere", for "I left it signed in somewhere" (finding T35). It asks first:
+ * this device is signed out too. The question takes the keyboard, not an answer.
+ */
+export function SignOutEverywhere() {
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  function go() {
+    if (pending) return;
+    setError(null);
+    startTransition(async () => {
+      try {
+        await signOutEverywhere(); // ends at the front page
+      } catch (thrown) {
+        // The redirect travels as an error: let it through.
+        unstable_rethrow(thrown);
+        setError("We couldn’t sign you out just now. Nothing changed. Try again in a moment.");
+      }
+    });
+  }
+
+  return (
+    <>
+      <Button block icon={LogOut} onClick={() => setOpen(true)}>
+        Sign out everywhere
+      </Button>
+      <Sheet open={open} onClose={() => setOpen(false)} kicker="Your account" title="Sign out on every device?" sub="Every phone and computer signed in to your account is signed out, this one too. You sign in again with your email and your password.">
+        <div className="flex flex-col gap-2.5">
+          <Button kind="primary" size="main" icon={LogOut} busy={pending} busyLabel="Signing out…" onClick={go}>
+            Yes, sign out everywhere
+          </Button>
+          <Button size="main" onClick={() => setOpen(false)}>
+            Stay signed in
+          </Button>
+        </div>
+        {error ? <Problem>{error}</Problem> : null}
+      </Sheet>
     </>
   );
 }

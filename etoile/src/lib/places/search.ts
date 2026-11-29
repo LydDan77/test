@@ -104,11 +104,20 @@ function canon(name: string): string {
   return text.replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-/** Towns before everything else; a name that is exactly what was typed before a longer one; then the bigger place. Stable. */
+/** A name that is exactly what was typed counts as a place this many times its size. */
+const EXACT_NAME_WEIGHT = 100;
+/** And as at least this many people, so a village of unknown size still leads the towns that only start with its name. */
+const EXACT_NAME_FLOOR = 1000;
+
+/**
+ * Towns before everything else; then the bigger place, where a name that is exactly what was
+ * typed counts for a hundred times its size. So "Paris" is Paris and not Parish, and "Lond",
+ * typed on the way to London, is London and not the village of Lond (finding D24). Stable.
+ */
 function rank(places: StoredPlace[], typed: string): StoredPlace[] {
   const wanted = canon(typed.split(",")[0]);
-  const exact = (p: StoredPlace) => (canon(p.place.name) === wanted ? 1 : 0);
-  return [...places].sort((a, b) => Number(b.populated) - Number(a.populated) || exact(b) - exact(a) || b.population - a.population);
+  const weight = (p: StoredPlace) => (canon(p.place.name) === wanted ? Math.max(p.population, EXACT_NAME_FLOOR) * EXACT_NAME_WEIGHT : p.population);
+  return [...places].sort((a, b) => Number(b.populated) - Number(a.populated) || weight(b) - weight(a));
 }
 
 /** Lower-case, single spaces, no space before a comma: the form used as the cache key. */

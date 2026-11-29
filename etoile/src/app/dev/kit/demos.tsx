@@ -1,9 +1,9 @@
 "use client";
 
 import { Check, Search, Trash2, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { RadioCards, Segmented } from "@/components/ui/choice-inputs";
+import { Checkbox, RadioCards, Segmented, Switch } from "@/components/ui/choice-inputs";
 import { FieldStack, TextArea, TextInput } from "@/components/ui/field";
 import { NumberStepper } from "@/components/ui/number-stepper";
 import { AirportField } from "@/components/ui/place-field";
@@ -222,5 +222,56 @@ export function ControlledChoices() {
         ]}
       />
     </div>
+  );
+}
+
+/**
+ * Choices a component holds, inside a form with an action. React resets a form once its action
+ * has run; a held choice must come through that as it is, on screen and in the next save
+ * (hand-over H-7: a radio held checked came back unchecked, and the next save went without it).
+ */
+export function HeldChoicesDemo() {
+  const [ride, setRide] = useState("pickup");
+  const [trip, setTrip] = useState("round");
+  const [text, setText] = useState(false);
+  const [tell, setTell] = useState(true);
+  // What the form really sent, each time: the proof is in the second save.
+  const [sent, save, saving] = useActionState<string[], FormData>(async (before, formData) => {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const line = ["held-ride", "held-trip", "held-text", "held-tell"].map((name) => `${name.slice(5)}=${String(formData.get(name) ?? "off")}`).join(", ");
+    return [...before, line];
+  }, []);
+  return (
+    <form action={save} className="flex flex-col gap-[22px]">
+      <RadioCards
+        label="How will Megan get to the house?"
+        name="held-ride"
+        value={ride}
+        onChange={setRide}
+        options={[
+          { value: "pickup", title: "We’ll pick them up" },
+          { value: "book", title: "Book them a car" },
+          { value: "own", title: "They’ve got it" },
+        ]}
+      />
+      <Segmented
+        label="Which way"
+        name="held-trip"
+        value={trip}
+        onChange={setTrip}
+        options={[
+          { value: "one", label: "One way" },
+          { value: "round", label: "Round trip" },
+        ]}
+      />
+      <Switch name="held-text" label="Text me the night before" checked={text} onChange={(event) => setText(event.target.checked)} />
+      <Checkbox name="held-tell" label="Tell everyone when I leave home" checked={tell} onChange={(event) => setTell(event.target.checked)} />
+      <Button type="submit" kind="primary" busy={saving} busyLabel="Saving…">
+        Save the choices
+      </Button>
+      <p role="status" className="text-15 text-ink-2">
+        {sent.length === 0 ? "Nothing saved yet. Change a choice, save, and save again: both saves must carry it." : `Save ${sent.length} sent: ${sent[sent.length - 1]}.`}
+      </p>
+    </form>
   );
 }

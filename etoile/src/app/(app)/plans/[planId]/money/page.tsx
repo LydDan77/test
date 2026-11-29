@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Money" };
 
 export default function MoneyPage({ params }: PageProps<"/plans/[planId]/money">) {
   return (
-    <Suspense fallback={<MoneyLoading cards={3} />}>
+    <Suspense fallback={<MoneyLoading cards={3} layout="list" />}>
       <Money params={params} />
     </Suspense>
   );

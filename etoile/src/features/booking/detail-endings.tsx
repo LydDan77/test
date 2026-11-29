@@ -33,7 +33,7 @@ export function BookingEndings({ planId, bookingId, title, canCancel }: { planId
         Remove it
       </Button>
 
-      <Sheet open={asking === "cancel"} onClose={() => setAsking(null)} kicker={title} title="Did you cancel it?" sub="We’ll keep it on record as canceled and put it back on your list of things to book. This doesn’t cancel anything with the seller.">
+      <Sheet open={asking === "cancel"} onClose={() => setAsking(null)} kicker={title} title="Did you cancel it?" sub="We’ll mark it canceled and put it back on your list of things to book. Its cost stays under Money: take it off there if you got the money back. This doesn’t cancel anything with the seller.">
         <form action={cancel}>
           {ids}
           <Answer likely icon={Ban} title="Yes, it’s canceled" sub="Mark it canceled here" type="submit" aria-disabled={cancelling || undefined} />
@@ -46,7 +46,7 @@ export function BookingEndings({ planId, bookingId, title, canCancel }: { planId
         ) : null}
       </Sheet>
 
-      <Sheet open={asking === "remove"} onClose={() => setAsking(null)} kicker={title} title="Take it off the plan?" sub="It goes from this trip for good, with what you recorded about it. This doesn’t cancel anything with the seller.">
+      <Sheet open={asking === "remove"} onClose={() => setAsking(null)} kicker={title} title="Take it off the plan?" sub="It goes from this trip for good, with everything you saved about it and its cost under Money. This doesn’t cancel anything with the seller.">
         <form action={remove}>
           {ids}
           <Answer likely icon={Trash2} title="Yes, remove it" sub="Take it off this trip" type="submit" aria-disabled={removing || undefined} />

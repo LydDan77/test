@@ -1,26 +1,26 @@
 import "server-only";
 
-import { ArrowRight, BedDouble, Bike, CalendarDays, ChefHat, Gift, ListChecks, ShoppingBasket, Store, Utensils, type LucideIcon } from "lucide-react";
+import { ArrowRight, BedDouble, Bike, CalendarDays, ChefHat, Clock, Gift, ListChecks, MapPin, ShoppingBasket, Store, Users, Utensils, type LucideIcon } from "lucide-react";
 import type { Route } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ItemCard } from "@/components/ui/card";
 import { Assure, FlowScaffold } from "@/components/ui/flow";
 import { NightRow } from "@/components/ui/night-row";
-import { ChoiceRow, RowList } from "@/components/ui/rows";
+import { ChoiceRow, LookList, LookRow, RowList } from "@/components/ui/rows";
 import { Section, SectionHead } from "@/components/ui/section";
 import { Status } from "@/components/ui/status";
 import { BookedWord } from "@/features/booking/booked-word";
 import { toolHref } from "@/features/booking/model";
-import { NextSteps } from "@/features/booking/next-steps";
-import { BookingToolPage, toolBar, ToolAfter, toolNextSteps, type ToolFrame } from "@/features/booking/tool-screen";
+import { BookingToolPage, hubLit, toolBar, ToolAfter, toolIsLit, type ToolFrame } from "@/features/booking/tool-screen";
 import { bookingTarget } from "@/features/booking/types";
 import { sayName } from "@/features/plans/words";
 import { clockText } from "@/lib/calendar";
 import { addressText } from "@/lib/booking/wording";
 import { formatDate, isLocalDate } from "@/lib/time";
-import { MealChoices, MealForm, type MealChoice } from "./choices";
-import { dietLine, foodNights, homeForm, nightWords, stayPlaceOf, windowFor, type MealSort, type Night, type NightItem } from "./meals";
+import { orderOpensOn } from "@/lib/booking";
+import { MealChoices, MealForm, PlanMealButton, type MealChoice } from "./choices";
+import { dietLine, foodNights, homeForm, nightWords, stayPlaceOf, windowFor, type DeliverySort, type MealSort, type Night, type NightItem } from "./meals";
 
 // Food's own screens: "Which night · Where from · Save it".
 //
@@ -50,6 +50,12 @@ function foodRoot(frame: ToolFrame, query: Record<string, string | undefined>) {
     const found = foodNights(frame.view).nights.find((entry) => entry.date === night);
     if (!found) notFound();
     if (query.choose === "table" || query.choose === "bringing") return <MealFormScreen frame={frame} night={found} sort={query.choose} />;
+    if (query.choose === "delivered" || query.choose === "groceries" || query.choose === "catering") {
+      // One of these already waiting for this night is the one to go on with.
+      const waiting = found.items.find((item) => !item.settled && item.sort === query.choose);
+      if (waiting) redirect(itemHref(frame, waiting));
+      return <PlanOrderScreen frame={frame} night={found} sort={query.choose} />;
+    }
     return <NightScreen frame={frame} night={found} />;
   }
   return <NightsScreen frame={frame} justBooked={query.booked ?? null} />;
@@ -124,8 +130,16 @@ function NightsScreen({ frame, justBooked }: { frame: ToolFrame; justBooked: str
   const saved = justBooked ? (view.data.bookings.find((row) => row.id === justBooked && row.kind === "meal") ?? null) : null;
   const said = saved ? (spec.onRecord?.(saved, ctx)?.said ?? "Dinner is sorted.") : null;
   const left = view.thingsLeft;
-  const next = left.next && left.next.kind !== "food" ? left.next : null;
+  // The plan's next thing, in the trip's own words. A to-do is done on the trip itself.
+  const next = left.next && left.next.kind !== "food" && left.next.kind !== "task" ? left.next : null;
   const where = arrival.isArrival ? "arrival night" : arrival.name;
+  // The night that was just settled is the one the screen speaks of (finding F34: after
+  // "We're cooking" for Sunday the headline still said "Arrival night is sorted.").
+  const savedNight = saved?.startsAt && saved.startTz ? (food.nights.find((night) => night.items.some((item) => item.bookingId === saved.id)) ?? null) : null;
+  const spoken = savedNight ?? arrival;
+  // Food's star came on with this save: it is seen coming on, and the way back tells the trip.
+  const fresh = saved !== null && toolIsLit(frame);
+  const hub = fresh ? hubLit(frame) : frame.hub;
 
   // One sentence, one button: arrival night first, then the order that is waiting, then what is next for the trip.
   const head = !arrival.sorted && !open
@@ -144,7 +158,7 @@ function NightsScreen({ frame, justBooked }: { frame: ToolFrame; justBooked: str
           steps: true,
           title: `${arrival.isArrival ? "Arrival night" : arrival.name} is planned.`,
           lead: open.opensOn
-            ? `Ordering opens ${formatDate(open.opensOn, { weekday: true })}. It waits as planned until then, and we’ll remind you in Heads up.`
+            ? `Ordering opens ${formatDate(open.opensOn, { weekday: true })}. It waits as planned until then, and Heads up will say when.`
             : open.actBy
               ? `${open.actBy}. Everything is filled in and ready.`
               : "Everything is filled in and ready to order.",
@@ -156,26 +170,26 @@ function NightsScreen({ frame, justBooked }: { frame: ToolFrame; justBooked: str
         }
       : {
           steps: false,
-          title: food.sorted === food.nights.length ? "Every night is sorted." : `${arrival.isArrival ? "Arrival night" : arrival.name} is sorted.`,
-          lead: left.count === 0 ? `Nothing left to do. ${plan.charAt(0).toUpperCase()}${plan.slice(1)} is all set.` : `${left.headline} for ${plan}. Plan another night whenever you like.`,
+          title: food.sorted === food.nights.length ? "Every night is sorted." : `${spoken.isArrival ? "Arrival night" : spoken.called} is sorted.`,
+          lead: fresh ? "Plan another night whenever you like." : left.count === 0 ? `Nothing left to do. ${plan.charAt(0).toUpperCase()}${plan.slice(1)} is all set.` : `${left.headline} for ${plan}. Plan another night whenever you like.`,
           action: next ? (
             <Button kind="soft" size="main" href={next.target.href as Route} iconEnd={ArrowRight}>
               {next.actionLabel}
             </Button>
           ) : (
-            <Button kind="soft" size="main" href={frame.hub} icon={ListChecks}>
+            <Button kind="soft" size="main" href={hub} icon={ListChecks}>
               Back to the trip
             </Button>
           ),
         };
 
   const diet = view.people?.dietary ?? null;
-  // The plan's next steps, without Food's own (the nights are that list here).
-  const steps = toolNextSteps(frame, justBooked).filter((step) => step.icon !== "utensils");
 
+  // No after-card on the list of nights: it is a list she opens every day (decision 5). The one
+  // time a star is shown is when this save lit Food's own.
   return (
-    <FlowScaffold {...bar} backHref={frame.hub} steps={head.steps ? frame.steps : undefined} step={1} title={head.title} lead={head.lead} after={head.steps ? <ToolAfter frame={frame} booking={false} /> : undefined} action={head.action}>
-      {said ? <BookedWord text={said} href={frame.root} /> : null}
+    <FlowScaffold {...bar} backHref={hub} closeHref={hub} steps={head.steps ? frame.steps : undefined} step={1} title={head.title} lead={head.lead} after={fresh ? <ToolAfter frame={frame} fresh /> : undefined} action={head.action}>
+      {said && !fresh ? <BookedWord text={said} href={frame.root} /> : null}
 
       <Section gap="tight" aria-labelledby="h-nights">
         <SectionHead id="h-nights" title="The nights of your trip" note={`${food.sorted} of ${food.nights.length} sorted`} />
@@ -186,8 +200,6 @@ function NightsScreen({ frame, justBooked }: { frame: ToolFrame; justBooked: str
         </RowList>
         {diet ? <Assure icon={Utensils}>{dietLine(diet, toFeed(frame))}</Assure> : null}
       </Section>
-
-      <NextSteps planId={planId} steps={steps} />
     </FlowScaffold>
   );
 }
@@ -206,17 +218,20 @@ function NightScreen({ frame, night }: { frame: ToolFrame; night: Night }) {
   const to = place ? place.name : "where you’re staying";
   const addressed: boolean = (place?.addressLines?.length ?? 0) > 0;
 
+  // A delivery is looked at first and planned with a button of its own: the tap here saves nothing.
   const delivered: MealChoice = {
     sort: "delivered",
     title: "A meal delivered",
     sub: moved("delivered") ? `You get in late, so it would come to ${to} the next morning` : `To ${to}, around ${at("delivered")}`,
+    href: nightHref(frame, night.date, "delivered"),
   };
   const groceries: MealChoice = {
     sort: "groceries",
     title: "Groceries delivered",
     sub: night.isArrival && !moved("groceries") ? `At the door of ${to} when you get in` : moved("groceries") ? `To ${to}, the next morning` : `To ${to}, around ${at("groceries")}`,
+    href: nightHref(frame, night.date, "groceries"),
   };
-  const cater: MealChoice = { sort: "catering", title: `Catering for the ${view.words.party}`, sub: "Ordered days ahead, set up when you need it" };
+  const cater: MealChoice = { sort: "catering", title: `Catering for the ${view.words.party}`, sub: "Ordered days ahead, set up when you need it", href: nightHref(frame, night.date, "catering") };
   const table: MealChoice = { sort: "table", title: work ? `A table for the ${view.words.party}` : "A table booked", sub: "Eat out. We’ll keep the place and the time.", href: nightHref(frame, night.date, "table") };
   const cooking: MealChoice = { sort: "cooking", title: "We’re cooking", sub: "Nothing to order. The night is sorted." };
   const bringing: MealChoice = { sort: "bringing", title: "Someone’s bringing it", sub: "Say who, and the night is sorted.", href: nightHref(frame, night.date, "bringing") };
@@ -265,7 +280,7 @@ function NightScreen({ frame, night }: { frame: ToolFrame; night: Night }) {
             icon={BedDouble}
             headingLevel="h2"
             title={place ? `We don’t have the address of ${place.name} yet.` : "No address for deliveries yet."}
-            sub="Record where you’re staying and every delivery goes there."
+            sub="Add where you’re staying and every delivery goes there."
             action={
               <Button kind="soft" href={`/plans/${planId}/stay` as Route} iconEnd={ArrowRight}>
                 {place ? "Add the address" : "Add where you’re staying"}
@@ -273,6 +288,55 @@ function NightScreen({ frame, night }: { frame: ToolFrame; night: Night }) {
             }
           />
         )}
+      </Section>
+    </FlowScaffold>
+  );
+}
+
+// --- a delivery, looked at before it is planned --------------------------------------------------------
+
+const ORDER_WORDS: Record<DeliverySort, { what: string; button: string; seller: "doordash" | "instacart" | "ezcater" }> = {
+  delivered: { what: "a meal", button: "Plan the meal", seller: "doordash" },
+  groceries: { what: "groceries", button: "Plan the groceries", seller: "instacart" },
+  catering: { what: "catering", button: "Plan the catering", seller: "ezcater" },
+};
+
+/**
+ * What would be planned, before anything is: where it goes, when, and for how many. One button
+ * puts it on the trip; going back changes nothing.
+ */
+function PlanOrderScreen({ frame, night, sort }: { frame: ToolFrame; night: Night; sort: DeliverySort }) {
+  const { view, planId } = frame;
+  const words = ORDER_WORDS[sort];
+  const window = windowFor(view, night.date, sort);
+  const place = stayPlaceOf(view);
+  const diet = view.people?.dietary ?? null;
+  const count = Math.max(diet?.headcount ?? 0, toFeed(frame), view.booking.meal.proposals[0]?.query.headcount ?? 0);
+  const day = formatDate(window.date, { weekday: true });
+  const opens = orderOpensOn(words.seller, window.date);
+  const waits = opens !== null && opens > view.today;
+  return (
+    <FlowScaffold
+      {...foodBar(frame)}
+      backHref={nightHref(frame, night.date)}
+      backLabel="Back to the choices"
+      steps={frame.steps}
+      step={2}
+      title={`Plan ${words.what} for ${nightWords(night.date, view)}?`}
+      lead={waits ? `Ordering opens ${formatDate(opens, { weekday: true })}. Until then it waits on this trip as planned.` : "It goes on this trip as planned, ready to order. Nothing is ordered yet."}
+      action={
+        <PlanMealButton planId={planId} night={night.date} sort={sort}>
+          {words.button}
+        </PlanMealButton>
+      }
+    >
+      <Section gap="tight" aria-labelledby="h-order">
+        <SectionHead id="h-order" title="Here’s what we’d plan" />
+        <LookList>
+          <LookRow icon={MapPin} label="Deliver to" value={place ? place.name : "Where you’re staying"} sub={place && (place.addressLines?.length ?? 0) > 0 ? addressText(place) : "Add where you’re staying and the address fills in."} />
+          <LookRow icon={Clock} label="When" value={`${day}, around ${clockText(window.start)}`} sub={window.date !== night.date ? "You get in late, so it comes the next morning." : undefined} />
+          {count > 0 ? <LookRow icon={Users} label="For" value={`${count} ${count === 1 ? "person" : "people"}`} sub={diet ? dietLine(diet, toFeed(frame)).replace(/^\d+ (?:person|people) to feed[.:]\s*/, "") || undefined : undefined} /> : null}
+        </LookList>
       </Section>
     </FlowScaffold>
   );

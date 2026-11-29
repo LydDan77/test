@@ -1,4 +1,4 @@
-import { DoorOpen, FileDown, Globe, House, LogOut, Mail, Phone, Plane, Type, UserRound, type LucideIcon } from "lucide-react";
+import { DoorOpen, FileDown, Globe, House, KeyRound, LogOut, Mail, Phone, Plane, Type, UserRound, type LucideIcon } from "lucide-react";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { Page } from "@/components/shell/page";
@@ -18,13 +18,14 @@ import { KeptWords } from "@/features/home/home";
 import { loadKeptTrips } from "@/features/home/kept";
 import { requireUser, type SessionUser } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
+import { hasCoordinates } from "@/lib/domain";
 import { airportByIata, airportPlaceByIata } from "@/lib/places";
 import { placeShortLabel } from "@/lib/places/labels";
 import { listOf } from "@/lib/people/text";
 import { requestNow } from "@/lib/request";
 import { skyPlace } from "@/lib/sky";
 import { ChangeAirportForm, ChangeHomeForm, ChangeNameForm, ChangePhoneForm, type YouChange } from "./change-forms";
-import { DeleteAccount, DownloadData, NewsSources, ThemeSetting, TimeChoices, WeatherAndUnits } from "./controls";
+import { ChangePassword, DeleteAccount, DownloadData, MotionSetting, NewsSources, SignOutEverywhere, ThemeSetting, TimeChoices, WeatherAndUnits } from "./controls";
 import { loadAccountContents, loadNewsChoices } from "./queries";
 import { accountLosing, countOf, newsSourceWords, userPhone } from "./words";
 
@@ -87,10 +88,14 @@ export function YouScreen({ searchParams }: { searchParams: SearchParams }) {
       <Section aria-labelledby="h-theme">
         <SectionHead id="h-theme" title="Light or dark" />
         <ThemeSetting label="Light or dark" />
+        {/* beside light or dark: the other thing about how it looks that is hers to choose */}
+        <div className="mt-2.5">
+          <MotionSetting />
+        </div>
       </Section>
 
       <Section aria-labelledby="h-sky">
-        <SectionHead id="h-sky" title="Your sky" link={{ href: "/you/sky", label: "Open" }} />
+        <SectionHead id="h-sky" title="Your sky" link={{ href: "/you/sky", label: "Open", "aria-label": "Open your sky" }} />
         <Suspense
           fallback={
             <Loading label="Loading your sky">
@@ -105,6 +110,7 @@ export function YouScreen({ searchParams }: { searchParams: SearchParams }) {
       <Section aria-labelledby="h-account">
         <SectionHead id="h-account" title="Your account" />
         <div className="flex flex-col gap-2.5">
+          <ItemCard icon={KeyRound} title="Want a new password?" sub="Changing it signs every other phone and computer out. This one stays signed in." action={<ChangePassword />} />
           <ItemCard icon={FileDown} title="Want a copy of everything?" sub="Your plans, the people in them, your bookings and your clocks, as one file to keep." action={<DownloadData />} />
           <Suspense fallback={<SkeletonCard lines={2} action />}>
             <Leaving />
@@ -115,6 +121,10 @@ export function YouScreen({ searchParams }: { searchParams: SearchParams }) {
             Sign out
           </Button>
         </form>
+        {/* for "I left it signed in somewhere": every device, this one too. It asks first. */}
+        <div className="mt-2.5 flex">
+          <SignOutEverywhere />
+        </div>
       </Section>
     </Page>
   );
@@ -161,7 +171,12 @@ async function About({ searchParams }: { searchParams: SearchParams }) {
         <SectionHead id="h-about" title="About you" />
         <LookList>
           <LookRow icon={UserRound} label="Name" value={<span className="[overflow-wrap:anywhere]">{user.name}</span>} change={{ href: "/you/name" }} />
-          <LookRow icon={House} label="Home" value={<span className="[overflow-wrap:anywhere]">{placeShortLabel(user.home)}</span>} sub="Sets your home clock" change={{ href: "/you/home" }} />
+          {hasCoordinates(user.home) ? (
+            <LookRow icon={House} label="Home" value={<span className="[overflow-wrap:anywhere]">{placeShortLabel(user.home)}</span>} sub="Sets your home clock, and where your trips start" change={{ href: "/you/home" }} />
+          ) : (
+            // Only a guess from her phone's clock so far: it says so, and Change is where she says where home is (decision 12).
+            <LookRow icon={House} label="Home" value={<span className="[overflow-wrap:anywhere]">{user.home.name}, as a guess</span>} sub="From your phone’s clock. Say where home is, and your clock has weather and your trips know where they start" change={{ href: "/you/home" }} />
+          )}
           <LookRow icon={Plane} label="Home airport" value={airport ?? "None chosen"} sub="Where flight searches start" change={{ href: "/you/airport" }} />
           <LookRow icon={Phone} label="Phone" value={phone ?? "Not added"} sub="Only you see it" change={{ href: "/you/phone" }} />
           <LookRow icon={Mail} label="Email" value={<span className="[overflow-wrap:anywhere]">{user.email}</span>} sub="What you sign in with" />

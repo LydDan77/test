@@ -93,6 +93,35 @@ function airportLabelOf(ctx: BookingContext, iata: string): string | undefined {
  * already says laid over it. Null for a kind with no hand-off (send ahead).
  */
 export function proposalForBooking(booking: Booking, ctx: BookingContext): Proposal | null {
+  const laid = layBookingOver(booking, ctx);
+  return laid ? withoutAnswered(laid) : null;
+}
+
+// What a search still lacks, by the sentence that says so and the part of the query that
+// answers it. Once the booking itself holds the answer the sentence goes (findings F20, T22).
+const ANSWERED_BY: ReadonlyArray<{ kind: SearchKind; says: RegExp; answered: (query: SearchQuery) => boolean }> = [
+  { kind: "flight", says: /Choose where you're going|which airport is nearest/, answered: (q) => q.kind === "flight" && Boolean(q.destinationIata) },
+  { kind: "flight", says: /would fly from/, answered: (q) => q.kind === "flight" && Boolean(q.originIata) },
+  { kind: "flight", says: /Pick your dates/, answered: (q) => q.kind === "flight" && Boolean(q.departDate) },
+  { kind: "flight", says: /count the seats/, answered: (q) => q.kind === "flight" && q.adults + q.children + q.infants > 0 },
+  { kind: "lodging", says: /Choose where you're going/, answered: (q) => q.kind === "lodging" && Boolean(q.place) },
+  { kind: "lodging", says: /Pick your dates/, answered: (q) => q.kind === "lodging" && Boolean(q.checkInDate) },
+  { kind: "lodging", says: /Add the day you leave/, answered: (q) => q.kind === "lodging" && Boolean(q.checkOutDate) },
+  { kind: "lodging", says: /count beds/, answered: (q) => q.kind === "lodging" && q.adults + q.children + q.infants > 0 },
+  { kind: "car", says: /which airport you'll land|Choose where you're going/, answered: (q) => q.kind === "car" && Boolean(q.pickupPlace) },
+  { kind: "car", says: /Pick your dates/, answered: (q) => q.kind === "car" && Boolean(q.pickupDate) },
+  { kind: "car", says: /count seats/, answered: (q) => q.kind === "car" && q.seats > 0 },
+  { kind: "meal", says: /Add where you're staying/, answered: (q) => q.kind === "meal" && Boolean(q.deliverToPlace) },
+  { kind: "meal", says: /Pick your dates/, answered: (q) => q.kind === "meal" && Boolean(q.date) },
+  { kind: "meal", says: /how many to feed/, answered: (q) => q.kind === "meal" && q.headcount > 0 },
+];
+
+function withoutAnswered<P extends Proposal>(proposal: P): P {
+  const missing = proposal.missing.filter((line) => !ANSWERED_BY.some((rule) => rule.kind === proposal.kind && rule.says.test(line) && rule.answered(proposal.query)));
+  return missing.length === proposal.missing.length ? proposal : { ...proposal, missing };
+}
+
+function layBookingOver(booking: Booking, ctx: BookingContext): Proposal | null {
   const details = booking.details;
   switch (details.kind) {
     case "flight": {
@@ -272,6 +301,11 @@ export function providerOrder(query: SearchQuery, ctx: BookingContext): Provider
             ? ["uber", "lyft", "google_maps", "apple_maps"]
             : ["google_maps", "apple_maps", "uber", "lyft"];
       if (ctx.platform === "other") order = order.filter((id) => id !== "apple_maps");
+      // Lyft runs in the United States and Canada only: it is not offered for a ride in Lisbon.
+      {
+        const country = (query.fromPlace ?? query.toPlace)?.countryCode;
+        if (country && country !== "US" && country !== "CA") order = order.filter((id) => id !== "lyft");
+      }
       break;
     case "meal":
       order = foodOrder(query, ctx);

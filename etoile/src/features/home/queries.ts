@@ -18,6 +18,10 @@ import "server-only";
 //   home.travelDay             // set on the day she travels: Home becomes Travel day
 //   home.example               // the example plan, while it is on Home
 //
+// The example plan is a demonstration, never hers (decision 1). Her own plans come first: the
+// example takes the plate only while she has nothing of her own coming up, it is never counted
+// in what "needs you" (the sentence, the badge), and it is never Travel day.
+//
 // Everything about a plan comes from planViewFrom() in @/features/plans/view, the same wiring
 // each plan's own screens use, so Home and a plan's hub can never disagree about a count, a
 // date or a sentence. Reads the database and may wait briefly on the weather and Heads up
@@ -205,7 +209,10 @@ export type HomeExample = {
   planId: string;
   /** Its own screen: `/plans/<id>`. */
   href: string;
-  /** True when it is her only plan: she has not planned anything of her own yet. */
+  /**
+   * True when nothing of her own is coming up, so the example is on the plate: Home says what
+   * it is ("Here's an example to look around") and offers the two ways on.
+   */
   onlyPlan: boolean;
 };
 
@@ -222,16 +229,20 @@ export type HomeView = {
   example: HomeExample | null;
   /**
    * Set on a day she travels (the day a trip starts, the day she goes home): Home becomes
-   * Travel day, in the same place. It is about the first of her plans that has one today,
-   * which is `next` unless two trips overlap. Null on every other day.
+   * Travel day, in the same place. It is about the first of her own plans that has one today,
+   * which is `next` unless two trips overlap. Null on every other day, and never the example's.
    */
   travelDay: TravelDayView | null;
   /** How many of her plans are over: the number of trips kept in Your sky. */
   keptCount: number;
   needsYou: HomeNeedsYou;
-  /** The plan that is happening now, or the soonest one coming up, or failing those her newest plan without dates. Null with no plans. */
+  /**
+   * The plan on the plate: her own plan that is happening now, or the soonest one coming up, or
+   * failing those her newest plan without dates. The example only when none of those exists.
+   * Null with no plans.
+   */
   next: HomeNextPlan | null;
-  /** Her other plans that are under way, coming up or not dated yet, in that order (at most HOME_PLAN_LIMIT - 1). */
+  /** Her other plans that are under way, coming up or not dated yet, in that order, the example last (at most HOME_PLAN_LIMIT - 1). */
   alsoComingUp: HomePlanRow[];
   /** Plans like those that did not fit: for "See all trips". */
   morePlans: number;
@@ -341,11 +352,16 @@ async function loadHomePlans(user: HomeViewer, now: Date): Promise<{ loaded: Loa
   const wanted = list.filter((plan) => ON_HOME.has(plan.status));
   // The one selection Heads up makes too (plansThatCanNeedYou), so both count the same plans.
   const rows = await Promise.all(plansThatCanNeedYou(list).map((plan) => findPlanData(user, plan.id)));
-  const loaded = rows
+  const read = rows
     .filter((data): data is PlanData => data !== null)
     .map((data) => ({ data, view: planViewFrom(data, user, { now, include: ["sharePage"] }) }));
+  // Real plans first (decision 1): the example never takes the plate from a plan of her own.
+  const loaded = [...read.filter(({ view }) => !view.plan.isExample), ...read.filter(({ view }) => view.plan.isExample)];
   return { loaded, total: wanted.length, list };
 }
+
+/** Her own plans among those Home read: everything but the made-up example. */
+const ownOnly = (loaded: readonly LoadedPlan[]) => loaded.filter(({ view }) => !view.plan.isExample);
 
 function rowOf(view: PlanView<"sharePage">): HomePlanRow {
   const { thingsLeft } = view;
@@ -402,6 +418,11 @@ function peopleAt(clock: ClockListItem, plans: readonly LoadedPlan[], now: Date)
     if (!here || clock.isHome || (view.plan.status !== "upcoming" && view.plan.status !== "in_progress")) continue;
     const expected = data.people.filter(isExpected);
     if (expected.length === 0) continue;
+    // The example's nine are not "all 9 of you": nobody she knows is going (decision 1).
+    if (plan.isExample) {
+      const ahead = plan.startDate !== null && compareDates(localDateOf(now, plan.tz), plan.startDate) < 0;
+      return { line: ahead ? `The example trip, ${formatDate(plan.startDate as LocalDate)}` : "The example trip", names: [], why: "going_there", planId: plan.id, from: ahead ? plan.startDate : null };
+    }
     const names = named(data, expected.map((person) => person.id));
     const everyone = expected.length === 1 ? names[0] : `All ${expected.length} of you`;
     const upcoming = view.plan.status === "upcoming" && plan.startDate !== null && compareDates(localDateOf(now, plan.tz), plan.startDate) < 0;
@@ -415,6 +436,8 @@ function peopleAt(clock: ClockListItem, plans: readonly LoadedPlan[], now: Date)
   }
 
   for (const { data } of plans) {
+    // Made-up people live nowhere on her clocks.
+    if (data.plan.isExample) continue;
     const parties = data.parties.filter((party) => party.origin && isSameClockPlace(clock.place, party.origin));
     // Her own household lives where the plan sets out from, when it says nothing else.
     const fromHome = clock.isHome && isSameClockPlace(clock.place, data.plan.origin);
@@ -515,12 +538,15 @@ export async function loadHomeBase(user: HomeViewer, options: HomeOptions): Prom
   const { loaded, total, list } = await loadHomePlans(user, now);
   const clocks = await loadClocksNow(user, loaded, now);
 
+  // What needs her is counted over her own plans only: the example's things are never hers.
+  const own = ownOnly(loaded);
   const found: NeedsYouItem[] = [];
-  for (const { view } of loaded) {
+  for (const { view } of own) {
     if (view.thingsLeft.next) found.push({ planId: view.plan.id, planTitle: view.plan.title, thing: view.thingsLeft.next });
   }
+  // Travel day is a real day of a real trip: a made-up plan never has one.
   let travel: TravelDayView | null = null;
-  for (const { data, view } of loaded) {
+  for (const { data, view } of own) {
     if (!mayTravelToday(view)) continue;
     travel = travelDayFrom(data, user, now);
     if (travel) break;
@@ -530,11 +556,12 @@ export async function loadHomeBase(user: HomeViewer, options: HomeOptions): Prom
   return {
     now,
     greeting: greetingFor(user, now),
+    // A plan that is put away or over is still a plan: the first run is for someone with none.
     firstRun: list.length > 0 ? null : { canShowExample: user.exampleState === "removed" },
-    example: example ? { planId: example.view.plan.id, href: example.view.plan.href, onlyPlan: list.length === 1 } : null,
+    example: example ? { planId: example.view.plan.id, href: example.view.plan.href, onlyPlan: own.length === 0 } : null,
     travelDay: travel,
     keptCount: list.filter((plan) => plan.status === "past").length,
-    needsYou: needsYouFrom(found, loaded.length),
+    needsYou: needsYouFrom(found, own.length),
     next: first ? nextOf(first.view) : null,
     alsoComingUp: rest.map(({ view }) => rowOf(view)),
     morePlans: Math.max(0, total - loaded.length),
@@ -574,8 +601,11 @@ export async function loadHomeView(user: HomeViewer, options: HomeOptions): Prom
  * `loadHomeView().needsYou.count` and as the "Needs you" group of the Heads up page
  * (`loadHeadsUp().counts.needsYou`), without the clocks, the weather or the Heads up sources.
  * Reads her plans from the database and nothing else.
+ *
+ * The example plan never counts (decision 1): a new account, whose only plan is the example,
+ * has no badge, and a made-up minivan is never added to what her own plans need.
  */
 export async function loadNeedsYouCount(user: HomeViewer, options: HomeOptions): Promise<number> {
   const { loaded } = await loadHomePlans(user, options.now);
-  return loaded.filter(({ view }) => view.thingsLeft.next !== null).length;
+  return ownOnly(loaded).filter(({ view }) => view.thingsLeft.next !== null).length;
 }

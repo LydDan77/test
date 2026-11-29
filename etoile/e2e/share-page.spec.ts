@@ -10,6 +10,25 @@ import { signUpFreshAccount } from "./support/account";
 const PHONE = { width: 390, height: 844 };
 test.use({ viewport: PHONE, timezoneId: "America/Chicago", locale: "en-US", permissions: ["clipboard-read", "clipboard-write"] });
 
+// One development server is shared, and its live-reload channel reloads every open page whenever
+// anyone's compile lands (it can loop for minutes). Nothing here tests live reload, so these pages
+// take from that channel only what a page needs to start (React's own data, which is binary, and
+// the two greetings) and never ask it for updates. A production build has no such channel.
+async function keepOffLiveReload(context: BrowserContext): Promise<void> {
+  await context.routeWebSocket(/\/_next\/(webpack-)?hmr/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (typeof message === "string" && /"turbopack-subscribe"|"browser-logs"/.test(message)) return;
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (typeof message === "string" && !/"type":"(sync|turbopack-connected)"/.test(message)) return;
+      socket.send(message);
+    });
+  });
+}
+test.beforeEach(({ context }) => keepOffLiveReload(context));
+
 /** Things from the example plan that must never be in a shared page's HTML. */
 const PRIVATE = [
   "HA-4417K29", // the stay's confirmation code
@@ -55,6 +74,7 @@ async function examplePlan(page: Page): Promise<string> {
 /** A browser of someone who is not signed in, the size of a phone. */
 async function visitorIn(browser: Browser): Promise<{ context: BrowserContext; visitor: Page; complaints: string[] }> {
   const context = await browser.newContext({ viewport: PHONE, timezoneId: "America/New_York", locale: "en-US" });
+  await keepOffLiveReload(context);
   const visitor = await context.newPage();
   return { context, visitor, complaints: watchConsole(visitor) };
 }
@@ -148,6 +168,8 @@ test("the page goes up; a visitor sees it and nothing private; a household repli
   await expect(visitor.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
 
   // A household opens its own link: greeted by name, their star says "You".
+  // Each "Send link" says whose it is, after the words it shows (A10).
+  await expect(page.getByRole("button", { name: "Send link: Dana and Chris" })).toBeVisible();
   const danaAndChris = await householdLink(page, /Dana and Chris/);
   await visitor.goto(danaAndChris);
   await expect(visitor.getByText("Chris and Dana, you’re invited")).toBeVisible();
@@ -156,9 +178,16 @@ test("the page goes up; a visitor sees it and nothing private; a household repli
   await expect(visitor.getByRole("heading", { name: "Where we’re staying" })).toBeVisible();
   await expectNothingPrivate(visitor, "a guest's page");
 
+  // The host's pinned note is a sentence to read, not a heading to jump to (A22).
+  const pinned = visitor.getByRole("region", { name: "A note from the host" });
+  await expect(pinned.getByText(/^Flights are booked/)).toBeVisible();
+  await expect(pinned.getByRole("heading")).toHaveCount(0);
+
   // "We're coming": the two lines change, the count changes, and the button holds the answer.
+  // It is said as well (a toast, heard by a screen reader), not only shown (A6).
   await visitor.getByRole("button", { name: "We’re coming" }).click();
-  await expect(visitor.getByText("You’re coming, Chris and Dana.")).toBeVisible();
+  await expect(visitor.getByRole("status").filter({ hasText: "You’re coming, Chris and Dana." })).toBeVisible();
+  await expect(visitor.locator("#invitation").getByText("You’re coming, Chris and Dana.")).toBeVisible();
   await expect(visitor.getByText("That makes nine of ten.")).toBeVisible();
   await expect(visitor.getByRole("button", { name: "You’re coming", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(visitor.getByText("9 of 10", { exact: true })).toBeVisible();
@@ -173,7 +202,7 @@ test("the page goes up; a visitor sees it and nothing private; a household repli
   await visitor.goto(tom);
   await expect(visitor.getByText("Tom, you’re invited")).toBeVisible();
   await visitor.getByRole("button", { name: "I’m coming" }).click();
-  await expect(visitor.getByText("You’re coming, Tom.")).toBeVisible();
+  await expect(visitor.locator("#invitation").getByText("You’re coming, Tom.")).toBeVisible();
   await expect(visitor.getByText("That’s everyone: all ten.")).toBeVisible();
   await visitor.getByRole("link", { name: "Add it" }).first().click();
   await visitor.waitForURL("**/arriving");
@@ -184,6 +213,8 @@ test("the page goes up; a visitor sees it and nothing private; a household repli
   await visitor.getByLabel(/Where from/).fill("Atlanta");
   await visitor.getByRole("button", { name: "Tell Lydia" }).click();
   await visitor.waitForURL(tom);
+  // Saved, and said so as their page comes back (A6).
+  await expect(visitor.getByRole("status").filter({ hasText: "Saved. Lydia can see it now." })).toBeVisible();
   const getting = visitor.getByRole("region", { name: /^Your part/ });
   await expect(getting.getByText("Driving from Atlanta")).toBeVisible();
   await expect(getting.getByText(/4:00\sPM/)).toBeVisible();
@@ -197,6 +228,7 @@ test("the page goes up; a visitor sees it and nothing private; a household repli
   await expect(towels.getByText("Nobody yet")).toBeVisible();
   await towels.getByRole("button", { name: /I’ll bring/ }).click();
   await expect(towels.getByText("You’re bringing these")).toBeVisible();
+  await expect(visitor.getByRole("status").filter({ hasText: "Thanks. That one’s yours to bring." })).toBeVisible();
   // Anyone with only the address is told it is taken, not by whom.
   await visitor.goto(path);
   await expect(visitor.getByRole("listitem").filter({ hasText: "Beach towels" }).getByText("Someone’s bringing these")).toBeVisible();
@@ -223,10 +255,11 @@ test("a passcode puts a gate in front of the page; a reserved address is refused
   await expect(page.getByRole("switch", { name: /Ask for a passcode/ })).toBeChecked();
   // Four digits fall to plain counting: refused, with what to do instead (S3).
   await page.getByRole("textbox", { name: /The passcode/ }).fill("122519");
-  await page.getByRole("button", { name: "Save" }).click();
+  // The button says what will happen (D33).
+  await page.getByRole("button", { name: "Save the passcode" }).click();
   await expect(page.getByText(/Add a letter or two, or use at least 8 numbers/).filter({ visible: true }).first()).toBeVisible();
   await page.getByRole("textbox", { name: /The passcode/ }).fill("lake house");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save the passcode" }).click();
   await page.waitForURL(`**${plan}/page`);
   await expect(page.getByText("The address alone opens nothing").filter({ visible: true })).toBeVisible();
 
@@ -273,6 +306,13 @@ test("a passcode puts a gate in front of the page; a reserved address is refused
   // The screen belongs to the product and offers a way on (D32).
   await expect(visitor.getByRole("link", { name: "Go to Étoile" })).toBeVisible();
 
+  // While it is up, the picture a chat app shows beside the link is served, and nothing may keep a copy of it (S4).
+  const made = [`/${fresh}/card`, `/${fresh}/calendar`, `${new URL(household).pathname.replace(path, `/${fresh}`)}/calendar`, `/_next/image?url=${encodeURIComponent(`/${fresh}/card`)}&w=1200&q=75`];
+  const picture = await visitor.request.get(made[0]);
+  expect(picture.status()).toBe(200);
+  expect(picture.headers()["content-type"]).toContain("image/png");
+  expect(picture.headers()["cache-control"]).toBe("private, no-store");
+
   // Take the page down: its address and every household's link are the same not-found page.
   await page.goto(`${plan}/page/share`);
   await page.getByRole("button", { name: "Take it down" }).click();
@@ -284,6 +324,13 @@ test("a passcode puts a gate in front of the page; a reserved address is refused
   await expect(title(visitor)).toHaveText("This page isn’t available.");
   await expect(visitor.getByText("Hartley")).toHaveCount(0);
   await expectNothingPrivate(visitor, "the not-found page");
+  // Everything made from the page went down with it: no address returns its picture or its
+  // calendar file, the image optimizer's address included (S4).
+  for (const address of made) {
+    const gone = await visitor.request.get(address);
+    expect(gone.status(), `${address} after the page was taken down`).toBe(404);
+    expect(gone.headers()["content-type"] ?? "", `${address} after the page was taken down`).not.toContain("image/");
+  }
 
   expect(visitorComplaints, "the shared page logged errors").toEqual([]);
   expect(complaints, "the tool logged errors").toEqual([]);
@@ -376,6 +423,7 @@ test("a home’s street address typed as the place never reaches anyone with onl
   const card = await request.get(`${baseURL}${path}/card`);
   expect(card.status()).toBe(200);
   expect(card.headers()["content-type"]).toContain("image/png");
+  expect(card.headers()["cache-control"]).toBe("private, no-store");
 
   // A guest, through their own link, reads the whole line.
   const guest = await (await request.get(household)).text();
@@ -392,6 +440,7 @@ test("on a computer the page is laid out as a web page: the invitation across th
 
   for (const width of [1024, 1440, 1920]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: "America/New_York", locale: "en-US" });
+    await keepOffLiveReload(context);
     const wide = await context.newPage();
     const complaints = watchConsole(wide);
     await wide.goto(household);
@@ -414,6 +463,11 @@ test("on a computer the page is laid out as a web page: the invitation across th
     await wide.getByRole("heading", { name: "Getting there" }).scrollIntoViewIfNeeded();
     const reach = wide.getByRole("complementary", { name: "Your reply" });
     await expect(reach).toBeVisible();
+    // At the very foot of the page the bar covers nothing: the closing line stands clear of it.
+    await wide.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const bar = (await reach.getByRole("button", { name: "Reply" }).boundingBox())!;
+    const closing = (await wide.getByText(/^Made with /).boundingBox())!;
+    expect(closing.y + closing.height, `the closing line is clear of the reply bar at ${width}`).toBeLessThanOrEqual(bar.y);
     await reach.getByRole("button", { name: "Reply" }).click();
     await expect(wide.getByRole("button", { name: "We’re coming" })).toBeInViewport();
     await expect(reach).toHaveCount(0);
