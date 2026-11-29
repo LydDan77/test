@@ -63,14 +63,14 @@ export function reasonNow(place: PlaceFacts): string {
 
 /** The helper line under "A trip of mine": what choosing it does, or why it cannot be chosen yet. */
 export function tripAnswerWords(place: PlaceFacts): { sub: string; /** False when no trip of hers goes there: the answer leads to planning one instead. */ canTie: boolean } {
-  if (!place.trip) return { sub: `No trip of yours goes there yet. Plan one`, canTie: false };
+  if (!place.trip) return { sub: "None goes there yet. Plan one", canTie: false };
   if (place.trip.over) return { sub: `${place.trip.title} is over, so it would leave your clocks now`, canTie: true };
   return { sub: `${place.trip.title}. It leaves a week after the trip`, canTie: true };
 }
 
 /** What to say, beside the row, once an answer is saved. */
 export function reasonSaved(name: string, reason: "people" | "trip" | "keep", detail?: string | null): string {
-  if (reason === "people") return `Saved. ${name} says ${detail ?? "who is there"} now.`;
+  if (reason === "people") return `Saved. The ${name} clock now says ${detail ?? "who is there"}.`;
   if (reason === "trip") return `Saved. ${name} is here for ${detail ?? "your trip"}, and leaves a week after it.`;
   return `Saved. ${name} stays until you remove it.`;
 }

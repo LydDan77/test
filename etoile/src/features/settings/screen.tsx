@@ -149,9 +149,9 @@ async function About({ searchParams }: { searchParams: SearchParams }) {
         <SectionHead id="h-about" title="About you" />
         <LookList>
           <LookRow icon={UserRound} label="Name" value={<span className="[overflow-wrap:anywhere]">{user.name}</span>} change={{ href: "/you/name" }} />
-          <LookRow icon={House} label="Home" value={<span className="[overflow-wrap:anywhere]">{placeShortLabel(user.home)}</span>} sub="Your home clock, and where your trips start" change={{ href: "/you/home" }} />
-          <LookRow icon={Plane} label="Home airport" value={airport ?? "None chosen"} sub="Where your flight searches start" change={{ href: "/you/airport" }} />
-          <LookRow icon={Phone} label="Phone" value={phone ?? "Not added"} sub="Only you see it. It is never on a page you share unless you put it there." change={{ href: "/you/phone" }} />
+          <LookRow icon={House} label="Home" value={<span className="[overflow-wrap:anywhere]">{placeShortLabel(user.home)}</span>} sub="Sets your home clock" change={{ href: "/you/home" }} />
+          <LookRow icon={Plane} label="Home airport" value={airport ?? "None chosen"} sub="Where flight searches start" change={{ href: "/you/airport" }} />
+          <LookRow icon={Phone} label="Phone" value={phone ?? "Not added"} sub="Only you see it" change={{ href: "/you/phone" }} />
           <LookRow icon={Mail} label="Email" value={<span className="[overflow-wrap:anywhere]">{user.email}</span>} sub="What you sign in with" />
           <LookRow icon={Type} label="Text size" value="Follows your phone" sub="Make text larger in your phone’s settings and everything here grows with it" />
         </LookList>
@@ -175,7 +175,7 @@ async function About({ searchParams }: { searchParams: SearchParams }) {
 
       <Section aria-labelledby="h-news">
         <SectionHead id="h-news" title="Heads up reads" />
-        <SectionSub>Headlines in Heads up come only from these, and only when they touch a trip. Each is on unless you turn it off.</SectionSub>
+        <SectionSub>Headlines come only from these, and only when one touches a trip.</SectionSub>
         <Suspense fallback={<SkeletonRows rows={3} />}>
           <News user={user} />
         </Suspense>
@@ -213,7 +213,8 @@ async function News({ user }: { user: SessionUser }) {
     console.error("[you] the news choices could not be read:", error instanceof Error ? error.message : error);
     return <FinePrint>We couldn’t show your news sources just now. Nothing changed: they are as you left them.</FinePrint>;
   }
-  return <NewsSources sources={choices.map(({ source, on }) => ({ id: source.id, name: source.name, sub: newsSourceWords(source.kind), on }))} />;
+  // A publisher's name as the rest of the app writes names: with a curly apostrophe.
+  return <NewsSources sources={choices.map(({ source, on }) => ({ id: source.id, name: source.name.replace(/'/g, "’"), sub: newsSourceWords(source.kind), on }))} />;
 }
 
 /** The Your sky strip, exactly as on Home. */
@@ -264,7 +265,7 @@ async function Leaving() {
 const CHANGE: Record<YouChange, { tool: string; icon: LucideIcon; title: string; lead: string }> = {
   name: { tool: "Your name", icon: UserRound, title: "What should we call you?", lead: "Your first name is how Home greets you, and how the pages you share sign off." },
   home: { tool: "Home city", icon: House, title: "Where’s home?", lead: "Your home clock moves with it, the other clocks count their hours from it, and flight searches start from its airport." },
-  airport: { tool: "Home airport", icon: Plane, title: "Which airport do you fly from?", lead: "Flight searches start here. We picked the main airport near home; change it if you use another." },
+  airport: { tool: "Home airport", icon: Plane, title: "Which airport do you fly from?", lead: "Flight searches start from it. Your home city picks the main airport nearby; say so here if you fly from another." },
   phone: { tool: "Phone number", icon: Phone, title: "What’s your phone number?", lead: "Kept with your account, where only you see it. It is never on a page you share unless you put it there." },
 };
 

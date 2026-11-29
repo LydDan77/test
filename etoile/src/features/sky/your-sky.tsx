@@ -8,7 +8,7 @@ import { countWord } from "@/lib/constellation";
 import { requestNow } from "@/lib/request";
 import { skyPlace } from "@/lib/sky";
 import { KEPT_BUCKET, keptNoteKey, type AfterTrip, type Keepsake } from "./keep";
-import { loadYourSky, YOUR_SKY_LIMIT, type YourSkyView } from "./queries";
+import { loadYourSky, YOUR_SKY_LIMIT, type YourSkyData } from "./queries";
 import { SendKeepsake } from "./send-keepsake";
 
 // Your sky (DESIGN.md section 7, "Your sky"; drawn in 7-signature.png and, empty, in
@@ -40,30 +40,44 @@ export async function YourSkyScreen() {
   const now = await requestNow();
   const home = skyPlace(user.home);
 
-  let sky: YourSkyView;
+  let sky: YourSkyData;
   try {
     sky = await loadYourSky(user, { now });
   } catch (error) {
     // redirect() and notFound() travel as errors: let those through.
     unstable_rethrow(error);
     console.error("[your sky] could not be opened:", error instanceof Error ? error.message : error);
-    return (
-      <YourSkyEmpty
-        home={home}
-        back={BACK}
-        title="We couldn’t open your sky just now."
-        action={
-          <Button kind="light" size="main" href="/you/sky" icon={RotateCw}>
-            Try again
-          </Button>
-        }
-      >
-        <span role="alert">Nothing was lost: every trip you finished is still kept. It usually works again in a moment.</span>
-      </YourSkyEmpty>
-    );
+    return <YourSkyFailed home={home} />;
   }
 
-  const { newest, after } = sky;
+  return <YourSkyView sky={sky} />;
+}
+
+/** Her sky could not be read: what happened, what is safe, and one button to try again. Still night, never a blank page. */
+export function YourSkyFailed({ home }: { home: ReturnType<typeof skyPlace> }) {
+  return (
+    <YourSkyEmpty
+      home={home}
+      back={BACK}
+      kicker="Your kept trips are safe."
+      title="We couldn’t open your sky just now."
+      action={
+        <Button kind="light" size="main" href="/you/sky" icon={RotateCw}>
+          Try again
+        </Button>
+      }
+    >
+      <span role="alert">Nothing was lost: every trip you finished is still kept. It usually works again in a moment.</span>
+    </YourSkyEmpty>
+  );
+}
+
+/**
+ * The screen, from what loadYourSky() gave. It loads nothing, so the gallery can show it in
+ * every state (/dev/kit/heads-up/your-sky).
+ */
+export function YourSkyView({ sky }: { sky: YourSkyData }) {
+  const { newest, after, home } = sky;
   if (!newest) return <Empty home={home} coming={sky.coming} />;
 
   const picture = `/plans/${newest.id}/keepsake`;
@@ -138,7 +152,7 @@ function wrapUpLines(after: AfterTrip | null) {
 }
 
 /** Before the first trip is over: what will be kept here, when the first one arrives, and one button to that trip. */
-function Empty({ home, coming }: { home: ReturnType<typeof skyPlace>; coming: YourSkyView["coming"] }) {
+function Empty({ home, coming }: { home: ReturnType<typeof skyPlace>; coming: YourSkyData["coming"] }) {
   const days = coming?.daysToGo ?? null;
   const when = days === null ? "" : days > 1 ? `, ${days} days away` : days === 1 ? ", tomorrow" : ", under way now";
   return (

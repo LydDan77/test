@@ -74,7 +74,7 @@ test("33 days on, the example is kept in Your sky with every star lit, and its k
   expect(said).not.toMatch(/still dark/);
   for (const name of ["Lydia", "Rob", "Theo", "June", "Wes", "Ruth", "Walt"]) expect(said).toContain(name);
   // The two who never said yes are not kept.
-  expect(said).not.toMatch(/Dana|Chris/);
+  expect(said).not.toMatch(/\bDana\b|\bChris\b/);
 
   // Its name, its place and dates with the year, and one line of facts.
   await expect(page.getByText("Hartley Family Christmas", { exact: true })).toBeVisible();

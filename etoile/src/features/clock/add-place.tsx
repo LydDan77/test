@@ -60,7 +60,10 @@ export function AddPlace({
   const [result, setResult] = useState<Result | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [adding, startAdding] = useTransition();
+  // Busy only while the place is being stored. (The transition itself lasts longer: it also waits
+  // for the screen to be drawn again with the new clock, and the next place must not wait for that.)
+  const [adding, setAdding] = useState(false);
+  const [, startAdding] = useTransition();
   const fieldRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -96,18 +99,25 @@ export function AddPlace({
 
   function add(place: PlaceRef) {
     if (adding) return;
+    setAdding(true);
     setError(null);
     setSaid(null);
     startAdding(async () => {
       const form = new FormData();
       form.set("place", JSON.stringify(place));
-      const outcome = await addClock(null, form);
-      if (outcome.ok) {
-        setText("");
-        setResult(null);
-        setSaid(`${place.name} is on your clocks now.`);
-        fieldRef.current?.querySelector("input")?.focus();
-      } else setError(outcome.error);
+      try {
+        const outcome = await addClock(null, form);
+        if (outcome.ok) {
+          setText("");
+          setResult(null);
+          setSaid(`${place.name} is on your clocks now.`);
+          fieldRef.current?.querySelector("input")?.focus();
+        } else setError(outcome.error);
+      } catch {
+        setError("We couldn’t add that place just now. Nothing changed. Try again in a moment.");
+      } finally {
+        setAdding(false);
+      }
     });
   }
 

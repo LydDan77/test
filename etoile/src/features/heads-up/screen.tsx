@@ -45,7 +45,8 @@ import { canMute, canPutAway, KIND_NOTES, kindNotesFirst, leadSentence, putAwayW
 // streams in behind its own skeleton; the title is on screen at once. A source that did not
 // answer is named in one calm line. If all of it failed the screen says so and never "all clear".
 
-type Viewer = SessionUser;
+/** Who is looking: where "today" is read, and how they like a time written. */
+type Viewer = Pick<SessionUser, "home" | "timeStyle" | "militaryStyle" | "show24hEverywhere">;
 
 /** The list, loading: the sentence, a heading, and cards at their real size. No shimmer, no spinner. */
 export function HeadsUpLoading() {
@@ -64,8 +65,14 @@ export function HeadsUpLoading() {
 export async function HeadsUpScreen() {
   const user = await requireUser("/heads-up");
   const now = await requestNow();
-  const headsUp = await loadHeadsUpPage(user, { now });
+  return <HeadsUpList headsUp={await loadHeadsUpPage(user, { now })} user={user} now={now} />;
+}
 
+/**
+ * The list itself, from what loadHeadsUpPage() gave: everything under the title. It loads
+ * nothing, so the gallery can show it in every state (/dev/kit/heads-up/states).
+ */
+export function HeadsUpList({ headsUp, user, now }: { headsUp: HeadsUpPage; user: Viewer; now: Date }) {
   if (headsUp.failed) {
     return (
       <Section>

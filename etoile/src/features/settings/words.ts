@@ -35,11 +35,11 @@ export function phoneProblem(phone: string): string | null {
 export function newsSourceWords(kind: NewsSourceKind): string {
   switch (kind) {
     case "general":
-      return "The day’s news, for anything that touches a trip";
+      return "The day’s news";
     case "travel":
-      return "News about airlines, airports and hotels";
+      return "Airlines, airports and hotels";
     case "official":
-      return "Health notices for the places you’re going";
+      return "Health notices for where you’re going";
   }
 }
 

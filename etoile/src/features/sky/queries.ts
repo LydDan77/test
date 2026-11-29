@@ -28,7 +28,7 @@ export const YOUR_SKY_LIMIT = 60;
 /** Each kept trip is read in full: this many at a time. */
 const BATCH = 8;
 
-export type YourSkyView = {
+export type YourSkyData = {
   /** Home, as a sky is drawn for it. */
   home: SkyPlace;
   /** The newest kept trip, large. Null before the first trip is over (or when none kept anything). */
@@ -54,7 +54,7 @@ async function readAll(user: Viewer, plans: readonly PlanListItem[]): Promise<Pl
   return found;
 }
 
-export async function loadYourSky(user: Viewer, options: { now: Date; limit?: number }): Promise<YourSkyView> {
+export async function loadYourSky(user: Viewer, options: { now: Date; limit?: number }): Promise<YourSkyData> {
   const { now, limit = YOUR_SKY_LIMIT } = options;
   const list = await listPlans(user, { now });
   const past = list.filter((plan) => plan.status === "past").sort((a, b) => (b.endDate ?? b.startDate ?? "").localeCompare(a.endDate ?? a.startDate ?? ""));
