@@ -360,7 +360,8 @@ test("a trip splits by person, and the example plan says where it stands in sums
   expect(Math.round((await shown(page.locator("main [class*=rounded-card]")).first().boundingBox())!.width)).toBe(720);
   await page.goto(`${example}/money/add`);
   await expect(shown(page.locator("main"))).toHaveAttribute("data-layout", "step");
-  await expect(page.locator("nav[data-shell-nav]")).toBeHidden();
+  // the shell keeps two copies of the tabs (one for screens under a trip): neither may show here
+  for (const tabs of await page.locator("nav[data-shell-nav]").all()) await expect(tabs).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${example}/money`);
   await expect(title(page)).toHaveText("$4,642 so far.");
