@@ -23,7 +23,7 @@ export default function SkyTripPage() {
         night={WHEN.christmasFirstNight}
         seed={SEEDS.christmas}
         stars={christmasThings()}
-        name="LaFond Family Christmas"
+        name="Hartley Family Christmas"
         where="Orlando, Florida · Dec 19–27"
         count={{ figure: 23, words: "days to go" }}
         back={<RoundButton kind="glass" icon={ArrowLeft} label="Back to Home" href="/dev/sky/home" />}

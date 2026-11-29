@@ -63,7 +63,7 @@ export type HomePlateProps = PlateSky &
   PlateFigure & {
     /** The trip's own screen: the name block and the figure each link to it. */
     href: Route;
-    /** "LaFond Family Christmas", in the moment face. It wraps. */
+    /** "Hartley Family Christmas", in the moment face. It wraps. */
     name: string;
     /** "Orlando, Florida · Dec 19–27" */
     where: string;
@@ -476,7 +476,7 @@ export type KeepsakeCardProps = PlateSky &
     where: string;
     /** One line of facts: who ("Nine of us."), and one true thing from that sky. Use <MoonDot /> between them. */
     facts?: ReactNode;
-    /** What the figure is, for a screen reader: "The LaFond family as a constellation". */
+    /** What the figure is, for a screen reader: "The Hartley family as a constellation". */
     subject?: string;
     className?: string;
   };

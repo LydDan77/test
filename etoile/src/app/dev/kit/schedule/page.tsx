@@ -154,7 +154,7 @@ export default function KitSchedulePage() {
 
       <Group id="print" title="A page for a printer" note="PrintSheet (the whole page; PrintPaper is its sheet alone), PrintDay and PrintStop: ink on white whatever the screen’s theme, with nothing of the app around it. Every time is shown both ways. On paper only the sheet is printed.">
         <Specimen label="The sheet, on a screen" wide bare>
-          <PrintPaper headingLevel="h3" title="LaFond Family Christmas" sub="Dec 19–27, 2026 · Orlando, Florida" foot="Schedule from Étoile, as of Nov 26, 2026. Times are local to each place.">
+          <PrintPaper headingLevel="h3" title="Hartley Family Christmas" sub="Dec 19–27, 2026 · Orlando, Florida" foot="Schedule from Étoile, as of Nov 26, 2026. Times are local to each place.">
             <PrintDay title="Sat Dec 19" note="Day 1">
               <PrintStop time={<Time at={LANDS} tz={ET} user={BOTH} variant="lockup" size="s" />} title="Check in at Lakeside house" sub="8 nights · Everyone" />
               <PrintStop time={<TimeGap>No time yet</TimeGap>} title="Everyone arrives, pizza night" sub="Everyone" />

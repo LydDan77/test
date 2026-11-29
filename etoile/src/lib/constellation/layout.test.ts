@@ -181,9 +181,9 @@ describe("the reference generator (design-final/stars.js)", () => {
   const MAGS = [1, 2, 2, 2, 2, 3, 2, 2, 3, 3] as const;
   const xmas = (states: StarState[]): ConstellationStar[] => states.map((state, i) => ({ id: `s${i}`, name: THINGS[i], state, mag: MAGS[i], href: `#t${i}` }));
 
-  it("draws Home's plate for LaFond Family Christmas as the reference does", () => {
+  it("draws Home's plate for Hartley Family Christmas as the reference does", () => {
     const layout = layoutConstellation({ width: 330, height: 188, seed: 26, stars: xmas([L, L, N, L, L, D, L, D, L, L]), caption: "Each thing you book lights a star.", ...PRESETS.home.options });
-    expect(svgOf(layout, true, { href: "trip.html", hrefLabel: "Open LaFond Family Christmas", draw: true, label: "Your Christmas trip" })).toBe(reference.samples.home);
+    expect(svgOf(layout, true, { href: "trip.html", hrefLabel: "Open Hartley Family Christmas", draw: true, label: "Your Christmas trip" })).toBe(reference.samples.home);
   });
 
   it("draws a trip's cover, with a star that has just been lit, as the reference does", () => {

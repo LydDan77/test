@@ -146,7 +146,7 @@ export function PreviewFrame({ caption, label, className, children }: { caption:
  * `svg` is the code's own markup (the `qrcode` package's `toString(…, { type: "svg" })`), made
  * on the server from an address of this site.
  */
-export function QrBlock({ svg, label, address, className }: { svg: string; /** "QR code for etoile.app/lafond-christmas" */ label: string; address: string; className?: string }) {
+export function QrBlock({ svg, label, address, className }: { svg: string; /** "QR code for etoile.app/hartley-christmas" */ label: string; address: string; className?: string }) {
   return (
     <div className={cx("flex flex-col items-center gap-3 rounded-card bg-surface p-5 shadow-card [overflow-wrap:anywhere]", className)}>
       <div role="img" aria-label={label} className="w-full max-w-[13rem] rounded-chip bg-[#FFFFFF] p-3 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />

@@ -54,7 +54,7 @@ export default function SkyHomePage() {
           seed={SEEDS.christmas}
           stars={stars}
           href={TRIP}
-          name="LaFond Family Christmas"
+          name="Hartley Family Christmas"
           where="Orlando, Florida · Dec 19–27"
           meta="9 people · 23 days to go"
           left="3 things left"
@@ -132,7 +132,7 @@ export default function SkyHomePage() {
                   <PlanThumbnail size="page" roomy place={{ ...PLACES.orlando, extras: { house: true, lights: true } }} night={WHEN.christmasEve} seed={SEEDS.christmas} stars={christmasPeople()} />
                 </Link>
               }
-              address="etoile.app/lafond-christmas"
+              address="etoile.app/hartley-christmas"
               status={<Status kind="going">7 of 9 have replied</Status>}
               action={
                 <Button kind="soft" icon={Share} href={"/dev/sky/page" as Route}>

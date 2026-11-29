@@ -171,7 +171,7 @@ export function PageCard({
    * the plan's figure, from src/components/sky). Without one the card shows a plain piece of night.
    */
   thumb?: ReactNode;
-  /** "etoile.app/lafond-christmas" (sitePublicAddress(slug)). */
+  /** "etoile.app/hartley-christmas" (sitePublicAddress(slug)). */
   address: string;
   /** <Status kind="going">7 of 9 have replied</Status> */
   status?: ReactNode;

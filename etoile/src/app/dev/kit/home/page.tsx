@@ -49,17 +49,17 @@ export default function KitHomePage() {
       >
         <Specimen label="A page’s address" note="“Share” on the family’s page card. It sends the address of the page; nothing else rides along.">
           <Row>
-            <ShareOrCopyButton icon="share" title="LaFond Family Christmas" path="/lafond-christmas">
+            <ShareOrCopyButton icon="share" title="Hartley Family Christmas" path="/hartley-christmas">
               Share
             </ShareOrCopyButton>
-            <ShareOrCopyButton icon="share" title="LaFond Family Christmas" path="/lafond-christmas" copied="Link copied">
+            <ShareOrCopyButton icon="share" title="Hartley Family Christmas" path="/hartley-christmas" copied="Link copied">
               Share the page
             </ShareOrCopyButton>
           </Row>
         </Specimen>
 
         <Specimen label="A message" sky note="“Tell everyone: 9:30” on travel day’s plate: the one white button of the screen. It sends one sentence, and the page’s address when the page is up.">
-          <ShareOrCopyButton kind="light" size="main" icon="send" title="LaFond Family Christmas" text="We’re leaving home at 9:30 AM for our 11:45 AM flight (DL 1482). We land in Orlando at 4:00 PM." path="/lafond-christmas">
+          <ShareOrCopyButton kind="light" size="main" icon="send" title="Hartley Family Christmas" text="We’re leaving home at 9:30 AM for our 11:45 AM flight (DL 1482). We land in Orlando at 4:00 PM." path="/hartley-christmas">
             Tell everyone: 9:30
           </ShareOrCopyButton>
         </Specimen>
@@ -71,10 +71,10 @@ export default function KitHomePage() {
                 <PlanThumbnail size="page" place={{ ...PLACES.orlando, extras: { house: true, lights: true } }} night={WHEN.christmasEve} seed={SEEDS.christmas} stars={christmasPeople()} />
               </Link>
             }
-            address="etoile.app/lafond-christmas"
+            address="etoile.app/hartley-christmas"
             status={<Status kind="going">7 of 9 have replied</Status>}
             action={
-              <ShareOrCopyButton icon="share" title="LaFond Family Christmas" path="/lafond-christmas">
+              <ShareOrCopyButton icon="share" title="Hartley Family Christmas" path="/hartley-christmas">
                 Share
               </ShareOrCopyButton>
             }

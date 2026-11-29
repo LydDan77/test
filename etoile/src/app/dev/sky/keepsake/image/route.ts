@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     night: WHEN.christmasEve,
     seed: SEEDS.christmas,
     stars: christmasPeople({ tom: "lit", ben: "lit" }),
-    name: "LaFond Family Christmas",
+    name: "Hartley Family Christmas",
     where: "Orlando, Florida · Dec 19–27, 2026",
     facts: ["Nine of us.", "A full moon on Christmas Eve."],
     fonts: await keepsakeFonts(),

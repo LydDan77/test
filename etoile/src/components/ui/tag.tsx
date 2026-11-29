@@ -64,7 +64,7 @@ export function Tag({ className, children }: { className?: string; children: Rea
 }
 
 /**
- * A web address or a code, in the mono face: "etoile.app/lafond-christmas". It may break
+ * A web address or a code, in the mono face: "etoile.app/hartley-christmas". It may break
  * anywhere: an address has no spaces, and one with no hyphen either must still wrap inside its card.
  */
 export function Mono({ className, children }: { className?: string; children: ReactNode }) {

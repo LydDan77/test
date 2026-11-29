@@ -46,7 +46,7 @@ const XMAS_THINGS: [string, string, string][] = [
   ["schedule", "Schedule", "#schedule"],
   ["page", "Share page", "#page"],
 ];
-/** LaFond Family Christmas, seed 26: ten things. `states` says which are lit, hollow or next. */
+/** Hartley Family Christmas, seed 26: ten things. `states` says which are lit, hollow or next. */
 export const christmasThings = (states: StarState[] = [L, L, N, L, L, D, L, D, L, L]): ConstellationStar[] => XMAS_THINGS.map(([id, name, href], i) => star(id, name, states[i], href, XMAS_MAGS[i]));
 
 export const NAMES = ["Lydia", "Nora", "Elsie", "June", "Ruth", "Dale", "Megan", "Tom", "Ben", "Priya", "Marcus", "Dana", "Owen", "Aisha", "Kenji", "Sofia", "Will", "Grace", "Ravi", "Hannah", "Luis", "Mei", "Anna", "Carol", "Pete", "Iris", "Hugo", "Zoe", "Theo", "Ada", "Max", "Eve", "Sam", "Kit", "Lou", "Ned", "Uma", "Vic", "Wes", "Yara"];

@@ -15,11 +15,11 @@ export default function SkyYourSkyPage() {
       kicker="Welcome home, Lydia."
       title="Christmas is in your sky."
       newest={{
-        name: "LaFond Family Christmas",
+        name: "Hartley Family Christmas",
         where: "Orlando, Florida · Dec 19–27, 2026",
         seed: SEEDS.christmas,
         stars: christmasPeople({ tom: "lit", ben: "lit" }),
-        subject: "The constellation of LaFond Family Christmas, kept",
+        subject: "The constellation of Hartley Family Christmas, kept",
         facts: (
           <>
             Nine of us. <MoonDot />A full moon on Christmas Eve.

@@ -14,15 +14,17 @@ export default function SkyKeepsakePage() {
         night={WHEN.christmasEve}
         seed={SEEDS.christmas}
         stars={christmasPeople({ tom: "lit", ben: "lit" })}
-        name="LaFond Family Christmas"
+        name="Hartley Family Christmas"
         where="Orlando, Florida · Dec 19–27, 2026"
-        subject="The LaFond family as a constellation"
+        subject="The Hartley family as a constellation"
         facts={
           <>
             Nine of us. <MoonDot /> A full moon on Christmas Eve.
           </>
         }
       />
+      {/* a picture served by a route handler, not a page: a plain link is right */}
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a href="/dev/sky/keepsake/image" className="inline-flex min-h-11 items-center text-15 font-bold text-[#0E1730] underline decoration-2 underline-offset-4">
         The picture that is sent, 1080 by 1350
       </a>

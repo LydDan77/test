@@ -15,7 +15,7 @@ export default function KitShellFlowPage() {
   return (
     <FlowScaffold
       tool="Rental car"
-      trip="LaFond Family Christmas"
+      trip="Hartley Family Christmas"
       mark="next"
       backHref={BACK}
       closeHref={BACK}

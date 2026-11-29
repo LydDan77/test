@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "The kit: the shared page" };
 
 export default function KitSharePage() {
   if (process.env.NODE_ENV === "production") notFound();
-  const qr = qrSvg("https://etoile.app/lafond-christmas");
+  const qr = qrSvg("https://etoile.app/hartley-christmas");
   return (
     <main className="mx-auto w-full max-w-[1120px] px-4 pt-8 pb-24 rail:px-10">
       <p className="flex items-center gap-3 text-15 font-semibold text-ink-2">
@@ -94,7 +94,7 @@ export default function KitSharePage() {
           <PreviewFrame caption="As Ruth and Walt will see it, through their own link." label="The page as a guest sees it">
             <div className="bg-plate px-4 py-8 text-center text-on-plate">
               <p className="text-17 font-bold">Ruth and Walt, you’re invited</p>
-              <p className="sk-invite-title mt-2 font-moment text-32">LaFond Family Christmas</p>
+              <p className="sk-invite-title mt-2 font-moment text-32">Hartley Family Christmas</p>
             </div>
             <div className="px-4 pb-6">
               <Section aria-labelledby="k-plan">
@@ -121,7 +121,7 @@ export default function KitSharePage() {
 
       <Group id="qr" title="A code to scan" note="QrBlock is always night on white, in light and in dark: a camera needs the contrast, and paper is white. The address is written under it in the mono face.">
         <Specimen label="A short address">
-          <QrBlock svg={qr} label="QR code for etoile.app/lafond-christmas" address="etoile.app/lafond-christmas" />
+          <QrBlock svg={qr} label="QR code for etoile.app/hartley-christmas" address="etoile.app/hartley-christmas" />
         </Specimen>
         <Specimen label="A long address wraps under the code">
           <QrBlock svg={qr} label="QR code for a long address" address="etoile.app/the-hartley-family-christmas-at-the-lake-house-2026" />

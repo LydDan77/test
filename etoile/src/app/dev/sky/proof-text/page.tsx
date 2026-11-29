@@ -47,7 +47,7 @@ async function Sheet({ searchParams }: Pick<PageProps<"/dev/sky/proof-text">, "s
             seed={SEEDS.christmas}
             stars={stars}
             href="/dev/sky/trip"
-            name="LaFond Family Christmas"
+            name="Hartley Family Christmas"
             where="Orlando, Florida · Dec 19–27"
             meta="9 people · 23 days to go"
             left="3 things left"
@@ -66,7 +66,7 @@ async function Sheet({ searchParams }: Pick<PageProps<"/dev/sky/proof-text">, "s
             night={WHEN.christmasFirstNight}
             seed={SEEDS.christmas}
             stars={stars}
-            name="LaFond Family Christmas"
+            name="Hartley Family Christmas"
             where="Orlando, Florida · Dec 19–27"
             count={{ figure: 23, words: "days to go" }}
             back={<RoundButton kind="glass" icon={ArrowLeft} label="Back to Home" href="/dev/sky" />}

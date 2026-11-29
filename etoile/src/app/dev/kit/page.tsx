@@ -97,7 +97,7 @@ export const metadata: Metadata = { title: "The kit" };
 // open it at 390 and at 1440, in light and in dark (node scripts/shot.mjs /dev/kit --signed-out).
 // Grouped as DESIGN.md section 7. Not served in production.
 //
-// The sample content is the design's own: the LaFond family's Christmas in Orlando.
+// The sample content is the design's own: the Hartley family's Christmas in Orlando.
 
 const HERE = "/dev/kit" as Route;
 
@@ -251,7 +251,7 @@ export default function KitPage() {
             <p className="moment text-28 font-normal italic">A kept trip, in its italic.</p>
             <p className="text-17">Everything you read and press, in Figtree.</p>
             <p>
-              <Mono>1441 · etoile.app/lafond-christmas</Mono>
+              <Mono>1441 · etoile.app/hartley-christmas</Mono>
             </p>
           </Stack>
         </Specimen>
@@ -591,7 +591,7 @@ export default function KitPage() {
                 <PlanThumbnail size="page" place={{ ...PLACES.orlando, extras: { house: true, lights: true } }} night={WHEN.christmasEve} seed={SEEDS.christmas} stars={christmasPeople()} />
               </Link>
             }
-            address="etoile.app/lafond-christmas"
+            address="etoile.app/hartley-christmas"
             status={<Status kind="going">7 of 9 have replied</Status>}
             action={
               <Button kind="soft" icon={Share}>
@@ -757,9 +757,9 @@ export default function KitPage() {
       <Group id="flow" title="A guided flow" note="One question per screen: the bar, the steps, the question, what this will change, what we already know, the choices or the field, a line of reassurance, a way out. The tab bar steps aside. The whole screen is <FlowScaffold>; these are its parts.">
         <Specimen label="The flow bar" note="The square of night holds the ringed star when this tool holds the plan’s next thing, the lit star when everything in it is settled, otherwise the tool’s own icon.">
           <Stack className="gap-1">
-            <FlowBar tool="Rental car" trip="LaFond Family Christmas" mark="next" backHref={HERE} closeHref={HERE} />
-            <FlowBar tool="Flights" trip="LaFond Family Christmas" mark="lit" backHref={HERE} closeHref={HERE} />
-            <FlowBar tool="Schedule" trip="LaFond Family Christmas" mark={toolMeta("schedule").icon} backHref={HERE} closeHref={HERE} />
+            <FlowBar tool="Rental car" trip="Hartley Family Christmas" mark="next" backHref={HERE} closeHref={HERE} />
+            <FlowBar tool="Flights" trip="Hartley Family Christmas" mark="lit" backHref={HERE} closeHref={HERE} />
+            <FlowBar tool="Schedule" trip="Hartley Family Christmas" mark={toolMeta("schedule").icon} backHref={HERE} closeHref={HERE} />
             <FlowBar tool="World clock" backHref={HERE} backLabel="Back to Home" closeHref={HERE} />
           </Stack>
         </Specimen>
@@ -965,14 +965,14 @@ export default function KitPage() {
             <Tag>Draft</Tag>
           </Row>
           <p className="mt-3">
-            <Mono>etoile.app/lafond-christmas</Mono>
+            <Mono>etoile.app/hartley-christmas</Mono>
           </p>
         </Specimen>
         <Specimen label="Copy" note="Tap it and the value is copied; it says “Copied” with a tick for two seconds, and a screen reader hears it.">
           <Stack className="items-start">
             <CopyChip label="Confirmation" value="K7QX2M" mono />
             <CopyChip label="Pick-up" value="Sat Dec 19, 4:30 PM" />
-            <CopyChip label="The family’s page" value="etoile.app/lafond-christmas" mono />
+            <CopyChip label="The family’s page" value="etoile.app/hartley-christmas" mono />
           </Stack>
         </Specimen>
         <Specimen label="Initials" note="32, 44 and 56. A tint when coming, a dashed outline when there is no reply yet. The four tints are given out by order and mean nothing.">

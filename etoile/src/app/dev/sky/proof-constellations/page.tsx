@@ -35,7 +35,7 @@ export default function ProofConstellationsPage() {
       <h1 className="moment mt-2 text-[34px] leading-[1.1] text-ink">Constellations, at their extremes</h1>
       <p className="mt-2 max-w-[760px] text-17 text-ink-2">Every picture below comes from the app’s own layout (src/lib/constellation). Lit is a yes. Hollow is not yet. Hollow with a ring is the one that needs you.</p>
 
-      <Chapter title="One plan, one figure">LaFond Family Christmas, seed 26. The planner’s view reads its ten things off the first ten slots. The guests’ view reads its nine people off the first nine slots of the same shape. What is kept, and what the family is sent, is that same figure with everything lit. A trip has one silhouette whoever is looking.</Chapter>
+      <Chapter title="One plan, one figure">Hartley Family Christmas, seed 26. The planner’s view reads its ten things off the first ten slots. The guests’ view reads its nine people off the first nine slots of the same shape. What is kept, and what the family is sent, is that same figure with everything lit. A trip has one silhouette whoever is looking.</Chapter>
       <Row label="One plan">
         <Picture w={390} h={228} seed={26} stars={christmasThings()} options={COVER} text={<><b>Lydia’s view:</b> ten things, three left</>} />
         <Picture w={358} h={196} seed={26} stars={xmasPeople([L, L, L, L, L, L, L, N, D], 7)} options={GUEST} text={<><b>Tom’s view:</b> nine people, seven coming. His own star is ringed and says “You”</>} />

@@ -37,7 +37,7 @@ export function HomePlateDemo({ roomy = false, explain = true }: { roomy?: boole
         seed={SEEDS.christmas}
         stars={stars}
         href="/dev/sky/trip"
-        name="LaFond Family Christmas"
+        name="Hartley Family Christmas"
         where="Orlando, Florida · Dec 19–27"
         meta="9 people · 23 days to go"
         left={LEFT[step]}
@@ -74,7 +74,7 @@ export function InvitationDemo() {
       stars={christmasPeople({ viewer: "tom", tom: coming ? "lit" : "next" })}
       greeting="Tom, you’re invited"
       corner={<CornerLink href="/dev/sky">Not Tom?</CornerLink>}
-      title="LaFond Family Christmas"
+      title="Hartley Family Christmas"
       when="Dec 19–27 · Orlando, Florida"
       reply={
         coming ? (

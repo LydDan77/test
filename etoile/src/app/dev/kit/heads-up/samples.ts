@@ -21,9 +21,9 @@ const XMAS = "plan00xmas01";
 const KICKOFF = "plan00kick02";
 const LONG = "plan00long03";
 const TITLES: Record<string, string> = {
-  [XMAS]: "LaFond Family Christmas",
+  [XMAS]: "Hartley Family Christmas",
   [KICKOFF]: "Q1 Sales Kickoff",
-  [LONG]: "The whole extended LaFond and Wolfeschlegelsteinhausen family reunion, three generations, at the lake",
+  [LONG]: "The whole extended Hartley and Wolfeschlegelsteinhausen family reunion, three generations, at the lake",
 };
 
 let serial = 0;
@@ -138,8 +138,8 @@ export const HEADS_UP_STATES: Record<string, { label: string; headsUp: () => Hea
     label: "The week after a trip",
     headsUp: () =>
       page([
-        note("good_to_know", "LaFond Family Christmas is in your sky.", { ruleId: "D21", detail: "Nine of you came, and every star is lit. You can send the family its picture from there.", button: "See it in your sky" }),
-        note("good_to_know", "LaFond Family Christmas is over. 2 payments would settle the money, and the page is still up.", { ruleId: "D16", detail: "The page comes down by itself on Jan 26.", button: "Settle up" }),
+        note("good_to_know", "Hartley Family Christmas is in your sky.", { ruleId: "D21", detail: "Nine of you came, and every star is lit. You can send the family its picture from there.", button: "See it in your sky" }),
+        note("good_to_know", "Hartley Family Christmas is over. 2 payments would settle the money, and the page is still up.", { ruleId: "D16", detail: "The page comes down by itself on Jan 26.", button: "Settle up" }),
       ]),
   },
   clear: { label: "All clear, with the next look", headsUp: () => page([], { allClear: { headline: ALL_CLEAR_WORDS.headline, detail: ALL_CLEAR_WORDS.nothing, next: { text: "Next look: the forecast for your dates, from Fri, Dec 4.", on: "2026-12-04", planId: XMAS } } }) },
@@ -166,7 +166,7 @@ function keepsake(fields: Partial<Keepsake> & { people?: number }): Keepsake {
   const people = fields.people ?? 9;
   const seed = fields.seed ?? 26;
   const gathering = people > 1;
-  const base = kept(0, "LaFond Family Christmas", "December 2026", 2026, people);
+  const base = kept(0, "Hartley Family Christmas", "December 2026", 2026, people);
   return {
     ...base,
     id: XMAS,
@@ -179,8 +179,8 @@ function keepsake(fields: Partial<Keepsake> & { people?: number }): Keepsake {
     facts: gathering ? [`${base.who}.`, "A full moon on Christmas Eve."] : ["A full moon on Christmas Eve."],
     moon: "full moon",
     send: gathering ? { offered: true, label: "Send it to the family", note: "Everyone gets this picture, with all nine names on it." } : { offered: false, label: "Send it to the team", note: "The picture of this trip, to send to the team." },
-    line: "LaFond Family Christmas. Orlando, Florida · Dec 19–27, 2026. Nine of us.",
-    fileName: "lafond-family-christmas.png",
+    line: "Hartley Family Christmas. Orlando, Florida · Dec 19–27, 2026. Nine of us.",
+    fileName: "hartley-family-christmas.png",
     ...fields,
   };
 }
@@ -200,7 +200,7 @@ function sky(fields: Partial<YourSkyData>): YourSkyData {
 
 const after = (fields: Partial<NonNullable<YourSkyData["after"]>> = {}): NonNullable<YourSkyData["after"]> => ({
   planId: XMAS,
-  title: "LaFond Family Christmas",
+  title: "Hartley Family Christmas",
   daysSinceEnd: 2,
   kicker: "Welcome home, Lydia.",
   headline: "Christmas is in your sky.",
@@ -245,7 +245,7 @@ export const YOUR_SKY_STATES: Record<string, { label: string; sky: () => YourSky
         total: 31,
       }),
   },
-  empty: { label: "Before the first trip is over", sky: () => sky({ coming: { id: XMAS, title: "LaFond Family Christmas", daysToGo: 23 } }) },
+  empty: { label: "Before the first trip is over", sky: () => sky({ coming: { id: XMAS, title: "Hartley Family Christmas", daysToGo: 23 } }) },
   "empty-none": { label: "No plans at all", sky: () => sky({}) },
   failed: { label: "Her sky could not be read", sky: () => null },
 };

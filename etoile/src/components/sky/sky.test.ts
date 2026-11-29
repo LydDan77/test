@@ -110,8 +110,8 @@ const EVERY: Record<string, () => ReactElement> = {
       night: WHEN.christmasFirstNight,
       seed: SEEDS.christmas,
       stars: things,
-      href: "/lafond-christmas" as Route,
-      name: "LaFond Family Christmas",
+      href: "/hartley-christmas" as Route,
+      name: "Hartley Family Christmas",
       where: "Orlando, Florida · Dec 19–27",
       meta: "9 people · 23 days to go",
       left: "3 things left",
@@ -121,7 +121,7 @@ const EVERY: Record<string, () => ReactElement> = {
       headingId: "h-hero",
     }),
   TripCover: () =>
-    h(TripCover, { place: PLACES.orlando, night: WHEN.christmasFirstNight, seed: SEEDS.christmas, stars: things, name: "LaFond Family Christmas", where: "Orlando, Florida · Dec 19–27", count: { figure: 23, words: "days to go" } }),
+    h(TripCover, { place: PLACES.orlando, night: WHEN.christmasFirstNight, seed: SEEDS.christmas, stars: things, name: "Hartley Family Christmas", where: "Orlando, Florida · Dec 19–27", count: { figure: 23, words: "days to go" } }),
   "TripCover, a city": () => h(TripCover, { place: PLACES.austin, night: WHEN.kickoffFirstNight, seed: SEEDS.kickoff, stars: kickoffThings(), name: "Q1 Sales Kickoff", where: "Austin, Texas · Jan 12–15", count: { figure: 47, words: "days to go" } }),
   InvitationPlate: () =>
     h(InvitationPlate, {
@@ -130,7 +130,7 @@ const EVERY: Record<string, () => ReactElement> = {
       seed: SEEDS.christmas,
       stars: people,
       greeting: "Tom, you’re invited",
-      title: "LaFond Family Christmas",
+      title: "Hartley Family Christmas",
       when: "Dec 19–27 · Orlando, Florida",
       reply: h("button", { type: "button" }, "I’m coming"),
       note: "7 of 9 are coming so far.",
@@ -143,13 +143,13 @@ const EVERY: Record<string, () => ReactElement> = {
   "PlanThumbnail, the family's page": () => h(PlanThumbnail, { size: "page", place: PLACES.orlando, night: WHEN.christmasEve, seed: SEEDS.christmas, stars: people }),
   PlacePicture: () => h(PlacePicture, { place: PLACES.orlando, noon: WHEN.christmasNoon }),
   SmallSky: () => h(SmallSky, { place: PLACES.minneapolis, at: NOW, weather: "snow" }, h("i", null)),
-  KeepsakeCard: () => h(KeepsakeCard, { place: { ...PLACES.orlando, extras: { house: true, lights: true } }, night: WHEN.christmasEve, seed: SEEDS.christmas, stars: allLit, name: "LaFond Family Christmas", where: "Orlando, Florida · Dec 19–27, 2026", facts: "Nine of us." }),
+  KeepsakeCard: () => h(KeepsakeCard, { place: { ...PLACES.orlando, extras: { house: true, lights: true } }, night: WHEN.christmasEve, seed: SEEDS.christmas, stars: allLit, name: "Hartley Family Christmas", where: "Orlando, Florida · Dec 19–27, 2026", facts: "Nine of us." }),
   YourSky: () =>
     h(YourSky, {
       home: PLACES.minneapolis,
       kicker: "Welcome home, Lydia.",
       title: "Christmas is in your sky.",
-      newest: { name: "LaFond Family Christmas", where: "Orlando, Florida · Dec 19–27, 2026", seed: SEEDS.christmas, stars: allLit },
+      newest: { name: "Hartley Family Christmas", where: "Orlando, Florida · Dec 19–27, 2026", seed: SEEDS.christmas, stars: allLit },
       earlierTitle: "That makes seven.",
       earlier: KEPT,
     }),
@@ -288,7 +288,7 @@ describe("a sky", () => {
 
   it("is labelled for a screen reader, on a plate as on a clock", () => {
     const html = same(EVERY.HomePlate);
-    expect(html).toContain("LaFond Family Christmas");
+    expect(html).toContain("Hartley Family Christmas");
     expect(html).toContain("3 things left");
     expect(html).toContain("Find a minivan");
     expect(html).toContain('role="img" aria-label="The sky over Orlando, dusk"');
@@ -339,7 +339,7 @@ describe("the keepsake as the picture that is sent", () => {
       night: WHEN.christmasEve,
       seed: SEEDS.christmas,
       stars: christmasPeople({ tom: "lit", ben: "lit" }),
-      name: "LaFond Family Christmas",
+      name: "Hartley Family Christmas",
       where: "Orlando, Florida · Dec 19–27, 2026",
       facts: ["Nine of us.", "A full moon on Christmas Eve."],
       ...extra,
@@ -365,7 +365,7 @@ describe("the keepsake as the picture that is sent", () => {
     const svg = picture();
     expect(svg).toContain(">Étoile</text>");
     for (const name of ["Lydia", "Nora", "Elsie", "June", "Ruth", "Dale", "Megan", "Tom", "Ben"]) expect(svg, name).toContain(`>${name}</text>`);
-    expect(svg).toMatch(/font-style="italic" font-weight="400"[^>]*>LaFond Family Christmas<\/text>/);
+    expect(svg).toMatch(/font-style="italic" font-weight="400"[^>]*>Hartley Family Christmas<\/text>/);
     expect(svg).toContain(">Orlando, Florida · Dec 19–27, 2026</text>");
     expect(svg).toContain(">Nine of us.</text>");
     expect(svg).toContain(">A full moon on Christmas Eve.</text>");

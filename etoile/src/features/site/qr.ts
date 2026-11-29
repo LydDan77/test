@@ -1,7 +1,7 @@
 // A QR code for an address of this site, as one small SVG. Pure and synchronous: the same
 // address always gives the same picture, and nothing is fetched.
 //
-//   <QrBlock svg={qrSvg("https://etoile.app/lafond-christmas")} label="…" address="…" />
+//   <QrBlock svg={qrSvg("https://etoile.app/hartley-christmas")} label="…" address="…" />
 //
 // Night on white, whatever the theme: a camera needs the contrast, and paper is white.
 

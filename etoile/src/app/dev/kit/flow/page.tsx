@@ -25,7 +25,7 @@ export const metadata: Metadata = { title: "The kit: a guided flow" };
 
 const KIT = "/dev/kit" as Route;
 const STEPS = ["Your trip", "Search", "Save it"] as const;
-const BAR = { tool: "Rental car", trip: "LaFond Family Christmas", mark: "next", backHref: KIT, closeHref: KIT, steps: STEPS } as const;
+const BAR = { tool: "Rental car", trip: "Hartley Family Christmas", mark: "next", backHref: KIT, closeHref: KIT, steps: STEPS } as const;
 
 export default function KitFlowPage({ searchParams }: PageProps<"/dev/kit/flow">) {
   if (process.env.NODE_ENV === "production") notFound();

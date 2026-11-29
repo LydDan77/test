@@ -130,7 +130,7 @@ export default function KitPeoplePage() {
               </>
             }
           >
-            {"Hi Dana and Chris, here’s our page for LaFond Family Christmas. It has the plan, and it’s where you tell us if you’re coming. This link is just for you:\nhttps://etoile.app/lafond-christmas/g/FPuu5I9B3kz9BcfT1jWwW7MsPFN2eQ9rDCUOwIfcnEs"}
+            {"Hi Dana and Chris, here’s our page for Hartley Family Christmas. It has the plan, and it’s where you tell us if you’re coming. This link is just for you:\nhttps://etoile.app/hartley-christmas/g/FPuu5I9B3kz9BcfT1jWwW7MsPFN2eQ9rDCUOwIfcnEs"}
           </MessageBlock>
         </Specimen>
         <Specimen label="A short one, with nothing under it">

@@ -41,7 +41,7 @@ export default function SkyGalleryPage() {
               night={WHEN.christmasFirstNight}
               seed={SEEDS.christmas}
               stars={christmasThings()}
-              name="LaFond Family Christmas"
+              name="Hartley Family Christmas"
               where="Orlando, Florida · Dec 19–27"
               count={{ figure: 23, words: "days to go" }}
               back={<RoundButton kind="glass" icon={ArrowLeft} label="Back to Home" href="/dev/sky" />}
@@ -74,7 +74,7 @@ export default function SkyGalleryPage() {
         </Fig>
         <Fig width={390} caption={<><b>All done.</b> Every star is lit: nothing is named and nothing in the picture can be pressed.</>}>
           <Phone>
-            <TripCover place={PLACES.orlando} night={WHEN.christmasFirstNight} seed={SEEDS.christmas} stars={allLit(christmasThings())} name="LaFond Family Christmas" where="Orlando, Florida · Dec 19–27" count={{ figure: 4, words: "days to go" }} />
+            <TripCover place={PLACES.orlando} night={WHEN.christmasFirstNight} seed={SEEDS.christmas} stars={allLit(christmasThings())} name="Hartley Family Christmas" where="Orlando, Florida · Dec 19–27" count={{ figure: 4, words: "days to go" }} />
           </Phone>
         </Fig>
         <div className="flex w-[358px] max-w-full flex-none flex-col gap-4">
@@ -148,9 +148,9 @@ export default function SkyGalleryPage() {
             night={WHEN.christmasEve}
             seed={SEEDS.christmas}
             stars={christmasPeople({ tom: "lit", ben: "lit" })}
-            name="LaFond Family Christmas"
+            name="Hartley Family Christmas"
             where="Orlando, Florida · Dec 19–27, 2026"
-            subject="The LaFond family as a constellation"
+            subject="The Hartley family as a constellation"
             facts={
               <>
                 Nine of us. <MoonDot /> A full moon on Christmas Eve.

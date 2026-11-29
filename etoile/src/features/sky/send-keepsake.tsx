@@ -22,8 +22,8 @@ import { markHeadsUpDone } from "@/features/heads-up/actions";
 // That is done a moment after the screen opens, not when the button is pressed: a share sheet
 // only opens straight from a press.
 //
-//   <SendKeepsake src="/plans/abc/keepsake" title="LaFond Family Christmas" label="Send it to the family"
-//     line="LaFond Family Christmas. Orlando, Florida · Dec 19–27, 2026. Nine of us." fileName="lafond-family-christmas.png" />
+//   <SendKeepsake src="/plans/abc/keepsake" title="Hartley Family Christmas" label="Send it to the family"
+//     line="Hartley Family Christmas. Orlando, Florida · Dec 19–27, 2026. Nine of us." fileName="hartley-family-christmas.png" />
 //   <SendKeepsake corner … />        the round glass button in the corner of Your sky: "only if she asks"
 
 const SIZE = { width: 1080, height: 1350 } as const;
@@ -138,7 +138,7 @@ export type SendKeepsakeProps = {
   title: string;
   /** A line to go with the picture. */
   line: string;
-  /** What the saved file is called: "lafond-family-christmas.png". */
+  /** What the saved file is called: "hartley-family-christmas.png". */
   fileName: string;
   /** "Send it to the family", "Send it to the team". */
   label: string;

@@ -196,9 +196,9 @@ export type Keepsake = KeptPlan & {
   /** That night's moon, when the plan has dates: the picture draws it, and the line of facts names it. */
   moon: MoonName | null;
   send: SendWords;
-  /** A line to send with the picture: "LaFond Family Christmas. Orlando, Florida · Dec 19–27, 2026. Nine of us." */
+  /** A line to send with the picture: "Hartley Family Christmas. Orlando, Florida · Dec 19–27, 2026. Nine of us." */
   line: string;
-  /** A name for the saved file: "lafond-family-christmas.png". */
+  /** A name for the saved file: "hartley-family-christmas.png". */
   fileName: string;
 };
 

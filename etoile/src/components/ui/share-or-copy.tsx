@@ -13,7 +13,7 @@ import { Button, type ButtonKind, type ButtonSize } from "./button";
 // The drawn buttons it stands behind are "Share" on the family's page card and "Tell everyone:
 // 9:30" on travel day's plate. See it at /dev/kit/home.
 //
-//   <ShareOrCopyButton icon="share" path="/lafond-christmas" title="LaFond Family Christmas">Share</ShareOrCopyButton>
+//   <ShareOrCopyButton icon="share" path="/hartley-christmas" title="Hartley Family Christmas">Share</ShareOrCopyButton>
 //   <ShareOrCopyButton kind="light" size="main" icon="send" title="…" text="We're leaving home at 9:30 AM.">
 //     Tell everyone: 9:30
 //   </ShareOrCopyButton>
@@ -54,7 +54,7 @@ export type ShareOrCopyProps = {
   title: string;
   /** A message to send, when there is one: "We're leaving home at 9:30 AM for our 11:45 AM flight." */
   text?: string;
-  /** A page of this site to send, as a path: "/lafond-christmas". Its full address is worked out in the browser. */
+  /** A page of this site to send, as a path: "/hartley-christmas". Its full address is worked out in the browser. */
   path?: string;
   /** What the button says for two seconds after copying. Keep it about as long as the button's own words. */
   copied?: string;

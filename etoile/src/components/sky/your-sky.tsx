@@ -55,7 +55,7 @@ export type YourSkyProps = {
   title?: string;
   /** The newest kept trip, drawn large with its names. */
   newest?: {
-    /** "LaFond Family Christmas" */
+    /** "Hartley Family Christmas" */
     name: string;
     /** "Orlando, Florida · Dec 19–27, 2026" */
     where: string;
@@ -63,7 +63,7 @@ export type YourSkyProps = {
     facts?: ReactNode;
     seed: number;
     stars: readonly ConstellationStar[];
-    /** What the figure is, for a screen reader: "The constellation of LaFond Family Christmas, kept". */
+    /** What the figure is, for a screen reader: "The constellation of Hartley Family Christmas, kept". */
     subject?: string;
   };
   /** The one button, and the one sentence under it: "Send it to the family". Offered for get-togethers. */

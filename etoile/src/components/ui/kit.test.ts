@@ -157,7 +157,7 @@ describe("a guided flow", () => {
   });
 
   it("the bar has a way back and a way out, each with a name", () => {
-    const out = html(h(FlowBar, { tool: "Rental car", trip: "LaFond Family Christmas", mark: "next", backHref: "/", closeHref: "/" }));
+    const out = html(h(FlowBar, { tool: "Rental car", trip: "Hartley Family Christmas", mark: "next", backHref: "/", closeHref: "/" }));
     expect(out).toContain('aria-label="Back to the trip"');
     expect(out).toContain('aria-label="Close"');
     expect(out).toContain("Rental car");

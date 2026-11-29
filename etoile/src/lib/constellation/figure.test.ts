@@ -271,7 +271,7 @@ describe("the same input always gives the same picture", () => {
 });
 
 describe("the reference generator (design-final/stars.js)", () => {
-  it("draws LaFond Family Christmas (seed 26, ten stars) exactly as the reference does", () => {
+  it("draws Hartley Family Christmas (seed 26, ten stars) exactly as the reference does", () => {
     const mine = figure(26, 10);
     expect(mine.pts).toEqual(reference.samples.figure26x10.pts);
     expect(mine.edges).toEqual(reference.samples.figure26x10.edges);

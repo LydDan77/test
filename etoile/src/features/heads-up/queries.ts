@@ -3,7 +3,7 @@ import "server-only";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { findPlanData, listPlans } from "@/features/plans/queries";
 import { plansThatCanNeedYou, planStatus } from "@/features/plans/status";
-import { planViewFrom, type PlanViewer } from "@/features/plans/view";
+import type { PlanViewer } from "@/features/plans/view";
 import { keptNote } from "@/features/sky/keep";
 import type { SessionUser } from "@/lib/auth";
 import type { PlaceRef } from "@/lib/domain";
@@ -164,6 +164,9 @@ export async function loadHeadsUpPage(user: PlanViewer, options: HeadsUpOptions 
     const stored = new Map(states.map((row) => [row.itemKey, row]));
     const open: BriefingItem[] = [];
     const away: BriefingItem[] = [];
+    // Loaded here, not at the top: the plan view itself imports this file (for loadPlanHeadsUp),
+    // and two files that import each other at the top cannot be replaced one at a time in a test.
+    const { planViewFrom } = await import("@/features/plans/view");
     for (const data of plans) {
       // Only a plan that is over keeps anything: the others need no view worked out for this.
       if (planStatus(data.plan, now) !== "past") continue;

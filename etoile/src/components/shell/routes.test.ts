@@ -27,7 +27,7 @@ describe("tabFor", () => {
 
   it("a page outside the app belongs to no tab", () => {
     expect(tabFor("/sign-in")).toBeNull();
-    expect(tabFor("/lafond-christmas")).toBeNull();
+    expect(tabFor("/hartley-christmas")).toBeNull();
     expect(tabFor("/dev/kit")).toBeNull();
   });
 });

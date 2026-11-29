@@ -11,7 +11,7 @@ import "./sky.css";
 // <Constellation>: a plan's figure, live (DESIGN.md sections 8.1 and 11).
 //
 //   <Constellation seed={seed} stars={stars} {...PRESETS.home} caption="Each thing you book lights a star."
-//     label="Your Christmas trip as a constellation" href={tripHref} hrefLabel="Open LaFond Family Christmas" draw />
+//     label="Your Christmas trip as a constellation" href={tripHref} hrefLabel="Open Hartley Family Christmas" draw />
 //
 // It is a client component because a picture with names in it cannot simply be scaled: names
 // are 13 or 15px whatever the size of the box, and they grow with the person's text. So the
