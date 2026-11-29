@@ -117,6 +117,9 @@ export default defineConfig({
             SESSION_COOKIE_INSECURE: "1",
             // Every spec signs up from the same address.
             RATE_LIMIT_DISABLED: "1",
+            // Specs look at travel day and the week after a trip through the etoile_now cookie,
+            // which a production build ignores unless this is set (src/lib/request.ts).
+            E2E_TIME_TRAVEL: "1",
           },
         },
 });
