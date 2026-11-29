@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BriefingItem, BriefingSection, BriefingSource } from "@/lib/intel/briefing-types";
-import { ageWords, canMute, canPutAway, FOLDED_SHOWS, KIND_NOTES, kindNotesFirst, leadSentence, putAwayWord, shownBeforeFold, sourceWords } from "./words";
+import { ageWords, canMute, canPutAway, FOLDED_SHOWS, KIND_NOTES, kindNotesFirst, leadSentence, putAwayWord, shownBeforeFold, sourceWords, toolOfNote } from "./words";
 
 const TZ = "America/Chicago";
 const NOW = new Date("2026-11-26T20:41:00Z"); // Thu Nov 26, 2:41 PM in Minneapolis
@@ -81,6 +81,25 @@ describe("what can be put away, and what can be stopped", () => {
     expect(kindNotesFirst("people")).toBe("Notes about who’s coming");
     expect(putAwayWord("done")).toBe("Done");
     expect(putAwayWord("dismissed")).toBe("Not for me");
+  });
+});
+
+describe("which tool a note is about", () => {
+  const to = (href: string, external = false) => ({ planId: "abc123def456", action: { label: "Go", href, external } });
+
+  it("reads the tool out of the button's address", () => {
+    expect(toolOfNote(to("/plans/abc123def456/car"))).toBe("car");
+    expect(toolOfNote(to("/plans/abc123def456/send-ahead?box=1"))).toBe("send-ahead");
+    expect(toolOfNote(to("/plans/abc123def456/people/nudge"))).toBe("people");
+  });
+
+  it("is nothing for a button that goes anywhere else, and for no button", () => {
+    expect(toolOfNote(to("/plans/abc123def456"))).toBeNull();
+    expect(toolOfNote(to("/plans/abc123def456/keepsake"))).toBeNull();
+    expect(toolOfNote(to("/plans/someoneelses/car"))).toBeNull();
+    expect(toolOfNote(to("/you/sky"))).toBeNull();
+    expect(toolOfNote(to("https://example.com/plans/abc123def456/car", true))).toBeNull();
+    expect(toolOfNote({ planId: "abc123def456", action: null })).toBeNull();
   });
 });
 

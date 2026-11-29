@@ -258,12 +258,13 @@ export function SendKeepsake({ src, title, line, fileName, label, corner = false
   return (
     <>
       {sharing ? (
-        <Button kind="light" size="main" icon={Send} onClick={send} busy={busy === "picture"} busyLabel="Getting the picture ready…">
+        // the words it shows while the picture is drawn are shorter than its own, so the icon stays beside them
+        <Button kind="light" size="main" icon={Send} onClick={send} busy={busy === "picture"} busyLabel="One moment…">
           {label}
         </Button>
       ) : (
         <ButtonPair>
-          <Button kind="light" size="pair" onClick={save} busy={busy === "picture"} busyLabel="Getting it ready…">
+          <Button kind="light" size="pair" onClick={save} busy={busy === "picture"} busyLabel="One moment…">
             <Swap said={ticked === "save" ? "Saved" : null}>Save the picture</Swap>
           </Button>
           <Button kind="glass" size="pair" onClick={copy}>

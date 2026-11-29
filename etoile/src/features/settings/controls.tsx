@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, Trash2 } from "lucide-react";
+import { unstable_rethrow } from "next/navigation";
 import { useActionState, useOptimistic, useState, useTransition } from "react";
 import { MoreFold, Problem } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,22 @@ function fields(values: Record<string, string>): FormData {
   return form;
 }
 
+/** What to say when the answer never came back (no signal, a server that is down): nothing was stored. */
+const NOT_SAVED = "We couldn’t save that just now. Nothing changed. Try again in a moment.";
+
+/**
+ * Runs an action and answers null when it could not be reached at all. Next's own signals (a
+ * redirect to sign-in when the session has ended) travel as errors and are let through.
+ */
+async function reach<T>(work: () => Promise<T>): Promise<T | null> {
+  try {
+    return await work();
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
+}
+
 /** Saves one setting and keeps the words to say about it. `show` puts her tap on the screen while it is stored. */
 function useSaver(action: Action = updateSettings) {
   const [pending, startTransition] = useTransition();
@@ -37,11 +54,11 @@ function useSaver(action: Action = updateSettings) {
     setError(null);
     startTransition(async () => {
       show?.();
-      const result = await action(null, fields(values));
-      if (result.ok) setSaid(words);
+      const result = await reach(() => action(null, fields(values)));
+      if (result?.ok) setSaid(words);
       else {
         setSaid(null);
-        setError(result.error);
+        setError(result ? result.error : NOT_SAVED);
       }
     });
   }
@@ -193,9 +210,9 @@ function NewsRow({ source, onSaved, onFailed }: { source: NewsSwitch; onSaved: (
         const next = event.target.checked;
         startTransition(async () => {
           showOn(next);
-          const result = await setNewsSource(null, fields({ source: source.id, on: next ? "1" : "0" }));
-          if (result.ok) onSaved(next ? `Saved. Heads up reads ${source.name} again.` : `Saved. Heads up no longer reads ${source.name}.`);
-          else onFailed(result.error);
+          const result = await reach(() => setNewsSource(null, fields({ source: source.id, on: next ? "1" : "0" })));
+          if (result?.ok) onSaved(next ? `Saved. Heads up reads ${source.name} again.` : `Saved. Heads up no longer reads ${source.name}.`);
+          else onFailed(result ? result.error : NOT_SAVED);
         });
       }}
     />
@@ -263,10 +280,10 @@ export function DownloadData() {
     if (pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await exportMyData();
-      if (!result.ok) {
+      const result = await reach(() => exportMyData());
+      if (!result?.ok) {
         setSaid(null);
-        setError(result.error);
+        setError(result ? result.error : "We couldn’t get your data ready just now. Try again in a moment.");
         return;
       }
       // Hand the file to the browser: a link to the data itself, pressed for her.

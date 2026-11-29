@@ -10,7 +10,8 @@ export const metadata: Metadata = { title: "The kit: Your sky, in every state" }
 // /dev/kit/heads-up/your-sky/<state>: the Your sky screen itself with sample content, in the
 // states that are hard to reach by hand: drawn, week-after, work, one, long, many, empty,
 // empty-none, failed; and "loading". The picture its buttons would send is a real plan's, so
-// here they answer that the picture could not be made. Not served in production.
+// here they answer that the picture could not be made.
+// Not served in production.
 
 export default function KitYourSkyStatePage({ params }: PageProps<"/dev/kit/heads-up/your-sky/[state]">) {
   if (process.env.NODE_ENV === "production") notFound();

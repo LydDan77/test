@@ -7,6 +7,7 @@
 
 import { countWord } from "@/lib/constellation/describe";
 import type { BriefingCategory, BriefingItem, BriefingSection, BriefingSource } from "@/lib/intel/briefing-types";
+import { TOOLS, type ToolMeta } from "@/components/ui/tools";
 import { diffDays, formatDate, localDateOf, toEpochMs, utcToZoned } from "@/lib/time";
 
 // --- the one sentence under the title ---------------------------------------------------------
@@ -75,6 +76,23 @@ export function sourceWords(item: { source: BriefingSource; category: BriefingCa
   if (days <= 0) return { text: from, at: source.asOf };
   if (days === 1) return { text: `${from} yesterday`, at: null };
   return { text: `${from} ${formatDate(read, { year: read.slice(0, 4) !== today.slice(0, 4) })}`, at: null };
+}
+
+// --- which tool a note is about ------------------------------------------------------------------
+
+/**
+ * The tool a note's button opens, when it opens one: "car" for `/plans/<id>/car`. A booking
+ * or a to-do is then shown with that tool's own icon (a car, a plane, people), so cards can be
+ * told apart at a glance (DESIGN.md section 7, "the 'needs you' card"). Null for a note whose
+ * button goes anywhere else, or that has none.
+ */
+export function toolOfNote(item: Pick<BriefingItem, "action" | "planId">): ToolMeta["key"] | null {
+  const action = item.action;
+  if (!action || action.external) return null;
+  const prefix = `/plans/${item.planId}/`;
+  if (!action.href.startsWith(prefix)) return null;
+  const segment = action.href.slice(prefix.length).split(/[/?#]/, 1)[0];
+  return TOOLS.find((tool) => tool.key === segment)?.key ?? null;
 }
 
 // --- kinds, for "stop these" -------------------------------------------------------------------

@@ -108,8 +108,14 @@ export async function updateHome(_prev: HomeResult | null, formData: FormData): 
   }
   if (!chosen) return fail("Choose your home city from the list.", { fieldErrors: { place: ["Choose your home city from the list"] } });
 
-  // Her phone number is kept with her home place (see updatePhone): it moves house with her.
-  const home: PlaceRef = { ...chosen, kind: "home", ...(user.home.phone ? { phone: user.home.phone } : {}) };
+  // A place from the list is a city: whatever else a browser sends with it is not part of home.
+  const { phone: _phone, notes: _notes, ...place } = chosen;
+  void _phone;
+  void _notes;
+  // The clock gets the place alone. Her phone number is kept with her home place (see
+  // updatePhone), in that one spot, and moves house with her.
+  const clockPlace: PlaceRef = { ...place, kind: "home" };
+  const home: PlaceRef = { ...clockPlace, ...(user.home.phone ? { phone: user.home.phone } : {}) };
   let homeAirportIata: string | null;
   if (formData.has("homeAirport")) {
     const code = formText(formData, "homeAirport").toUpperCase();
@@ -127,11 +133,11 @@ export async function updateHome(_prev: HomeResult | null, formData: FormData): 
     const moved = await tx
       .update(schema.clocks)
       // A label was written for the old home; it does not carry over.
-      .set({ place: home, label: null })
+      .set({ place: clockPlace, label: null })
       .where(and(eq(schema.clocks.userId, user.id), eq(schema.clocks.isHome, true)))
       .returning({ id: schema.clocks.id });
     // Every account has a home clock from sign-up; this only repairs one that lost it.
-    if (moved.length === 0) await tx.insert(schema.clocks).values({ userId: user.id, place: home, isHome: true, sortOrder: 0 });
+    if (moved.length === 0) await tx.insert(schema.clocks).values({ userId: user.id, place: clockPlace, isHome: true, sortOrder: 0 });
   });
   // "Today" for clock expiry is today at home, and a plan at the new home needs no second clock.
   await syncPlanClocks({ id: user.id, home });

@@ -2,7 +2,7 @@ import "server-only";
 
 import { notFound, unstable_rethrow } from "next/navigation";
 import { findPlanData, listPlans } from "@/features/plans/queries";
-import { plansThatCanNeedYou } from "@/features/plans/status";
+import { plansThatCanNeedYou, planStatus } from "@/features/plans/status";
 import { planViewFrom, type PlanViewer } from "@/features/plans/view";
 import { keptNote } from "@/features/sky/keep";
 import type { SessionUser } from "@/lib/auth";
@@ -165,6 +165,8 @@ export async function loadHeadsUpPage(user: PlanViewer, options: HeadsUpOptions 
     const open: BriefingItem[] = [];
     const away: BriefingItem[] = [];
     for (const data of plans) {
+      // Only a plan that is over keeps anything: the others need no view worked out for this.
+      if (planStatus(data.plan, now) !== "past") continue;
       let note: BriefingItem | null = null;
       try {
         note = keptNote(planViewFrom(data, user, { now }), now);

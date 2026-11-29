@@ -248,8 +248,14 @@ describe("updatePhone", () => {
     expect(await updateHome(null, form({ place: JSON.stringify(orlando) }))).toMatchObject({ ok: true });
     const after = await account(lydia);
     expect(after.home).toEqual({ ...orlando, kind: "home", phone: "612 555 0142" });
-    // The home clock carries it as well: it is the same place.
-    expect((await clocksOf(lydia)).find((clock) => clock.isHome)!.place).toEqual(after.home);
+    // The home clock is the place alone: her number is kept in one spot.
+    expect((await clocksOf(lydia)).find((clock) => clock.isHome)!.place).toEqual({ ...orlando, kind: "home" });
+  });
+
+  it("takes no number, and no note, from the place a browser sends as home", async () => {
+    expect(await updateHome(null, form({ place: JSON.stringify({ ...orlando, phone: "not hers", notes: "nor this" }) }))).toMatchObject({ ok: true });
+    expect((await account(lydia)).home).toEqual({ ...orlando, kind: "home" });
+    expect((await clocksOf(lydia)).find((clock) => clock.isHome)!.place).toEqual({ ...orlando, kind: "home" });
   });
 
   it("refuses what is not a phone number, says what to do, and hands back what was typed", async () => {

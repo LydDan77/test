@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowUpDown, Check, House, Luggage, MapPin, Pin, UserRound, UsersRound, type LucideIcon } from "lucide-react";
+import { unstable_rethrow } from "next/navigation";
 import { useActionState, useEffect, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 import { Problem } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,22 @@ function fields(values: Record<string, string>): FormData {
   const form = new FormData();
   for (const [name, value] of Object.entries(values)) form.set(name, value);
   return form;
+}
+
+/** What to say when the answer never came back (no signal, a server that is down): nothing was stored. */
+const NOT_SAVED = "We couldn’t save that just now. Nothing changed. Try again in a moment.";
+
+/**
+ * Runs an action and answers null when it could not be reached at all. Next's own signals (a
+ * redirect to sign-in when the session has ended) travel as errors and are let through.
+ */
+async function reach<T>(work: () => Promise<T>): Promise<T | null> {
+  try {
+    return await work();
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
 }
 
 export function PlacesBoard({ places }: { places: readonly BoardPlace[] }) {
@@ -173,9 +190,9 @@ function ReasonAnswers({ place, onWho, onSaved, onClose }: { place: BoardPlace; 
     if (place.reason === reason) return onClose();
     setError(null);
     startTransition(async () => {
-      const result = await setClockReason(null, fields({ clockId: place.id, reason }));
-      if (result.ok) onSaved(reason);
-      else setError(result.error);
+      const result = await reach(() => setClockReason(null, fields({ clockId: place.id, reason })));
+      if (result?.ok) onSaved(reason);
+      else setError(result ? result.error : NOT_SAVED);
     });
   }
 
@@ -269,11 +286,11 @@ function PlacesInOrder({ places, focusWayOut }: { places: readonly BoardPlace[];
     setError(null);
     startTransition(async () => {
       setOrder(next);
-      const result = await reorderClocks(null, fields({ order: next.join(",") }));
-      if (result.ok) setSaid(`${place.name} moved ${by < 0 ? "up" : "down"}: it is ${ordinal(to + (home ? 2 : 1))} now. Saved.`);
+      const result = await reach(() => reorderClocks(null, fields({ order: next.join(",") })));
+      if (result?.ok) setSaid(`${place.name} moved ${by < 0 ? "up" : "down"}: it is ${ordinal(to + (home ? 2 : 1))} now. Saved.`);
       else {
         setSaid(null);
-        setError(result.error);
+        setError(result ? result.error : NOT_SAVED);
       }
     });
   }
@@ -286,11 +303,11 @@ function PlacesInOrder({ places, focusWayOut }: { places: readonly BoardPlace[];
     setError(null);
     startTransition(async () => {
       setOrder(next);
-      const result = await removeClock(null, fields({ clockId: place.id }));
-      if (result.ok) setSaid(`${place.name} is off your clocks.`);
+      const result = await reach(() => removeClock(null, fields({ clockId: place.id })));
+      if (result?.ok) setSaid(`${place.name} is off your clocks.`);
       else {
         setSaid(null);
-        setError(result.error);
+        setError(result ? result.error : NOT_SAVED);
       }
     });
   }

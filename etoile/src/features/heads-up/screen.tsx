@@ -10,10 +10,11 @@ import { ItemCard } from "@/components/ui/card";
 import { LevelMark } from "@/components/ui/heads-up-parts";
 import { NoteIcon, noteIcon, noteIsAboutAPlace } from "@/components/ui/note-icons";
 import { BringRow, RowList } from "@/components/ui/rows";
-import { ClosingLine, Lead, Section, SectionHead } from "@/components/ui/section";
+import { ClosingLine, Lead, Section } from "@/components/ui/section";
 import { EmptyState, ErrorState, Loading, Skeleton, SkeletonCard } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
 import { Time } from "@/components/ui/time";
+import { toolMeta } from "@/components/ui/tools";
 import { KEPT_RULE } from "@/features/sky/keep";
 import { requireUser, type SessionUser } from "@/lib/auth";
 import { ALL_CLEAR_WORDS, CATEGORY_WORDS, SEVERITY_WORDS, type BriefingItem, type BriefingSectionKey } from "@/lib/intel/briefing-types";
@@ -24,7 +25,7 @@ import { localDateOf, zonedToUtc } from "@/lib/time";
 import { HeadsUpBoard, NoteSection, type BoardNote } from "./board";
 import { BringBack, NoteControls, ShowAgain } from "./note-controls";
 import { loadHeadsUpPage, type HeadsUpPage } from "./queries";
-import { canMute, canPutAway, KIND_NOTES, kindNotesFirst, leadSentence, putAwayWord, shownBeforeFold, sourceWords } from "./words";
+import { canMute, canPutAway, KIND_NOTES, kindNotesFirst, leadSentence, putAwayWord, shownBeforeFold, sourceWords, toolOfNote } from "./words";
 
 // Heads up (DESIGN.md sections 7, 10 and 12; drawn in 4-heads-up.png): Needs you, Good to
 // know, In the news. Plain paper: deliberately the plainest screen, for a list she reads when
@@ -128,13 +129,11 @@ export function HeadsUpList({ headsUp, user, now }: { headsUp: HeadsUpPage; user
       {open > 0 && clear?.next ? <FinePrint className="text-center">{clear.next.text}</FinePrint> : null}
       {headsUp.credits.length > 0 ? (
         <FinePrint className="text-center">
-          {headsUp.credits.map((credit, index) => (
-            <span key={credit.url}>
-              {index > 0 ? " · " : null}
-              <a href={credit.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center">
-                {credit.text}
-              </a>
-            </span>
+          {headsUp.credits.map((credit) => (
+            // one to a line: each is a link of its own, 44 tall
+            <a key={credit.url} href={credit.url} target="_blank" rel="noopener noreferrer" className="mx-auto flex min-h-11 w-fit items-center">
+              {credit.text}
+            </a>
           ))}
         </FinePrint>
       ) : null}
@@ -167,8 +166,8 @@ function AllClear({ clear }: { clear: NonNullable<HeadsUpPage["allClear"]> }) {
           ) : undefined
         }
       >
-        {clear.detail}
-        {clear.next ? ` ${clear.next.text}` : null}
+        {/* the sentence under the title has already said that nothing needs her: say what comes next */}
+        {noPlans || noDates ? clear.detail : (clear.next?.text ?? "When something needs you, or is just good to know before a trip, you’ll find it here.")}
       </EmptyState>
     </Section>
   );
@@ -209,6 +208,7 @@ function Note({
   const level = `${SEVERITY_WORDS[item.severity]}${item.reopened ? " · back again" : ""}`;
   const action = item.action;
   const kind = glow ? "primary" : "soft";
+  const tool = toolOfNote(item);
 
   let lead: ReactNode;
   if (item.ruleId === KEPT_RULE) {
@@ -232,7 +232,8 @@ function Note({
     <ItemCard
       as="article"
       next={glow}
-      icon={noteIcon(item.category)}
+      // a booking or a to-do shows its tool's own icon (a car, a plane); every other kind of note, its kind's
+      icon={(item.category === "deadline" && tool ? toolMeta(tool).icon : null) ?? noteIcon(item.category)}
       lead={lead}
       title={
         <>

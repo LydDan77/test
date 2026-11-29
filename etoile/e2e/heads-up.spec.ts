@@ -169,3 +169,34 @@ test("Why am I seeing this? explains a note; a kind is stopped for the plan and 
 
   expect(complaints, complaints.join("\n")).toEqual([]);
 });
+
+test("with no plans at all, Heads up says all clear and how to switch it on, and Your sky is waiting", async ({ page }) => {
+  const complaints = watchConsole(page);
+  await signUpFreshAccount(page, "Lydia Hartley");
+
+  // Remove the example, from its own screen (found through Your sky's one button).
+  await page.goto("/you/sky");
+  const tripHref = await page.getByRole("link", { name: "Open Hartley Family Christmas" }).getAttribute("href");
+  await page.goto(tripHref!);
+  await page.getByRole("button", { name: "Remove the example" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Yes, remove it/ }).click();
+  await expect(page).not.toHaveURL(new RegExp(`${tripHref}$`));
+
+  // Nothing to watch: one calm line, what Heads up is for, and the one button that fixes it.
+  await page.goto("/heads-up");
+  await expect(page.getByRole("heading", { level: 1, name: "Heads up" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "All clear." })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Heads up watches weather, airports, holidays and deadlines for your plans. Make a plan to switch it on.")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Plan something new" })).toHaveAttribute("href", "/plans/new");
+  // No groups, nothing put away, and no count on the tab.
+  await expect(page.getByRole("region", { name: /Needs you|Good to know|In the news/ })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Heads up/ }).getByLabel(/needs? you$/)).toHaveCount(0);
+
+  // And her sky has nothing coming to wait for: the button plans something.
+  await page.goto("/you/sky");
+  await expect(page.getByRole("heading", { level: 1, name: "Nothing here yet. It’s waiting." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Plan something new" })).toHaveAttribute("href", "/plans/new");
+
+  expect(complaints, complaints.join("\n")).toEqual([]);
+});

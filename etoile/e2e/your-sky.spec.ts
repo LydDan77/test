@@ -155,3 +155,47 @@ test("the week after a trip, Heads up says it is in her sky and what is left to 
 
   expect(complaints, complaints.join("\n")).toEqual([]);
 });
+
+test("on a phone that can share a picture, one press hands the keepsake to the share sheet, and its Heads up note is put away", async ({ page, context, baseURL }) => {
+  const complaints = watchConsole(page);
+  // A stand-in for the phone's share sheet: it remembers what it was handed.
+  await page.addInitScript(() => {
+    const seen = window as unknown as { __shared?: { title?: string; text?: string; files: { name: string; type: string; size: number }[] } };
+    Object.defineProperty(navigator, "canShare", { configurable: true, value: (data?: ShareData) => !!data?.files?.length });
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async (data: ShareData) => {
+        seen.__shared = { title: data.title, text: data.text, files: (data.files ?? []).map((file) => ({ name: file.name, type: file.type, size: file.size })) };
+      },
+    });
+  });
+  await signUpFreshAccount(page, "Lydia Hartley");
+  await context.addCookies([{ name: "etoile_now", value: new Date(Date.now() + 33 * DAY_MS).toISOString(), url: baseURL! }]);
+  await page.goto("/you/sky");
+
+  // The one white button says who it goes to, and there is nothing about saving or copying.
+  const send = page.getByRole("button", { name: "Send it to the family" });
+  await expect(send).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save the picture" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Share this picture" })).toBeVisible();
+
+  await send.click();
+  await expect(page.getByRole("status").filter({ hasText: "Done. You can send it again any time." })).toBeVisible({ timeout: 15_000 });
+  const shared = await page.evaluate(() => (window as unknown as { __shared?: { title?: string; text?: string; files: { name: string; type: string; size: number }[] } }).__shared);
+  expect(shared?.title).toBe("Hartley Family Christmas");
+  expect(shared?.text).toMatch(/^Hartley Family Christmas\. Orlando, Florida · .+\. Seven of us\.$/);
+  expect(shared?.files).toHaveLength(1);
+  expect(shared?.files[0]).toMatchObject({ name: "hartley-family-christmas.png", type: "image/png" });
+  // a real picture, not an empty file: 1080 by 1350 of night sky is well over a few kilobytes
+  expect(shared!.files[0].size).toBeGreaterThan(20_000);
+
+  // She has sent it: the note that said she could is put away in Heads up (and can be brought back).
+  await page.goto("/heads-up");
+  const good = page.getByRole("region", { name: "Good to know", exact: true });
+  await expect(good).toBeVisible({ timeout: 30_000 });
+  await expect(good.getByRole("heading", { name: "Hartley Family Christmas is in your sky." })).toHaveCount(0);
+  await page.getByText(/^What you put away \(1\)$/).click();
+  await expect(page.getByRole("list", { name: "What you put away" }).getByText("Hartley Family Christmas is in your sky.")).toBeVisible();
+
+  expect(complaints, complaints.join("\n")).toEqual([]);
+});

@@ -127,8 +127,20 @@ function YouLoading() {
         <Skeleton className="size-14 rounded-full" />
         <Skeleton className="h-9 w-44" />
       </div>
-      <SkeletonRows rows={5} className="mt-7" />
-      <SkeletonRows rows={3} className="mt-7" />
+      {/* each group at about its real size, so what is under it barely moves when she arrives */}
+      <div aria-hidden="true">
+        <Skeleton className="mt-10 h-6 w-32" />
+        <SkeletonRows rows={6} className="mt-3.5" />
+        <Skeleton className="mt-10 h-6 w-52" />
+        {[0, 1, 2].map((index) => (
+          <Skeleton key={index} className="mt-2.5 h-[76px] w-full rounded-tile" />
+        ))}
+        <Skeleton className="mt-3 h-[52px] w-full rounded-pill" />
+        <Skeleton className="mt-10 h-6 w-48" />
+        <SkeletonRows rows={3} className="mt-3.5" />
+        <Skeleton className="mt-10 h-6 w-40" />
+        <SkeletonRows rows={3} className="mt-3.5" />
+      </div>
     </Loading>
   );
 }
@@ -175,7 +187,7 @@ async function About({ searchParams }: { searchParams: SearchParams }) {
 
       <Section aria-labelledby="h-news">
         <SectionHead id="h-news" title="Heads up reads" />
-        <SectionSub>Headlines come only from these, and only when one touches a trip.</SectionSub>
+        <SectionSub>Headlines come only from these, and only when one touches a trip. They all start switched on.</SectionSub>
         <Suspense fallback={<SkeletonRows rows={3} />}>
           <News user={user} />
         </Suspense>

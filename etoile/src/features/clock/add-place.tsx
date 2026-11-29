@@ -1,6 +1,7 @@
 "use client";
 
 import { MapPin } from "lucide-react";
+import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { FinePrint, Problem } from "@/components/ui/asides";
 import { TextInput } from "@/components/ui/field";
@@ -113,7 +114,9 @@ export function AddPlace({
           setSaid(`${place.name} is on your clocks now.`);
           fieldRef.current?.querySelector("input")?.focus();
         } else setError(outcome.error);
-      } catch {
+      } catch (error) {
+        // Next's own signals (a redirect to sign-in) travel as errors: let them through.
+        unstable_rethrow(error);
         setError("We couldn’t add that place just now. Nothing changed. Try again in a moment.");
       } finally {
         setAdding(false);
