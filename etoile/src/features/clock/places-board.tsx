@@ -101,7 +101,7 @@ export function PlacesBoard({ places }: { places: readonly BoardPlace[] }) {
                   icon={ICONS[place.row.icon]}
                   label={place.row.label}
                   value={<span className="[overflow-wrap:anywhere]">{place.row.value}</span>}
-                  sub={place.row.sub}
+                  sub={place.row.sub ?? undefined}
                   change={
                     place.isHome
                       ? { href: "/you/home", "aria-describedby": `place-${place.id}` }
@@ -315,7 +315,7 @@ function PlacesInOrder({ places, focusWayOut }: { places: readonly BoardPlace[];
         ))}
       </OrderList>
       <SavedNote>{said}</SavedNote>
-      {rows.length === 0 ? <p className="mt-2.5 px-1 text-15 text-ink-2">Only home is left. Go back to the clocks to add a place.</p> : null}
+      {rows.length === 0 ? <p className="mt-2.5 px-1 text-15 text-ink-2">Only home is left. Add a place below whenever you like.</p> : null}
       {error ? <Problem>{error}</Problem> : null}
     </>
   );

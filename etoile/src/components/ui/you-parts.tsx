@@ -90,7 +90,8 @@ export function OrderRow({
 }) {
   return (
     <li className={cx("flex min-h-[72px] flex-wrap items-center justify-end gap-x-3 gap-y-2 py-3.5", className)}>
-      <span className="flex min-w-0 flex-[1_1_7rem] flex-col">
+      {/* As wide as its words: a short name shares the line with the buttons, a long one takes its own. */}
+      <span className="flex min-w-[5.5rem] flex-[1_1_auto] flex-col">
         <b className="text-17 leading-[1.3] [overflow-wrap:anywhere]">{name}</b>
         {sub ? <span className="text-15 text-ink-2 [overflow-wrap:anywhere]">{tidy(sub)}</span> : null}
       </span>

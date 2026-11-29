@@ -20,18 +20,18 @@ export type PlaceFacts = {
   trip: { title: string; /** True when it ended more than a week ago: tied to it, the clock would leave at once. */ over: boolean } | null;
 };
 
-export type PlaceRowWords = { icon: PlaceIcon; label: string; value: string; sub: string };
+export type PlaceRowWords = { icon: PlaceIcon; label: string; value: string; /** One quiet line, where there is something to add. */ sub: string | null };
 
 /**
- * The row under a clock: who is there, and in one quiet line why the place is on her clocks
- * and how long it stays.
+ * The row under a clock: who is there, and, where it is not plain from that, one quiet line
+ * about why the place is on her clocks. (The sheet behind Change says the rest.)
  */
 export function placeRowWords(place: PlaceFacts): PlaceRowWords {
   switch (place.reason) {
     case "home":
       return { icon: "home", label: "Home", value: place.who ?? "You’re here", sub: "Always first. It follows your home city." };
     case "people":
-      return { icon: "people", label: "Who’s there", value: place.note ?? place.who ?? "Someone you know", sub: "As you told us. It stays until you remove it." };
+      return { icon: "people", label: "Who’s there", value: place.note ?? place.who ?? "Someone you know", sub: null };
     case "trip": {
       const trip = place.trip?.title ?? "a trip of yours";
       return {
@@ -42,8 +42,8 @@ export function placeRowWords(place: PlaceFacts): PlaceRowWords {
       };
     }
     case "keep":
-      if (place.who) return { icon: "people", label: "Who’s there", value: place.who, sub: "From your plans. The place stays until you remove it." };
-      return { icon: "keep", label: "Who’s there", value: "Nobody named yet", sub: "A place you keep. It stays until you remove it." };
+      if (place.who) return { icon: "people", label: "Who’s there", value: place.who, sub: "From your plans" };
+      return { icon: "keep", label: "Who’s there", value: "Nobody named yet", sub: null };
   }
 }
 

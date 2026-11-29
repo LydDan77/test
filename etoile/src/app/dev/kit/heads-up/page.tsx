@@ -7,6 +7,7 @@ import { ItemCard } from "@/components/ui/card";
 import { LevelMark, LevelShape, NoteFoot, PutAwayStrip, QuietAction } from "@/components/ui/heads-up-parts";
 import { Tag } from "@/components/ui/tag";
 import { Group, Row, Specimen, Stack } from "../parts";
+import { HEADS_UP_STATES, YOUR_SKY_STATES } from "./samples";
 
 export const metadata: Metadata = { title: "The kit: Heads up" };
 
@@ -43,6 +44,27 @@ export default function KitHeadsUpPage() {
       <p className="mt-2 max-w-[44rem] text-18 text-ink-2">
         Four small parts for what a person does with a note: how much it matters, the one quiet line at the foot of its card, and what stands where a note was after she put it away. Heads up is the plainest screen on purpose: nothing here is filled with ink, nothing is gold, nothing is red.
       </p>
+
+      <Group id="states" title="The two screens, in every state" note="Heads up and Your sky themselves (the screens’ own components) with sample content, in the states that are hard to reach by hand. Each opens as a whole page.">
+        <Specimen label="Heads up">
+          <ul className="flex flex-col">
+            {[...Object.entries(HEADS_UP_STATES).map(([key, state]) => [key, state.label] as const), ["loading", "Loading"] as const].map(([key, label]) => (
+              <li key={key}>
+                <QuietAction href={`/dev/kit/heads-up/states/${key}` as Route}>{label}</QuietAction>
+              </li>
+            ))}
+          </ul>
+        </Specimen>
+        <Specimen label="Your sky">
+          <ul className="flex flex-col">
+            {[...Object.entries(YOUR_SKY_STATES).map(([key, state]) => [key, state.label] as const), ["loading", "Loading"] as const].map(([key, label]) => (
+              <li key={key}>
+                <QuietAction href={`/dev/kit/heads-up/your-sky/${key}` as Route}>{label}</QuietAction>
+              </li>
+            ))}
+          </ul>
+        </Specimen>
+      </Group>
 
       <Group id="level" title="How much a note matters" note="LevelMark: a word plus a shape, never a colour. A diamond, so it is never read as a status (a circle) or as a star (a yes). On a card it is shown only when a note is more than good to know; the explanation of every note says its level.">
         <Specimen label="The three levels">
