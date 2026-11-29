@@ -5,6 +5,8 @@ import { Children, cloneElement, Fragment, isValidElement, type ReactElement, ty
 const NBSP = " ";
 const MONTHS = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December";
 const MONTH_DAY = new RegExp(`\\b(${MONTHS}) (\\d)`, "g");
+// "Sat Dec 19": the weekday stays with its date as well (a date is written one way, with no comma).
+const WEEKDAY_MONTH = new RegExp(`\\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (?=(?:${MONTHS}) \\d)`, "g");
 const TIME_PERIOD = /(\d) (AM|PM)\b/g;
 
 /**
@@ -14,7 +16,7 @@ const TIME_PERIOD = /(\d) (AM|PM)\b/g;
  *   keepTogether("Book by Dec 5. Leave before 10 AM.")   // "Book by Dec 5. Leave before 10 AM."
  */
 export function keepTogether(text: string): string {
-  return text.replace(MONTH_DAY, `$1${NBSP}$2`).replace(TIME_PERIOD, `$1${NBSP}$2`);
+  return text.replace(WEEKDAY_MONTH, `$1${NBSP}`).replace(MONTH_DAY, `$1${NBSP}$2`).replace(TIME_PERIOD, `$1${NBSP}$2`);
 }
 
 /**

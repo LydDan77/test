@@ -30,9 +30,9 @@ describe("the tile line", () => {
   });
 
   it("follows each status", () => {
-    expect(at("2026-11-27", []).line).toBe("1 box to send, ship by Thu, Dec 10");
-    expect(at("2026-11-27", parcels("planned", "planned")).line).toBe("2 boxes to send, ship by Thu, Dec 10");
-    expect(at("2026-12-05", parcels("packed")).line).toBe("1 box packed, ship by Thu, Dec 10");
+    expect(at("2026-11-27", []).line).toBe("1 box to send, ship by Thu Dec 10");
+    expect(at("2026-11-27", parcels("planned", "planned")).line).toBe("2 boxes to send, ship by Thu Dec 10");
+    expect(at("2026-12-05", parcels("packed")).line).toBe("1 box packed, ship by Thu Dec 10");
     expect(at("2026-12-21", parcels("delivered", "delivered")).line).toBe("2 boxes delivered");
     expect(at("2026-12-23", parcels("picked_up")).line).toBe("1 box picked up");
     expect(at("2026-12-20", parcels("problem")).line).toBe("1 box has a problem");
@@ -41,7 +41,7 @@ describe("the tile line", () => {
 
   it("combines mixed parcels, most advanced first, problems before all", () => {
     expect(at("2026-12-20", parcels("delivered", "shipped")).line).toBe("1 box delivered, 1 on its way, arrives Dec 21");
-    expect(at("2026-12-08", parcels("shipped", "packed", "planned")).line).toBe("1 box on its way, 1 packed, 1 to send, ship by Thu, Dec 10");
+    expect(at("2026-12-08", parcels("shipped", "packed", "planned")).line).toBe("1 box on its way, 1 packed, 1 to send, ship by Thu Dec 10");
     expect(at("2026-12-20", parcels("problem", "shipped")).line).toBe("1 box has a problem, 1 on its way, arrives Dec 21");
     expect(at("2026-12-23", parcels("picked_up", "delivered")).line).toBe("1 box picked up, 1 delivered");
   });
@@ -73,7 +73,7 @@ describe("the next nudge", () => {
 
   it("once the hotel has answered: choose how to send it", () => {
     expect(at("2026-11-27", parcels("planned", "planned"), { propertyConfirmed: true })).toMatchObject({
-      nudge: "Choose how to send them, then pack and ship by Thu, Dec 10.",
+      nudge: "Choose how to send them, then pack and ship by Thu Dec 10.",
       level: "info",
       action: { key: "choose_how_to_send", label: "Choose how to send" },
     });
@@ -96,7 +96,7 @@ describe("the next nudge", () => {
   it("after the day: an alert, with the way out", () => {
     for (const status of ["planned", "packed"] as const) {
       expect(at("2026-12-12", parcels(status))).toMatchObject({
-        nudge: "The safe day to ship was Thu, Dec 10. Send it today, or pick a faster service.",
+        nudge: "The safe day to ship was Thu Dec 10. Send it today, or pick a faster service.",
         level: "alert",
         action: { key: "see_faster_options", label: "See faster options" },
       });
@@ -106,7 +106,7 @@ describe("the next nudge", () => {
   it("packed and in good time: drop it off by the date", () => {
     expect(at("2026-12-05", parcels("packed"), { propertyConfirmed: true })).toMatchObject({
       stage: "packed",
-      nudge: "Drop it off by Thu, Dec 10.",
+      nudge: "Drop it off by Thu Dec 10.",
       level: "info",
       action: { key: "record_tracking", label: "Mark as shipped" },
     });
@@ -194,7 +194,7 @@ describe("the next nudge", () => {
     });
     expect(at("2026-11-27", parcels("planned"), { destination: "relative_home", shipmentKind: "luggage" }).nudge).toBe("Ask your host whether it is all right to send a bag.");
     expect(at("2026-11-27", parcels("planned"), { destination: "ups_access_point" })).toMatchObject({
-      nudge: "Choose how to send it, then pack and ship by Thu, Dec 10.",
+      nudge: "Choose how to send it, then pack and ship by Thu Dec 10.",
       action: { key: "choose_how_to_send" },
     });
   });

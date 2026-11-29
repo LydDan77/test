@@ -34,7 +34,7 @@ describe("one stay for everyone", () => {
   });
 
   it("says who is where on each night", () => {
-    expect(result.byNight[0]).toMatchObject({ date: "2026-12-19", label: "Sat, Dec 19", nowhere: { personIds: [], names: [] } });
+    expect(result.byNight[0]).toMatchObject({ date: "2026-12-19", label: "Sat Dec 19", nowhere: { personIds: [], names: [] } });
     expect(result.byNight[0].stays).toEqual([
       { bookingId: stay.id, placeName: "Lakeside house", state: "booked", personIds: people.map((p) => p.id), names: ["Lydia", "Mark", "Dana", "Chris"] },
     ]);

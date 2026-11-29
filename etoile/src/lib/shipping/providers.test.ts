@@ -169,8 +169,8 @@ describe("copyTripDetails", () => {
         "4401 Floridian Way",
         "Orlando, FL 32830",
         "BOX 1 OF 2, PHONE 612-555-0100",
-        "Send on: Thu, Dec 10, 2026",
-        "Deliver by: Mon, Dec 21, 2026",
+        "Send on: Thu Dec 10, 2026",
+        "Deliver by: Mon Dec 21, 2026",
         "Number of bags: 2",
         "Bag 1: 42 lb, 28 × 18 × 12 in",
         "Bag 2: 38 lb",
@@ -179,14 +179,14 @@ describe("copyTripDetails", () => {
     expect(details.fields.map((field) => field.label)).toEqual([
       "Name", "Phone", "Email", "Collect from", "Deliver to", "Send on", "Deliver by", "Number of bags", "Bag 1", "Bag 2",
     ]);
-    expect(details.fields.find((field) => field.label === "Send on")?.value).toBe("Thu, Dec 10, 2026");
+    expect(details.fields.find((field) => field.label === "Send on")?.value).toBe("Thu Dec 10, 2026");
   });
 
   it("includes only what is known", () => {
     expect(copyTripDetails({})).toEqual({ text: "", fields: [] });
     const some = copyTripDetails({ sendDate: "2026-12-31", parcels: [{}], shipmentKind: "box", contactName: "  " });
     expect(some.fields).toEqual([
-      { label: "Send on", value: "Thu, Dec 31, 2026" },
+      { label: "Send on", value: "Thu Dec 31, 2026" },
       { label: "Number of boxes", value: "1" },
     ]);
   });
@@ -204,6 +204,6 @@ describe("copyTripDetails", () => {
 
   it("keeps the year on dates across New Year", () => {
     const details = copyTripDetails({ sendDate: "2026-12-29", targetDeliveryDate: "2027-01-04" });
-    expect(details.text).toBe("Send on: Tue, Dec 29, 2026\nDeliver by: Mon, Jan 4, 2027");
+    expect(details.text).toBe("Send on: Tue Dec 29, 2026\nDeliver by: Mon Jan 4, 2027");
   });
 });

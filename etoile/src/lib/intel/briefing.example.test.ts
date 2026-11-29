@@ -92,9 +92,9 @@ describe("the example plan, 23 days out, with no live signals", () => {
       severity: "info",
       section: "good_to_know",
       category: "roads",
-      headline: "Wed, Dec 23 is typically the hardest day on the roads around Christmas.",
+      headline: "Wed Dec 23 is typically the hardest day on the roads around Christmas.",
       detail: "Roads are typically slowest noon–7 PM. If you are driving that day, go before 10 AM.",
-      why: "For your time in Orlando on Wed, Dec 23",
+      why: "For your time in Orlando on Wed Dec 23",
       source: { name: "Holiday travel patterns" },
       confidence: "rule",
       action: null,
@@ -108,7 +108,7 @@ describe("the example plan, 23 days out, with no live signals", () => {
     expect(box).toMatchObject({
       severity: "info",
       category: "shipping",
-      headline: "Your box is on its way and should arrive Mon, Dec 21.",
+      headline: "Your box is on its way and should arrive Mon Dec 21.",
       why: "For Gift box to the lake house",
       action: { label: "Track it", href: `/plans/${example.plan.id}/send-ahead` },
     });
@@ -123,8 +123,8 @@ describe("the example plan, 23 days out, with no live signals", () => {
       ),
     };
     const box = all(build(undefined, notSent)).find((item) => item.category === "shipping");
-    expect(box).toMatchObject({ ruleId: "D17", severity: "info", headline: "Send the box by Thu, Dec 10.", action: { href: `/plans/${example.plan.id}/send-ahead` } });
-    expect(box?.detail).toContain("That gets it there by Mon, Dec 21.");
+    expect(box).toMatchObject({ ruleId: "D17", severity: "info", headline: "Send the box by Thu Dec 10.", action: { href: `/plans/${example.plan.id}/send-ahead` } });
+    expect(box?.detail).toContain("That gets it there by Mon Dec 21.");
     // A day earlier it is still outside its two-week window.
     expect(all(build(undefined, notSent, new Date("2026-11-25T21:30:00Z"))).some((item) => item.category === "shipping")).toBe(false);
   });
@@ -133,7 +133,7 @@ describe("the example plan, 23 days out, with no live signals", () => {
     expect(byRule(build(), "H6")).toMatchObject({
       severity: "info",
       category: "holiday",
-      headline: "Fri, Dec 25 is Christmas Day, a public holiday.",
+      headline: "Fri Dec 25 is Christmas Day, a public holiday.",
       detail: "Many shops and restaurants close. Check the hours of anything you are counting on.",
       source: { name: "US federal holiday calendar" },
     });
@@ -215,7 +215,7 @@ describe("the same plan as its day comes", () => {
     expect(eve.some((item) => ["A1", "A2", "A3", "A4", "A5", "A6", "A7"].includes(item.ruleId))).toBe(false);
     // During the stay: the way home on a busy day, and the box that was due.
     const during = all(build(undefined, example, new Date("2026-12-22T15:00:00Z")));
-    expect(during.find((item) => item.ruleId === "A10")).toMatchObject({ severity: "caution", headline: "Sun, Dec 27 is expected to be a busy day to fly around Christmas." });
+    expect(during.find((item) => item.ruleId === "A10")).toMatchObject({ severity: "caution", headline: "Sun Dec 27 is expected to be a busy day to fly around Christmas." });
     expect(during.find((item) => item.category === "shipping")).toMatchObject({ severity: "caution", headline: "Check that the box arrived." });
     // A ride and a grocery order whose time has passed are not chased.
     expect(during.some((item) => item.ruleId === "D3" || item.ruleId === "D6")).toBe(false);

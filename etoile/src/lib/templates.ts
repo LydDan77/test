@@ -543,20 +543,37 @@ export function templateConfig(plan: TemplatePlan): TemplateConfig {
  * The tasks a new plan of this template starts with, for this plan: conditional ones are left
  * out when they do not apply, and due dates are set when the plan has dates.
  *
- * Pass `today` (the local date the plan is being made, or its dates changed) and no due date
- * is ever earlier than that day: a plan made close to its dates reads "Due today" at worst,
- * never "This was due" for a day before the plan existed. Left out, the plain dates come back.
+ * Pass `today` (the local date the plan is being made, or its dates changed) and nothing a
+ * plan starts with is due sooner than two days from then (decision 4, finding D6): a plan a
+ * minute old never says "Due today", let alone that something was due before it existed. The
+ * one limit is the plan's own first day: a to-do for getting ready is never dated after it, so
+ * a plan made the day before it starts gets "by the first day". Left out, the plain dates
+ * come back.
  */
 export function seededTasksFor(plan: TemplatePlan, today?: string | null): TaskSeed[] {
   const international = isInternational(plan);
+  // The soonest a starting to-do may be due: two days out. A to-do for getting ready (dated on
+  // or before the first day) stops at the first day when that is sooner; and when the plan has
+  // already begun it keeps its plain date, because that moment is behind it either way.
+  const soonest = (usual: string): string | null => {
+    if (!today) return null;
+    const twoDays = addDays(today, STARTING_TASK_GRACE_DAYS);
+    const first = plan.startDate ?? null;
+    if (first && usual <= first) return first < today ? null : first < twoDays ? first : twoDays;
+    return twoDays;
+  };
   return templateConfig(plan)
     .seededTasks.filter((task) => task.onlyWhen !== "international" || international)
     .map(({ ruleKey, title, essential, due }) => {
       const anchor = due ? (due.from === "end" ? (plan.endDate ?? plan.startDate) : plan.startDate) : null;
       const usual = due && anchor ? addDays(anchor, due.days) : null;
-      return { ruleKey, title, essential, dueDate: usual && today && usual < today ? today : usual };
+      const floor = usual ? soonest(usual) : null;
+      return { ruleKey, title, essential, dueDate: usual && floor && usual < floor ? floor : usual };
     });
 }
+
+/** A to-do a new plan starts with is never due sooner than this many days after the plan is made. */
+export const STARTING_TASK_GRACE_DAYS = 2;
 
 /** When a plan is made too late for the usual reply deadline, people get this many days to answer. */
 const LATE_REPLY_DAYS = 3;

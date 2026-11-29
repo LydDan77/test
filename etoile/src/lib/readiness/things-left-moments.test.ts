@@ -38,16 +38,16 @@ describe("the last day in things left is the tool's own last day", () => {
       const thing = read(data, now).readiness.thingsLeft.find((entry) => entry.kind === "food");
       expect(thing?.dueBy, date).toBe(actByFor("meal", data, lunch, now).hard);
     }
-    expect(things(data, noon("2027-04-10"), "food")).toEqual(["Order the catering for Thu, Apr 15. | Order by Apr 13."]);
-    expect(things(data, noon("2027-04-13"), "food")).toEqual(["Order the catering for Thu, Apr 15. | Order today."]);
-    expect(things(data, noon("2027-04-14"), "food")).toEqual(["Order the catering for Thu, Apr 15. | This was due Apr 13."]);
+    expect(things(data, noon("2027-04-10"), "food")).toEqual(["Order the catering for Thu Apr 15. | Order by Apr 13."]);
+    expect(things(data, noon("2027-04-13"), "food")).toEqual(["Order the catering for Thu Apr 15. | Order today."]);
+    expect(things(data, noon("2027-04-14"), "food")).toEqual(["Order the catering for Thu Apr 15. | This was due Apr 13."]);
   });
 
   it("a ride at 1:30 AM: the evening before is the last day, and nothing is asked once it has gone", () => {
     const ride = makeBooking(plan.id, "ride", { rideType: "rideshare", pickupAt: at("2027-04-13T01:30", NY), fromPlace: airport("MCO") }, { status: "planned", personIds: [me.id] });
     const data = makePlanData({ plan, parties: [party], people: [me], bookings: [ride] });
     const before = read(data, noon("2027-04-12")).readiness.thingsLeft.find((entry) => entry.kind === "rides");
-    expect([before?.dueBy, before?.detail, before?.urgency]).toEqual(["2027-04-12", "Planned for Tue, Apr 13 at 1:30 AM. Reserve today.", 3]);
+    expect([before?.dueBy, before?.detail, before?.urgency]).toEqual(["2027-04-12", "Planned for Tue Apr 13 at 1:30 AM. Reserve today.", 3]);
     expect(before?.dueBy).toBe(actByFor("ride", data, ride, noon("2027-04-12")).hard);
     // 10 AM on Apr 13, hours after the ride's time.
     expect(things(data, new Date("2027-04-13T14:00:00Z"), "rides")).toEqual([]);
@@ -59,8 +59,8 @@ describe("the last day in things left is the tool's own last day", () => {
     const data = makePlanData({ plan: christmas, bookings: [pickup] });
     const now = noon("2026-11-26");
     expect(actByFor("ride", data, pickup, now).line).toBe("Confirm by Dec 12");
-    expect(things(data, now, "rides")).toEqual(["Find a driver for the airport pickup. | Planned for Sat, Dec 19 at 7:15 PM. Settle it by Dec 12."]);
-    expect(things(data, noon("2026-12-19"), "rides")).toEqual(["Find a driver for the airport pickup. | Planned for Sat, Dec 19 at 7:15 PM. Settle it today."]);
+    expect(things(data, now, "rides")).toEqual(["Find a driver for the airport pickup. | Planned for Sat Dec 19 at 7:15 PM. Settle it by Dec 12."]);
+    expect(things(data, noon("2026-12-19"), "rides")).toEqual(["Find a driver for the airport pickup. | Planned for Sat Dec 19 at 7:15 PM. Settle it today."]);
     expect(actByFor("ride", data, pickup, noon("2026-12-19")).line).toBe("Confirm today");
   });
 

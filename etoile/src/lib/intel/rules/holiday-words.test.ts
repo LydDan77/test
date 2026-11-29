@@ -72,7 +72,7 @@ describe("how sure a holiday sentence sounds", () => {
   it("states a multi-year pattern plainly", () => {
     // Thanksgiving 2027: no published forecast yet, several years of evidence.
     const words = describeHolidayDay(holidayTravelAdvice("2027-11-24", "drive"));
-    expect(words.headline).toBe("Wed, Nov 24 is usually one of the hardest days on the roads around Thanksgiving.");
+    expect(words.headline).toBe("Wed Nov 24 is usually one of the hardest days on the roads around Thanksgiving.");
     expect(words.windows).toBe("Roads are usually slowest 11 AM–8 PM.");
     expect(words.advice).toBe("Leave before 10 AM or after 8 PM if you can.");
     expect(words.sourceName).toBe("Holiday travel patterns");
@@ -81,7 +81,7 @@ describe("how sure a holiday sentence sounds", () => {
 
   it("says 'typically' for an inferred pattern, and rounds its hours", () => {
     const words = describeHolidayDay(holidayTravelAdvice("2026-12-23", "drive"));
-    expect(words.headline).toBe("Wed, Dec 23 is typically the hardest day on the roads around Christmas.");
+    expect(words.headline).toBe("Wed Dec 23 is typically the hardest day on the roads around Christmas.");
     expect(words.windows).toBe("Roads are typically slowest noon–7 PM.");
     expect(words.advice).toBe("Leave before 10 AM if you can.");
     expect(words.explain).toContain("worked out from similar years");
@@ -95,27 +95,27 @@ describe("how sure a holiday sentence sounds", () => {
 
   it("says 'expected' for one year's forecast", () => {
     const words = describeHolidayDay(holidayTravelAdvice("2026-12-27", "fly"), { airport: "MCO" });
-    expect(words.headline).toBe("Sun, Dec 27 is expected to be a busy day to fly around Christmas.");
+    expect(words.headline).toBe("Sun Dec 27 is expected to be a busy day to fly around Christmas.");
     expect(words.windows).toBe("Expect airports to be busy all day.");
     expect(words.advice).toBe("Be at MCO 2 hours 30 minutes before your flight.");
   });
 
   it("names the forecast when one was published for the year", () => {
     const words = describeHolidayDay(holidayTravelAdvice("2026-11-29", "drive"));
-    expect(words.headline).toBe("Sun, Nov 29 is forecast to be one of the hardest days on the roads around Thanksgiving.");
+    expect(words.headline).toBe("Sun Nov 29 is forecast to be one of the hardest days on the roads around Thanksgiving.");
     expect(words.windows).toBe("AAA and INRIX forecast for 2026: slowest noon–8 PM.");
     expect(words.advice).toBe("Leave before 11 AM if you can.");
     expect(words.sourceName).toBe("AAA and INRIX forecast for 2026");
 
     const thursday = describeHolidayDay(holidayTravelAdvice("2026-11-26", "drive"));
-    expect(thursday.headline).toBe("Thu, Nov 26 is forecast to be an easy day on the roads around Thanksgiving.");
+    expect(thursday.headline).toBe("Thu Nov 26 is forecast to be an easy day on the roads around Thanksgiving.");
     expect(thursday.windows).toBe("AAA and INRIX forecast for 2026: little traffic expected.");
     expect(thursday.advice).toBe("Any time of day works.");
     // Without the published "any", the stable rule says mornings are clearest.
     expect(describeHolidayDay(holidayTravelAdvice("2027-11-25", "drive")).advice).toBe("Any time of day works. It is clearest before 10 AM.");
 
     const air = describeHolidayDay(holidayTravelAdvice("2026-11-29", "fly"), { airport: "ATL" });
-    expect(air.headline).toBe("Sun, Nov 29 is forecast to be one of the busiest days of the year to fly.");
+    expect(air.headline).toBe("Sun Nov 29 is forecast to be one of the busiest days of the year to fly.");
     expect(air.windows).toBe("TSA forecast for 2026: busy all day.");
     expect(air.advice).toBe("Be at ATL 3 hours before your flight.");
   });
@@ -141,7 +141,7 @@ describe("how sure a holiday sentence sounds", () => {
     expect(holidayName("christmas-new-year", 5)).toBe("Christmas");
     expect(holidayName("christmas-new-year", 6)).toBe("New Year");
     expect(holidayName("independence-day")).toBe("the Fourth of July");
-    expect(describeHolidayDay(holidayTravelAdvice("2027-01-03", "drive")).headline).toBe("Sun, Jan 3 is typically a heavy day on the roads around New Year.");
+    expect(describeHolidayDay(holidayTravelAdvice("2027-01-03", "drive")).headline).toBe("Sun Jan 3 is typically a heavy day on the roads around New Year.");
   });
 
   it("never states a rule-based day as bare fact, never shouts, and stays within 110 characters", () => {
@@ -172,12 +172,12 @@ describe("the better-day tip", () => {
     // Sunday after Thanksgiving 2027 (multi-year, severe) against the Monday after (inferred in the air).
     const busy = holidayTravelAdvice("2027-11-28", "fly");
     const calmer = holidayTravelAdvice("2027-11-26", "fly");
-    expect(betterDayHeadline(busy, calmer)).toBe("Flying Fri, Nov 26 instead of Sun, Nov 28 typically avoids the busiest day.");
+    expect(betterDayHeadline(busy, calmer)).toBe("Flying Fri Nov 26 instead of Sun Nov 28 typically avoids the busiest day.");
     expect(weaker("multi-year", "inferred")).toBe("inferred");
     expect(weaker("single-year", "multi-year")).toBe("single-year");
     // In 2026 the TSA's own forecast names the Sunday.
     expect(betterDayHeadline(holidayTravelAdvice("2026-11-29", "fly"), holidayTravelAdvice("2026-11-27", "fly"))).toBe(
-      "Flying Fri, Nov 27 instead of Sun, Nov 29 is forecast to avoid the busiest day.",
+      "Flying Fri Nov 27 instead of Sun Nov 29 is forecast to avoid the busiest day.",
     );
   });
 });

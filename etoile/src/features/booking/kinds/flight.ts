@@ -56,7 +56,7 @@ function rows(target: FlowTarget, ctx: FlowContext): RowSpec[] {
   const people = peopleChoices(ctx.view);
   const who = flyers(target);
   const oneWay = query.tripType === "one_way";
-  const days = query.departDate ? (oneWay || !query.returnDate ? `${dayText(query.departDate)}, one way` : `${dayText(query.departDate)} – ${dayText(query.returnDate)}`) : NOT_SET;
+  const days = query.departDate ? (oneWay || !query.returnDate ? `${dayText(query.departDate)}, one way` : `${dayText(query.departDate)} to ${dayText(query.returnDate)}`) : NOT_SET;
   const daysBecause = line.depart?.because && (oneWay || line.return?.because) ? upperFirst(oneWay ? line.depart.because : `${line.depart.because} to ${line.return?.because}`) : undefined;
 
   return [

@@ -148,7 +148,7 @@ test("books the car: change a time, open the seller, come back, paste the confir
   await expect(page.getByRole("heading", { level: 1, name: "Your minivan is booked." })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Your minivan is booked." })).toBeVisible();
   await expect(page.getByText(`${before - 1} things left for the get-together.`)).toBeVisible();
-  await expect(page.getByText("Sat, Dec 19, 5:30 PM")).toBeVisible();
+  await expect(page.getByText("Sat Dec 19, 5:30 PM")).toBeVisible();
   const next = page.getByRole("region", { name: "What’s next" });
   const reminders = next.getByRole("button", { name: "Remind me" });
   const offered = await reminders.count();
@@ -279,7 +279,7 @@ test("holds what she typed when the save fails, and saves it on the second try",
   const held = page.getByRole("region", { name: "What we’re holding for you" });
   await expect(held).toContainText("1846302957COUNT");
   await expect(held).toContainText("Enterprise at the airport");
-  await expect(held).toContainText("Sat, Dec 19");
+  await expect(held).toContainText("Sat Dec 19");
   await expect(held).toContainText("5:30 PM");
   // Going back shows the form with what she typed still in it.
   await page.getByRole("button", { name: "Go back and check it" }).click();

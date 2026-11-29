@@ -679,6 +679,8 @@ function resolveRide(ctx: Context, query: RideQuery): BoardRide {
   const driverId = arrival?.driverPersonId ?? rideDetails?.driverPersonId ?? null;
   const driverPerson = driverId ? ctx.peopleById.get(driverId) : undefined;
 
+  // A driver who has since said they can't make it is not driving: the pickup is open again (decision 9).
+  if (driverPerson && !isExpected(driverPerson)) return ride("needs_ride", "Needs a driver", 0, { rideBookingId: rideBooking?.id ?? null });
   if (driverPerson) {
     const first = firstNameOf(driverPerson.name);
     return ride(

@@ -49,8 +49,8 @@ function daysFromNow(days: number): string {
 }
 /** "Saturday, January 9, 2027": a date as a confirmation email prints it. */
 const printed = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
-/** "Sat, Jan 9": a date as the app writes it. */
-const written = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+/** "Sat Jan 9": a date as the app writes it (no comma). */
+const written = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).replace(",", "");
 
 const ADDRESS = "2218 Heron Cove Lane, Kissimmee, FL 34746";
 

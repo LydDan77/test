@@ -21,7 +21,7 @@ describe("the travel day of a flight just after midnight", () => {
   it("puts 'Leave home' on the evening before, and says which flight it is for", () => {
     const friday = lines("2026-12-18");
     expect(friday.steps.map((s) => `${s.timeText} ${s.title}`)).toEqual(["10:00 PM Leave home"]);
-    expect(friday.steps[0].detail).toBe("Leave by about 10:00 PM: 12:30 AM flight, 2 hours at the airport, 25 minutes' drive. AS 100 leaves Sat, Dec 19.");
+    expect(friday.steps[0].detail).toBe("Leave by about 10:00 PM: 12:30 AM flight, 2 hours at the airport, 25 minutes' drive. AS 100 leaves Sat Dec 19.");
     expect(friday.leaveBy?.timeText).toBe("10:00 PM");
   });
 
@@ -29,7 +29,7 @@ describe("the travel day of a flight just after midnight", () => {
     const saturday = lines("2026-12-19");
     expect(saturday.steps.map((s) => `${s.timeText} ${s.title}`)).toEqual(["12:30 AM AS 100 leaves SEA", "8:45 AM Land at MCO"]);
     expect(saturday.steps.map((s) => (s.at ? localDateOf(s.at.at, s.at.tz) : null))).toEqual(["2026-12-19", "2026-12-19"]);
-    expect(saturday.steps[0].detail).toBe("Leave home on Fri, Dec 18 by about 10:00 PM.");
+    expect(saturday.steps[0].detail).toBe("Leave home on Fri Dec 18 by about 10:00 PM.");
     expect(saturday.leaveBy).toBeNull();
   });
 
@@ -62,7 +62,7 @@ describe("a flight east over the date line that lands earlier the same day", () 
 
   it("and as a note (C7)", () => {
     const c7 = detectConflicts(timeline, data).filter((c) => c.rule === "C7");
-    expect(c7.map((c) => [c.sentence, c.action])).toEqual([["HA 452 lands on Sat, Feb 20, the same day you leave, after crossing the date line.", "Check that your ride and your stay start on Feb 20."]]);
+    expect(c7.map((c) => [c.sentence, c.action])).toEqual([["HA 452 lands on Sat Feb 20, the same day you leave, after crossing the date line.", "Check that your ride and your stay start on Feb 20."]]);
   });
 
   it("stays quiet for an ordinary same-day flight", () => {
@@ -84,11 +84,11 @@ describe("clocks changing during the plan (C8)", () => {
   };
 
   it("is found on the plan's first morning, on its last day, and on a one-day plan", () => {
-    // US clocks go forward at 2 AM on Sun, Mar 14, 2027.
-    expect(sentences("2027-03-13")).toEqual(["Clocks in Orlando go forward 1 hour on Sun, Mar 14."]);
-    expect(sentences("2027-03-14")).toEqual(["Clocks in Orlando go forward 1 hour on Sun, Mar 14."]);
-    expect(sentences("2027-03-10", "2027-03-14")).toEqual(["Clocks in Orlando go forward 1 hour on Sun, Mar 14."]);
-    expect(sentences("2027-03-14", "2027-03-14")).toEqual(["Clocks in Orlando go forward 1 hour on Sun, Mar 14."]);
+    // US clocks go forward at 2 AM on Sun Mar 14, 2027.
+    expect(sentences("2027-03-13")).toEqual(["Clocks in Orlando go forward 1 hour on Sun Mar 14."]);
+    expect(sentences("2027-03-14")).toEqual(["Clocks in Orlando go forward 1 hour on Sun Mar 14."]);
+    expect(sentences("2027-03-10", "2027-03-14")).toEqual(["Clocks in Orlando go forward 1 hour on Sun Mar 14."]);
+    expect(sentences("2027-03-14", "2027-03-14")).toEqual(["Clocks in Orlando go forward 1 hour on Sun Mar 14."]);
   });
 
   it("is not mentioned for a change the day before or the day after the plan", () => {
@@ -124,14 +124,14 @@ describe("a car with nobody ticked, and another household's flights", () => {
   it("still speaks when it clashes with her own flights, and names the flight's day when it is another day", () => {
     expect(found(carFor([], "2026-12-19T15:30", "2026-12-28T09:00"))).toEqual([
       "The car pickup is set for 3:30 PM, but AS 1054 lands at 4:10 PM.",
-      "The car is due back at 9:00 AM on Mon, Dec 28, after AS 1055 leaves on Sun, Dec 27 at 10:30 AM.",
+      "The car is due back at 9:00 AM on Mon Dec 28, after AS 1055 leaves on Sun Dec 27 at 10:30 AM.",
     ]);
   });
 
   it("is compared with the other household's flights when it is theirs", () => {
     expect(found(carFor([dana.id]))).toEqual([
       "The car pickup is set for 5:00 PM, but DL 2210 lands at 5:30 PM.",
-      "The car is due back at 8:00 AM on Sun, Dec 27, after DL 1876 leaves on Sat, Dec 26 at 11:05 AM.",
+      "The car is due back at 8:00 AM on Sun Dec 27, after DL 1876 leaves on Sat Dec 26 at 11:05 AM.",
     ]);
   });
 });

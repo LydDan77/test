@@ -48,13 +48,13 @@ describe("a box of gifts to the lake house, from first question to picked up", (
     const where = { destination: "vacation_rental" as const, arrivalDate: "2026-12-19", originPostalCode: "55401", destinationPostalCode: "34786", today, shipmentKind: "gift" as const };
     const speeds = shipByOptions(where);
     expect(speeds.map((option) => option.line)).toEqual([
-      "UPS Ground: ship by Fri, Dec 11",
-      "UPS 3 Day Select: ship by Tue, Dec 15",
-      "UPS 2nd Day Air: ship by Wed, Dec 16",
-      "UPS Next Day Air: ship by Thu, Dec 17",
+      "UPS Ground: ship by Fri Dec 11",
+      "UPS 3 Day Select: ship by Tue Dec 15",
+      "UPS 2nd Day Air: ship by Wed Dec 16",
+      "UPS Next Day Air: ship by Thu Dec 17",
     ]);
     const plan = shipByPlan({ ...where, service: DEFAULT_SERVICE });
-    expect(plan.headline).toBe("Ship by Fri, Dec 11 so it arrives Mon, Dec 21");
+    expect(plan.headline).toBe("Ship by Fri Dec 11 so it arrives Mon Dec 21");
     expect(plan.warnings.map((warning) => warning.code)).toEqual(["host_consent_needed", "peak_season"]);
     // The rental needs the host's yes, so a pickup point is offered as the way round it.
     expect(pickupPointOptions().map((option) => option.name)).toEqual(["UPS Access Point", "FedEx Hold at Location", "USPS General Delivery"]);
@@ -63,13 +63,13 @@ describe("a box of gifts to the lake house, from first question to picked up", (
     const label = labelBlock({ destination: "vacation_rental", recipientName: "Lydia Hartley", hostName: "Marta Ruiz", arrivalDate: "2026-12-19", place: lakeHouse, parcelNumber: 1, parcelCount: 2 });
     expect(label.lines).toEqual(["Lydia Hartley", "c/o Marta Ruiz", "12 Lakeside Ln", "Windermere, FL 34786", "BOX 1 OF 2"]);
     const note = propertyMessage({ destination: "vacation_rental", guestName: "Lydia Hartley", arrivalDate: "2026-12-19", hostName: "Marta", parcelCount: 2, shipmentKind: "gift", targetDeliveryDate: plan.targetDeliveryDate });
-    expect(note?.short).toContain("around Mon, Dec 21");
+    expect(note?.short).toContain("around Mon Dec 21");
 
     // 5. Who to ship with, and the details to paste into their form.
     const who = recommendProviders({ shipmentKind: "gift", international: false });
     expect(who.providers.map((provider) => provider.name).slice(0, 3)).toEqual(["UPS", "FedEx", "USPS"]);
     const pasted = copyTripDetails({ labelLines: label.lines, sendDate: plan.shipByDate, targetDeliveryDate: plan.targetDeliveryDate, parcels: [{}, {}], shipmentKind: "gift" });
-    expect(pasted.text).toContain("Send on: Fri, Dec 11, 2026");
+    expect(pasted.text).toContain("Send on: Fri Dec 11, 2026");
 
     // Everything fits the booking's details as they are stored.
     const parsed = parseBookingDetails("shipment", {
@@ -95,7 +95,7 @@ describe("a box of gifts to the lake house, from first question to picked up", (
         shipByDate: details.shipByDate, targetDeliveryDate: details.targetDeliveryDate, arrivalDate: details.arrivalDate,
         propertyConfirmed: details.propertyAnswers?.confirmed,
       });
-    expect(statusOf(today).line).toBe("2 boxes to send, ship by Fri, Dec 11");
+    expect(statusOf(today).line).toBe("2 boxes to send, ship by Fri Dec 11");
     // The day before ship-by: the reminder the product spec asks for.
     expect(statusOf("2026-12-10").nudge).toBe("Pack and label them. Ship by tomorrow.");
 

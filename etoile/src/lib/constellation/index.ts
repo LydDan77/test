@@ -34,8 +34,9 @@ export {
 } from "./layout";
 export { BRAND_MARK, GLYPH, STAR_COLOURS, STAR_GRADIENTS, burstShape, dottedOpacity, lineStrokes, nameShape, starShape, type StarShape } from "./shapes";
 export { constellationSvg, escapeXml, type SvgOptions } from "./svg";
-export { constellationList, countWord, describeConstellation, starCaption, type DescribeOptions, type StarListItem } from "./describe";
+export { afterCardLines, constellationList, countWord, describeConstellation, starCaption, type DescribeOptions, type StarListItem } from "./describe";
 export {
+  TO_DO_STAR_NAME,
   allLit,
   layoutPending,
   pendingStars,

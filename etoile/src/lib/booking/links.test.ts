@@ -85,8 +85,8 @@ describe("handoffLinks: falling back to the home page", () => {
     ]);
     expect(links[0].unfilled).toEqual([
       { label: "Flying from", value: "Seattle-Tacoma International Airport (SEA)" },
-      { label: "Leaving", value: "Sat, Dec 19" },
-      { label: "Coming back", value: "Sun, Dec 27" },
+      { label: "Leaving", value: "Sat Dec 19" },
+      { label: "Coming back", value: "Sun Dec 27" },
       { label: "Who's flying", value: "9 adults" },
       { label: "Cabin", value: "Economy" },
     ]);
@@ -136,7 +136,7 @@ describe("handoffLinks: falling back to the home page", () => {
     expect(doordash).toMatchObject({ provider: "doordash", url: "https://www.doordash.com/", prefilled: false });
     expect(doordash.unfilled).toEqual([
       { label: "Deliver to", value: "1420 Lake Shore Dr, Orlando, FL 32803" },
-      { label: "Deliver at", value: "Sat, Dec 19, 6:30 PM – 7:30 PM" },
+      { label: "Deliver at", value: "Sat Dec 19, 6:30 PM – 7:30 PM" },
       { label: "How many", value: "9 people" },
       { label: "Dietary needs", value: "1 vegetarian, 1 nut allergy" },
     ]);
@@ -182,8 +182,8 @@ describe("handoffLinks: the order fits the situation", () => {
     const links = handoffLinks(dinner, sixDays);
     expect(links.map((l) => [l.provider, l.note])).toEqual([
       ["uber_eats", "Uber Eats takes orders 7 days ahead, so you can order now."],
-      ["doordash", "DoorDash takes orders 4 days ahead. Ordering opens Tue, Dec 15."],
-      ["grubhub", "Grubhub takes orders 4 days ahead. Ordering opens Tue, Dec 15."],
+      ["doordash", "DoorDash takes orders 4 days ahead. Ordering opens Tue Dec 15."],
+      ["grubhub", "Grubhub takes orders 4 days ahead. Ordering opens Tue Dec 15."],
     ]);
   });
 
@@ -218,7 +218,7 @@ describe("handoffLinks: the order fits the situation", () => {
     const [uber, lyft] = handoffLinks(seattle, ctx);
     expect(uber.note).toBe("Uber can't take a time from a link. Choose Reserve in the app and enter the pick-up time.");
     expect(lyft.note).toBe("Lyft can't take a time from a link. Choose Schedule in the app and enter the pick-up time.");
-    expect(uber.unfilled[0]).toEqual({ label: "Pick-up time", value: "Sat, Dec 19, 4:40 PM" });
+    expect(uber.unfilled[0]).toEqual({ label: "Pick-up time", value: "Sat Dec 19, 4:40 PM" });
     expect(uber.url).toContain("dropoff%5Blatitude%5D=28.5632");
     expect(lyft.url).toBe("https://lyft.com/ride?id=lyft&pickup%5Blatitude%5D=28.4312&pickup%5Blongitude%5D=-81.3081&destination%5Blatitude%5D=28.5632&destination%5Blongitude%5D=-81.3601");
   });
@@ -240,7 +240,7 @@ describe("handoffLinks: the order fits the situation", () => {
     expect(providers(links)).toEqual(["kayak", "google_flights", "skyscanner", "expedia"]);
     expect(links[0].url).toBe("https://www.kayak.com/flights/PDX-MCO/2026-12-19/MCO-MIA/2026-12-23");
     expect(links.slice(1).every((l) => !l.prefilled)).toBe(true);
-    expect(links[1].unfilled.find((u) => u.label === "Flight 2")).toEqual({ label: "Flight 2", value: "MCO to MIA, Wed, Dec 23" });
+    expect(links[1].unfilled.find((u) => u.label === "Flight 2")).toEqual({ label: "Flight 2", value: "MCO to MIA, Wed Dec 23" });
   });
 
   it("moves the provider used last time to the front, unless the answer was 'not this one'", () => {
@@ -343,7 +343,7 @@ describe("handoffLinks for a booking row", () => {
     expect(links[0].url).toBe("https://www.doordash.com/search/store/Luigi's%20Trattoria/");
     expect(links[0].unfilled.slice(0, 3)).toEqual([
       { label: "Deliver to", value: "1420 Lake Shore Dr, Orlando, FL 32803" },
-      { label: "Deliver at", value: "Sat, Dec 19, 7:00 PM – 7:30 PM" },
+      { label: "Deliver at", value: "Sat Dec 19, 7:00 PM – 7:30 PM" },
       { label: "How many", value: "6 people" },
     ]);
   });

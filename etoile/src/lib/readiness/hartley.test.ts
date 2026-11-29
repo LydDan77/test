@@ -113,8 +113,8 @@ describe("the Hartley family Christmas, 23 days out", () => {
       ["Arrange airport pickups.", "Due Dec 12.", "Mark done"],
       ["Hold the mail.", "Due Dec 16.", "Mark done"],
       ["Dana and Chris have not replied.", "Replies are due Nov 28.", "Send a nudge"],
-      ["Reserve the airport pickup.", "Planned for Sat, Dec 19 at 2:50 PM. Reserve by Dec 17.", "Reserve the ride"],
-      ["The groceries can be ordered from Dec 14.", "Planned for Sat, Dec 19. The order window is not open yet.", "See the plan"],
+      ["Reserve the airport pickup.", "Planned for Sat Dec 19 at 2:50 PM. Reserve by Dec 17.", "Reserve the ride"],
+      ["The groceries can be ordered from Dec 14.", "Planned for Sat Dec 19. The order window is not open yet.", "See the plan"],
       ["1 box is on its way.", "It should arrive Dec 21.", "Track it"],
     ]);
     expect(readiness.thingsLeft.filter((t) => t.waiting).map((t) => t.kind)).toEqual(["food", "send-ahead"]);

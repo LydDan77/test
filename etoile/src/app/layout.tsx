@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { HydrationMarker } from "@/components/hydration-marker";
+import { PageFocus } from "@/components/shell/page-focus";
 import { ToastProvider } from "@/components/ui/toast";
 import { BRAND } from "@/lib/brand";
 import { fontVariables } from "./fonts";
@@ -76,6 +78,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* One quiet word from the app, from anywhere: useToast() in a client component. */}
         <ToastProvider>{children}</ToastProvider>
         <HydrationMarker />
+        {/* Where the keyboard is, and what is read out, when the screen changes (a page change,
+            a pressed button that is gone, a mistake just shown). It reads the address, which on
+            some pages is not known until the request: hence the boundary. */}
+        <Suspense fallback={null}>
+          <PageFocus />
+        </Suspense>
       </body>
     </html>
   );

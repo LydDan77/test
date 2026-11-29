@@ -458,7 +458,7 @@ describe("rides", () => {
     const data = t.data({ bookings: [...flights, t.stay, t.car], arrivals });
     const far = computeReadiness(data, tripConfig, early);
     expect(far.thingsLeft.find((x) => x.kind === "rides")).toMatchObject({
-      sentence: "Dana and Chris land Sat, Dec 19 with no ride.",
+      sentence: "Dana and Chris land Sat Dec 19 with no ride.",
       detail: "Pick someone to drive, or plan a ride.",
       actionLabel: "Sort out the ride",
       target: { tool: "rides" },
@@ -501,7 +501,7 @@ describe("rides", () => {
     const ride = (over: Partial<Booking>, details = {}) =>
       makeBooking(t.plan.id, "ride", { rideType: "rideshare", toPlace: airport("MCO"), pickupAt: at("2026-12-27T10:30", NY), ...details }, { status: "planned", ...over });
     const things = (booking: Booking) => computeReadiness(t.data({ bookings: [...flights, t.stay, t.car, booking], arrivals: [...t.ownCar(t.seattle), ...t.ownCar(t.portland)] }), tripConfig, early).thingsLeft.filter((x) => x.kind === "rides");
-    expect(things(ride({}))[0]).toMatchObject({ sentence: "Reserve the ride to the airport.", detail: "Planned for Sun, Dec 27 at 10:30 AM. Reserve by Dec 25.", actionLabel: "Reserve the ride", dueBy: "2026-12-25" });
+    expect(things(ride({}))[0]).toMatchObject({ sentence: "Reserve the ride to the airport.", detail: "Planned for Sun Dec 27 at 10:30 AM. Reserve by Dec 25.", actionLabel: "Reserve the ride", dueBy: "2026-12-25" });
     expect(things(ride({ status: "looking" }))[0]).toMatchObject({ sentence: "Did you reserve the ride to the airport?", actionLabel: "Record the booking" });
     expect(things(ride({ status: "needed" }, { pickupAt: undefined }))[0]).toMatchObject({ sentence: "Plan the ride to the airport.", detail: null, actionLabel: "Plan the ride" });
     expect(things(ride({}, { rideType: "personal_pickup", toPlace: undefined }))[0]).toMatchObject({ sentence: "Find a driver for the ride.", actionLabel: "Pick a driver" });
@@ -520,12 +520,12 @@ describe("food and send ahead", () => {
       makeBooking(t.plan.id, "meal", { mealType: "groceries", windowStart: at("2026-12-19T17:00", NY), orderOpensOn: opensOn }, { status: "planned", ...over });
     expect(things([groceries({}, "2026-12-14")], on("2026-12-10T09:00"), "food")[0]).toMatchObject({ sentence: "The groceries can be ordered from Dec 14.", waiting: true, actionLabel: "See the plan" });
     expect(things([groceries({}, "2026-12-14")], on("2026-12-14T09:00"), "food")[0]).toMatchObject({
-      sentence: "Order the groceries for Sat, Dec 19.",
+      sentence: "Order the groceries for Sat Dec 19.",
       detail: "The order window is open. Order by Dec 18.",
       waiting: false,
       actionLabel: "Place the order",
     });
-    expect(things([groceries({ status: "looking" })], early, "food")[0]).toMatchObject({ sentence: "Did you order the groceries for Sat, Dec 19?", actionLabel: "Record the order" });
+    expect(things([groceries({ status: "looking" })], early, "food")[0]).toMatchObject({ sentence: "Did you order the groceries for Sat Dec 19?", actionLabel: "Record the order" });
     const dinner = makeBooking(t.plan.id, "meal", { mealType: "restaurant_delivery", vendorName: "Luigi's Kitchen" }, { status: "needed" });
     expect(things([dinner], early, "food")[0]).toMatchObject({ sentence: "Plan the food from Luigi's Kitchen.", actionLabel: "Plan it" });
     expect(things([], early, "food")[0]).toMatchObject({ sentence: "Plan the food.", detail: "Dinner on the first night, or groceries waiting at the door." });
@@ -603,7 +603,7 @@ describe("who's coming, the schedule and the page", () => {
 
     const picnic = makeItem(t.plan.id, "Lake picnic", { localDate: "2026-12-20", isKeyMoment: true });
     const one = computeReadiness({ ...t.data(settled), items: [t.moment, picnic] }, tripConfig, early);
-    expect(one.thingsLeft.find((x) => x.kind === "schedule")).toMatchObject({ sentence: "Lake picnic needs a time and a place.", detail: "It is on Sun, Dec 20.", actionLabel: "Finish the schedule", target: { tool: "schedule", itemId: picnic.id } });
+    expect(one.thingsLeft.find((x) => x.kind === "schedule")).toMatchObject({ sentence: "Lake picnic needs a time and a place.", detail: "It is on Sun Dec 20.", actionLabel: "Finish the schedule", target: { tool: "schedule", itemId: picnic.id } });
     const timed = timedItem(t.plan.id, "Fireworks", "2026-12-24T21:00", null, { isKeyMoment: true });
     const placed = makeItem(t.plan.id, "Brunch", { localDate: "2026-12-27", place: house, isKeyMoment: true });
     expect(computeReadiness({ ...t.data(settled), items: [t.moment, timed] }, tripConfig, early).thingsLeft.find((x) => x.kind === "schedule")?.sentence).toBe("Fireworks needs a place.");

@@ -4,7 +4,7 @@ import type { StatusKind } from "@/components/ui/status";
 import { pageName } from "@/features/plans/words";
 import type { BookingStatus, PlaceRef, PlanTemplate, WorkMode } from "@/lib/domain";
 import { firstNameOf, listOf } from "@/lib/people/text";
-import { formatDate, zoneCityName, type LocalDate } from "@/lib/time";
+import { formatDate, weekdayName, zoneCityName, type LocalDate } from "@/lib/time";
 
 /** "Thu Dec 24": a day the way the app writes one (DESIGN.md section 12), with no comma. */
 export function dayWords(date: LocalDate): string {
@@ -13,7 +13,7 @@ export function dayWords(date: LocalDate): string {
 
 /** The two halves of a date block: "Thu" over "Dec 24". */
 export function dateBlockWords(date: LocalDate): { weekday: string; date: string } {
-  return { weekday: formatDate(date, { weekday: true }).split(",")[0], date: formatDate(date) };
+  return { weekday: weekdayName(date), date: formatDate(date) };
 }
 
 /** "the family’s page", "the team’s page", "the trip’s page": the plan's page inside a sentence. */

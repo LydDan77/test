@@ -6,7 +6,7 @@ import { shippingRule } from "./shipping";
 
 const ORLANDO: PlaceRef = { kind: "city", name: "Orlando", countryCode: "US", lat: 28.538, lon: -81.379, tz: "America/New_York" };
 
-/** A box to a hotel for a stay from Dec 19: ship by Mon, Dec 7 so it arrives Wed, Dec 16. */
+/** A box to a hotel for a stay from Dec 19: ship by Mon Dec 7 so it arrives Wed Dec 16. */
 function box(status: ParcelStatus, over: { confirmed?: boolean; destinationType?: "hotel" | "ups_access_point"; tracking?: string } = {}) {
   const plan = makePlan({ title: "Christmas at the lake", destination: ORLANDO, startDate: "2026-12-19", endDate: "2026-12-27" });
   const booking = makeBooking(
@@ -44,13 +44,13 @@ describe("a parcel that has not gone yet", () => {
       subject: `ship:${booking.id}`,
       category: "shipping",
       severity: "info",
-      headline: "Send the box by Mon, Dec 7.",
+      headline: "Send the box by Mon Dec 7.",
       why: "For Gift box to the hotel",
       action: { href: `/plans/${plan.id}/send-ahead`, external: false },
       affects: { bookingId: booking.id, date: "2026-12-07" },
       bucket: { rank: 1 },
     });
-    expect(item.detail).toContain("That gets it there by Wed, Dec 16.");
+    expect(item.detail).toContain("That gets it there by Wed Dec 16.");
   });
 
   it("asks about the place five days before, when nobody has confirmed it will take a parcel", () => {
@@ -58,7 +58,7 @@ describe("a parcel that has not gone yet", () => {
     // Six days before: still the plain note.
     expect(run(data, "2026-12-01T17:00:00Z")[0]).toMatchObject({ ruleId: "D17", severity: "info" });
     const [item] = run(data, "2026-12-02T17:00:00Z");
-    expect(item).toMatchObject({ ruleId: "D7", severity: "caution", headline: "Ask the hotel whether it will accept a box.", detail: "Send by Mon, Dec 7, once they say yes.", action: { label: "Message the hotel" }, bucket: { rank: 2 } });
+    expect(item).toMatchObject({ ruleId: "D7", severity: "caution", headline: "Ask the hotel whether it will accept a box.", detail: "Send by Mon Dec 7, once they say yes.", action: { label: "Message the hotel" }, bucket: { rank: 2 } });
   });
 
   it("says to pack and label it the day before", () => {
@@ -72,7 +72,7 @@ describe("a parcel that has not gone yet", () => {
     const [today] = run(data, "2026-12-07T17:00:00Z");
     expect(today).toMatchObject({ ruleId: "D9", severity: "alert", headline: "Send the box today.", bucket: { rank: 4 } });
     const [late] = run(data, "2026-12-09T17:00:00Z");
-    expect(late).toMatchObject({ ruleId: "D9", severity: "alert", headline: "The safe day to send the box was Mon, Dec 7.", action: { label: "See faster options" }, bucket: { rank: 5 } });
+    expect(late).toMatchObject({ ruleId: "D9", severity: "alert", headline: "The safe day to send the box was Mon Dec 7.", action: { label: "See faster options" }, bucket: { rank: 5 } });
     expect(late.detail).toMatch(/still gets it there by .+ if you ship by .+\./);
   });
 
@@ -87,7 +87,7 @@ describe("a parcel on its way", () => {
   it("is a note with the day it should arrive, and a way to track it", () => {
     const { data } = box("shipped", { tracking: "1Z999AA10123456784" });
     const [item] = run(data, "2026-12-10T17:00:00Z");
-    expect(item).toMatchObject({ ruleId: "D18", severity: "info", headline: "Your box is on its way and should arrive Wed, Dec 16.", action: { label: "Track it" }, bucket: { rank: 1 } });
+    expect(item).toMatchObject({ ruleId: "D18", severity: "info", headline: "Your box is on its way and should arrive Wed Dec 16.", action: { label: "Track it" }, bucket: { rank: 1 } });
     expect(item.explain).toContain("cannot see where it is");
     // With no tracking number on record, the item asks for one.
     expect(run(box("shipped").data, "2026-12-10T17:00:00Z")[0].detail).toBe("Add the tracking number so you can follow it.");
@@ -133,7 +133,7 @@ describe("what it leaves alone", () => {
     expect(run(data, "2026-12-29T17:00:00Z")).toEqual([]);
     const home = makeBooking(data.plan.id, "shipment", { shipmentKind: "box", direction: "return", targetDeliveryDate: "2027-01-04", shipByDate: "2026-12-26", parcels: [{ status: "shipped", trackingNumber: "1Z999AA10123456784" }] }, { title: "Box home" });
     const after = { ...data, bookings: [booking, home] };
-    expect(run(after, "2026-12-29T17:00:00Z").map((item) => item.headline)).toEqual(["Your box is on its way and should arrive Mon, Jan 4."]);
+    expect(run(after, "2026-12-29T17:00:00Z").map((item) => item.headline)).toEqual(["Your box is on its way and should arrive Mon Jan 4."]);
     expect(run(after, "2027-01-06T17:00:00Z").map((item) => item.headline)).toEqual(["Check that the box arrived."]);
     expect(run(after, "2027-01-12T17:00:00Z")).toEqual([]);
   });
@@ -142,6 +142,6 @@ describe("what it leaves alone", () => {
     const plan = makePlan({ destination: ORLANDO, startDate: "2026-12-19", endDate: "2026-12-27" });
     const bags = makeBooking(plan.id, "shipment", { shipmentKind: "luggage", targetDeliveryDate: "2026-12-18", shipByDate: "2026-12-09", parcels: [{ status: "shipped", trackingNumber: "A1" }, { status: "shipped", trackingNumber: "A2" }] }, { title: "Bags to the resort" });
     const [item] = run(makePlanData({ plan, bookings: [bags] }), "2026-12-12T17:00:00Z");
-    expect(item.headline).toBe("Your 2 bags are on their way and should arrive Fri, Dec 18.");
+    expect(item.headline).toBe("Your 2 bags are on their way and should arrive Fri Dec 18.");
   });
 });

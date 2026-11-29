@@ -189,8 +189,8 @@ export function ChangeButton({ what, className, children = "Change", ...rest }: 
 // ---------------------------------------------------------------------------------------------
 
 type RoundOwn = {
-  /** `glass` on a sky (a cover, Your sky); `soft` on paper (a flow bar). */
-  kind?: "glass" | "soft";
+  /** `glass` on a sky (a cover, Your sky); `soft` on paper (a flow bar); `quiet` on a white card or a sheet (Close). */
+  kind?: "glass" | "soft" | "quiet";
   icon: LucideIcon;
   /** What it does, for a screen reader: "Back to the trip", "Close", "Share this trip". */
   label: string;
@@ -205,7 +205,7 @@ export function RoundButton({ kind = "soft", icon: Icon, label, className, ...re
       aria-label={label}
       className={cx(
         "grid size-11 flex-none place-items-center rounded-full motion:transition-transform motion:duration-[160ms] motion:ease-out motion:active:scale-[0.97]",
-        kind === "glass" ? "bg-glass text-on-sky" : "bg-surface text-ink shadow-card",
+        kind === "glass" ? "bg-glass text-on-sky" : kind === "quiet" ? "bg-surface-2 text-ink" : "bg-surface text-ink shadow-card",
         className,
       )}
     >

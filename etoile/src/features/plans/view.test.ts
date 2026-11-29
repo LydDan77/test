@@ -140,8 +140,8 @@ describe("the example plan, 23 days out: the hub", () => {
       ["Confirm who cooks what.", "Due Dec 12.", "Mark done", false],
       ["Tell Marisol which day the box arrives.", "Due Dec 18.", "Mark done", false],
       ["Chris and Dana have not replied.", "Replies are due Nov 28.", "Send a nudge", false],
-      ["Find a driver for the airport pickup.", "Planned for Sat, Dec 19 at 7:15 PM. Settle it by Dec 12.", "Pick a driver", false],
-      ["The groceries can be ordered from Dec 12.", "Planned for Sat, Dec 19. The order window is not open yet.", "See the plan", true],
+      ["Find a driver for the airport pickup.", "Planned for Sat Dec 19 at 7:15 PM. Settle it by Dec 12.", "Pick a driver", false],
+      ["The groceries can be ordered from Dec 12.", "Planned for Sat Dec 19. The order window is not open yet.", "See the plan", true],
       ["1 box is on its way.", "It should arrive Dec 21.", "Track it", true],
     ]);
     for (const thing of view.thingsLeft.items) {
@@ -317,7 +317,7 @@ describe("the same people, counted the same everywhere", () => {
 describe("the schedule and the money", () => {
   it("groups the whole timeline by day, with nothing in conflict", () => {
     const { days, timeline, conflicts, comingUp } = view.schedule;
-    expect(days[0]).toMatchObject({ date: "2026-12-19", label: "Sat, Dec 19", dayNumber: 1 });
+    expect(days[0]).toMatchObject({ date: "2026-12-19", label: "Sat Dec 19", dayNumber: 1 });
     expect(days.at(-1)).toMatchObject({ date: "2026-12-27", dayNumber: 9 });
     // Every day of the plan is there, the empty ones too.
     expect(days.map((day) => day.date)).toHaveLength(9);
@@ -354,7 +354,7 @@ describe("the booking tools", () => {
     ]);
     expect(flight.proposals[0].fields.find((field) => field.key === "to")?.display).toBe("Orlando International Airport (MCO)");
     expect(lodging.proposals[0]).toMatchObject({ status: "covered", coveredBy: "Booked: Lakeside house" });
-    expect(car.proposals[0]).toMatchObject({ status: "open", summary: "Orlando International Airport (MCO) · Sat, Dec 19, 5:00 PM – Sun, Dec 27, 8:30 AM · 5 seats" });
+    expect(car.proposals[0]).toMatchObject({ status: "open", summary: "Orlando International Airport (MCO) · Sat Dec 19, 5:00 PM – Sun Dec 27, 8:30 AM · 5 seats" });
     expect(car.proposals[0].links.map((link) => link.actionLabel)).toEqual(["See cars on Kayak", "See cars on Expedia", "See cars on Turo"]);
     for (const proposal of [...flight.proposals, ...lodging.proposals, ...car.proposals, ...ride.proposals, ...meal.proposals]) {
       for (const link of proposal.links) expect(link.url).toMatch(/^https:\/\//);
@@ -385,7 +385,7 @@ describe("the booking tools", () => {
     expect(steps[0]).toMatchObject({
       bookingKind: "car",
       type: "book",
-      sentence: "Pick up the car at MCO on Sat, Dec 19 at 5:00 PM, once you have your bags.",
+      sentence: "Pick up the car at MCO on Sat Dec 19 at 5:00 PM, once you have your bags.",
       actionLabel: "Find a car",
       bookingId: data.bookings.find((booking) => booking.kind === "car")!.id,
     });
@@ -408,7 +408,7 @@ describe("send ahead: one ship-by day, everywhere", () => {
     const [item] = view.sendAhead.items;
     expect(view.sendAhead.items).toHaveLength(1);
     expect(item).toMatchObject({ bookingId: box.id, title: "Gift box to the lake house", direction: "outbound", shipByDate: "2026-12-10", targetDeliveryDate: "2026-12-21", latestRiskyDate: "2026-12-15", planAgrees: true });
-    expect(item.plan).toMatchObject({ shipByDate: item.shipByDate, targetDeliveryDate: item.targetDeliveryDate, headline: "Ship by Thu, Dec 10 so it arrives Mon, Dec 21" });
+    expect(item.plan).toMatchObject({ shipByDate: item.shipByDate, targetDeliveryDate: item.targetDeliveryDate, headline: "Ship by Thu Dec 10 so it arrives Mon Dec 21" });
     // It is on its way: the ship-by day stays on record, and there is no "Ship by" line to show.
     expect(item.actBy).toMatchObject({ hard: "2026-12-10", line: null, level: "none" });
     expect(shipByDatesFor(box as never, data)).toEqual({ shipByDate: "2026-12-10", latestRiskyDate: "2026-12-15" });
@@ -417,7 +417,7 @@ describe("send ahead: one ship-by day, everywhere", () => {
     expect(item.status).toMatchObject({ stage: "shipped", line: "1 box on its way, arrives Dec 21" });
     expect(tool("send-ahead").state).toBe(item.status.line);
     expect(tool("send-ahead").thing).toMatchObject({ sentence: "1 box is on its way.", detail: "It should arrive Dec 21.", dueBy: item.targetDeliveryDate, waiting: true });
-    expect(headsUpItem("D18")).toMatchObject({ headline: "Your box is on its way and should arrive Mon, Dec 21.", affects: { bookingId: box.id, date: item.targetDeliveryDate } });
+    expect(headsUpItem("D18")).toMatchObject({ headline: "Your box is on its way and should arrive Mon Dec 21.", affects: { bookingId: box.id, date: item.targetDeliveryDate } });
     expect(item.tracking).toEqual([{ parcel: 0, number: "1Z999AA10123456784", url: expect.stringContaining("1Z999AA10123456784"), label: "Track on UPS" }]);
 
     // A new send-ahead would start from the house.
@@ -426,7 +426,7 @@ describe("send ahead: one ship-by day, everywhere", () => {
   });
 
   it("says the same ship-by day in things left, on the tile, in Send ahead, on the schedule, in next steps and in Heads up", async () => {
-    // A second account whose box has not gone yet: back in the hallway, to send by Thu, Dec 10.
+    // A second account whose box has not gone yet: back in the hallway, to send by Thu Dec 10.
     const other = await addUser("box.not.sent@example.com", "Lydia Hartley");
     const seeded = await seedExamplePlan(other, { now: NOW });
     const rows = (await findPlanData(other, seeded.planId!))!;
@@ -443,8 +443,8 @@ describe("send ahead: one ship-by day, everywhere", () => {
     const unsent = await loadPlanView(other, seeded.planId!, { now: NOW, include: ["schedule", "booking", "sendAhead", "headsUp"] });
     const [item] = unsent.sendAhead.items;
     expect(item).toMatchObject({ shipByDate: "2026-12-10", targetDeliveryDate: "2026-12-21", latestRiskyDate: "2026-12-15", planAgrees: true });
-    expect(item.plan?.headline).toBe("Ship by Thu, Dec 10 so it arrives Mon, Dec 21");
-    expect(item.plan?.cuttingItClose).toBe("Cutting it close: Tue, Dec 15");
+    expect(item.plan?.headline).toBe("Ship by Thu Dec 10 so it arrives Mon Dec 21");
+    expect(item.plan?.cuttingItClose).toBe("Cutting it close: Tue Dec 15");
     expect(item.status.stage).toBe("planned");
     expect(item.actBy).toMatchObject({ recommended: "2026-12-05", hard: "2026-12-10", line: "Ship by Dec 10" });
 
@@ -458,10 +458,10 @@ describe("send ahead: one ship-by day, everywhere", () => {
     const due = unsent.schedule.timeline.find((entry) => entry.type === "shipment_due")!;
     expect(due).toMatchObject({ localDate: "2026-12-10", bookingId: box.id });
     const step = unsent.booking.nextSteps.find((entry) => entry.bookingKind === "shipment")!;
-    expect(step).toMatchObject({ dueDate: "2026-12-10", sentence: "Gift box to the lake house: ship by Thu, Dec 10 so it is waiting when you arrive." });
+    expect(step).toMatchObject({ dueDate: "2026-12-10", sentence: "Gift box to the lake house: ship by Thu Dec 10 so it is waiting when you arrive." });
     const note = unsent.headsUp.items.find((entry) => entry.category === "shipping")!;
-    expect(note).toMatchObject({ ruleId: "D17", headline: "Send the box by Thu, Dec 10.", affects: { bookingId: box.id, date: "2026-12-10" } });
-    expect(note.detail).toContain("That gets it there by Mon, Dec 21.");
+    expect(note).toMatchObject({ ruleId: "D17", headline: "Send the box by Thu Dec 10.", affects: { bookingId: box.id, date: "2026-12-10" } });
+    expect(note.detail).toContain("That gets it there by Mon Dec 21.");
     // And it is now one more thing she can do today.
     expect(unsent.thingsLeft.needsYouNow).toBe(8);
     expect(unsent.figure.left).toBe(unsent.thingsLeft.count);

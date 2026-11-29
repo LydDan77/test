@@ -86,7 +86,7 @@ describe("rides", () => {
     const data = withArrival("needs_ride");
     expect(run(data, "2027-03-10T17:00:00Z")).toEqual([]);
     const [week] = run(data, "2027-03-14T17:00:00Z");
-    expect(week).toMatchObject({ ruleId: "D4", category: "people", severity: "caution", headline: "Dana and Chris land Sat, Mar 20 with no ride.", detail: "Pick someone to drive, or plan a ride.", action: { label: "Sort out the ride" } });
+    expect(week).toMatchObject({ ruleId: "D4", category: "people", severity: "caution", headline: "Dana and Chris land Sat Mar 20 with no ride.", detail: "Pick someone to drive, or plan a ride.", action: { label: "Sort out the ride" } });
     expect(run(data, "2027-03-18T17:00:00Z")[0].severity).toBe("alert");
   });
 

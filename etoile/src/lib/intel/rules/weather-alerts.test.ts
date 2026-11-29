@@ -57,7 +57,7 @@ describe("official weather alerts", () => {
       subject: "alert:winter-storm-warning:orlando",
       category: "weather",
       severity: "alert",
-      headline: "Winter Storm Warning in Orlando until 1:00 PM Sat, Dec 19 (NWS).",
+      headline: "Winter Storm Warning in Orlando until 1:00 PM Sat Dec 19 (NWS).",
       detail: "Travel could be very difficult.",
       why: "For your time in Orlando",
       confidence: "official",
@@ -102,15 +102,15 @@ describe("official weather alerts", () => {
     const items = run("2026-12-18T22:00:00Z", [at([first, second, other], "2026-12-18T21:58:00Z")]);
     expect(items.map((item) => item.subject).sort()).toEqual(["alert:wind-advisory:orlando", "alert:winter-storm-warning:orlando"]);
     // The one that lasts longest speaks.
-    expect(items.find((item) => item.subject.includes("winter"))?.headline).toContain("until 5:00 PM Sat, Dec 19");
+    expect(items.find((item) => item.subject.includes("winter"))?.headline).toContain("until 5:00 PM Sat Dec 19");
   });
 
   it("at an airport, says how the airport matters and offers the flights", () => {
     const den = at([alert()], "2026-12-18T21:58:00Z", { key: "den", label: "DEN", role: "connection_airport", airport: "DEN", tz: "America/Denver", dates: { from: "2026-12-19", to: "2026-12-19" } });
     const [item] = run("2026-12-18T22:00:00Z", [den]);
     expect(item).toMatchObject({
-      headline: "Winter Storm Warning in DEN until 11:00 AM Sat, Dec 19 (NWS), on your connection.",
-      why: "For your flight through DEN on Sat, Dec 19",
+      headline: "Winter Storm Warning in DEN until 11:00 AM Sat Dec 19 (NWS), on your connection.",
+      why: "For your flight through DEN on Sat Dec 19",
       directness: "booking",
       action: { label: "Open your flights", href: `/plans/${plan.id}/flights` },
       affects: { airport: "DEN" },

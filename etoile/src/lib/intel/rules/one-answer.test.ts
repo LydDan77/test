@@ -52,8 +52,8 @@ describe("a box's ship-by day is read where it ships from", () => {
     const SYDNEY: PlaceRef = { kind: "home", name: "Sydney", countryCode: "AU", lat: -33.87, lon: 151.21, tz: "Australia/Sydney" };
     const data = bagTo(LA, SYDNEY, "2027-01-14", "2027-01-20", "2027-01-22");
     expect(said(data, zonedToUtc("2027-01-15T09:00", "Australia/Sydney"))).toEqual({
-      headsUp: "The safe day to send the bag was Thu, Jan 14.",
-      nudge: "The safe day to ship was Thu, Jan 14. Send it today, or pick a faster service.",
+      headsUp: "The safe day to send the bag was Thu Jan 14.",
+      nudge: "The safe day to ship was Thu Jan 14. Send it today, or pick a faster service.",
       thingsLeft: "Send the bag as soon as you can.",
     });
   });
@@ -204,7 +204,7 @@ describe("a search she opened at home", () => {
     const TOKYO: PlaceRef = { kind: "city", name: "Tokyo", countryCode: "JP", lat: 35.68, lon: 139.69, tz: "Asia/Tokyo" };
     const plan = makePlan({ template: "trip", destination: TOKYO, origin: SEATTLE, tz: TOKYO.tz, startDate: "2027-03-20", endDate: "2027-03-27", kindsInUse: ["car"] });
     const car = makeBooking(plan.id, "car", {}, { status: "looking", title: "Car" });
-    // 6:00 PM on Fri, Nov 20 in Seattle is already Sat, Nov 21 in Tokyo.
+    // 6:00 PM on Fri Nov 20 in Seattle is already Sat Nov 21 in Tokyo.
     const openedAt = zonedToUtc("2026-11-20T18:00", "America/Los_Angeles");
     const handoff = { id: "h1", planId: plan.id, bookingId: car.id, provider: "kayak", url: "https://www.kayak.com/cars", linkGrade: "observed" as const, unfilled: [], openedAt, outcome: null, resolvedAt: null, createdAt: openedAt, updatedAt: openedAt };
     const data = makePlanData({ plan, bookings: [car], handoffs: [handoff] });

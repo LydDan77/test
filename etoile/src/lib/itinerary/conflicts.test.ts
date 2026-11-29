@@ -188,7 +188,7 @@ describe("the car and the flight home (C4)", () => {
     expect(late).toMatchObject({
       rule: "C4",
       level: "caution",
-      sentence: "The car is due back at 6:00 PM on Sun, Dec 27, after AS 1055 leaves at 5:30 PM.",
+      sentence: "The car is due back at 6:00 PM on Sun Dec 27, after AS 1055 leaves at 5:30 PM.",
       action: "Move the return to 3:00 PM or earlier.",
       date: "2026-12-27",
     });
@@ -232,11 +232,11 @@ describe("around check-in and check-out", () => {
     const found = conflictsOf(base, { bookings: [redEye, fullStay(base.plan.id)] });
     expect(only(found, "arrives_after_check_in")[0]).toMatchObject({
       level: "caution",
-      sentence: "Lakeside house starts on Sat, Dec 19, but nobody gets there until Sun, Dec 20.",
+      sentence: "Lakeside house starts on Sat Dec 19, but nobody gets there until Sun Dec 20.",
       action: "Tell them you are arriving late so the room is held, or move the first night.",
     });
     // The same flight is also the "you land the next day" note.
-    expect(only(found, "lands_another_day")[0].sentence).toBe("AS 20 lands on Sun, Dec 20, the day after you leave.");
+    expect(only(found, "lands_another_day")[0].sentence).toBe("AS 20 lands on Sun Dec 20, the day after you leave.");
   });
 
   it("does not warn when some of the household is there on the first day", () => {
@@ -284,8 +284,8 @@ describe("landing on another day (C7) and clocks changing (C8)", () => {
     const east = makeBooking(base.plan.id, "flight", { tripType: "one_way", segments: [seg("HA 458", "NRT", "2027-01-06T00:30", "HNL", "2027-01-05T12:20")] });
     const notes = only(conflictsOf(base, { bookings: [west, east] }), "lands_another_day");
     expect(notes.map((c) => [c.level, c.sentence, c.action])).toEqual([
-      ["info", "HA 458 lands on Tue, Jan 5, the calendar day before you leave.", "Check that your ride and your stay start on Jan 5."],
-      ["info", "QF 12 lands on Tue, Jan 12, 2 days after you leave.", "Check that your ride and your stay start on Jan 12."],
+      ["info", "HA 458 lands on Tue Jan 5, the calendar day before you leave.", "Check that your ride and your stay start on Jan 5."],
+      ["info", "QF 12 lands on Tue Jan 12, 2 days after you leave.", "Check that your ride and your stay start on Jan 12."],
     ]);
     expect(notes[0].rule).toBe("C7");
   });
@@ -294,10 +294,10 @@ describe("landing on another day (C7) and clocks changing (C8)", () => {
     const fall = makePlan({ startDate: "2026-10-28", endDate: "2026-11-03" });
     const back = detectConflicts([], makePlanData({ plan: fall }));
     expect(back).toHaveLength(1);
-    expect(back[0]).toMatchObject({ kind: "clocks_change", rule: "C8", level: "info", sentence: "Clocks in Orlando go back 1 hour on Sun, Nov 1.", date: "2026-11-01" });
+    expect(back[0]).toMatchObject({ kind: "clocks_change", rule: "C8", level: "info", sentence: "Clocks in Orlando go back 1 hour on Sun Nov 1.", date: "2026-11-01" });
 
     const spring = makePlan({ destination: { kind: "city", name: "London", tz: "Europe/London" }, tz: "Europe/London", startDate: "2027-03-26", endDate: "2027-03-30" });
-    expect(detectConflicts([], makePlanData({ plan: spring }))[0].sentence).toBe("Clocks in London go forward 1 hour on Sun, Mar 28.");
+    expect(detectConflicts([], makePlanData({ plan: spring }))[0].sentence).toBe("Clocks in London go forward 1 hour on Sun Mar 28.");
 
     const steady = makePlan({ startDate: "2026-12-19", endDate: "2026-12-27" });
     expect(detectConflicts([], makePlanData({ plan: steady }))).toEqual([]);

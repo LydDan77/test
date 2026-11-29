@@ -45,7 +45,7 @@ describe("a flight home in the small hours", () => {
     const short = makeBooking(plan.id, "lodging", { lodgingType: "hotel", propertyName: "Lakeside Inn", checkInDate: "2026-12-19", checkOutDate: "2026-12-26" }, { personIds: [me.id] });
     const data = makePlanData({ plan, parties: [party], people: [me], bookings: [flight, short] });
     expect(suggestNextSteps(data, now, { home: SEATTLE }).filter((step) => step.bookingKind === "lodging").map((step) => step.sentence)).toEqual([
-      "Your flight home leaves on Mon, Dec 28 at 12:30 AM, but check-out at Lakeside Inn is Sat, Dec 26. Check the stay dates.",
+      "Your flight home leaves on Mon Dec 28 at 12:30 AM, but check-out at Lakeside Inn is Sat Dec 26. Check the stay dates.",
     ]);
   });
 });
@@ -112,7 +112,7 @@ describe("the organizer's own household and the home airport from settings", () 
     const ctx = ctxFor(data, now, { homeAirportIata: "SEA", nearestAirport: (place) => (place.name === "Seattle" ? "BFI" : place.name === "Orlando" ? "MCO" : null) });
     const proposals = proposeSearch("flight", ctx);
     expect(proposals.map((p) => [p.key, p.title, p.query.originIata, because(p, "from")])).toEqual([["flight:from:SEA", "Flights", "SEA", "your home airport"]]);
-    expect(proposals[0].summary).toBe("SEA to MCO · Sat, Dec 19 – Sun, Dec 27 · 5 adults · Economy");
+    expect(proposals[0].summary).toBe("SEA to MCO · Sat Dec 19 to Sun Dec 27 · 5 adults · Economy");
   });
 
   it("falls back to the nearest airport only when she has not chosen one", () => {
@@ -181,10 +181,10 @@ describe("sentences with the household names the app itself creates", () => {
     const data = makePlanData({ plan, parties: [mine, hers, theirs], people: [lydia, carol, ...two], bookings: [trip([carol.id], "437", "1187"), trip(two.map((p) => p.id), "439", "1189")] });
     const sentences = suggestNextSteps(data, now, { home: SEATTLE }).filter((step) => step.bookingKind === "ride").map((step) => step.sentence);
     expect(sentences).toEqual([
-      "Carol Okafor lands at MCO on Sat, Dec 19 at 12:48 PM. Plan a ride for 1:20 PM.",
-      "The Seattle Hartleys land at MCO on Sat, Dec 19 at 12:48 PM. Plan a ride for 1:20 PM.",
-      "Carol Okafor flies home from MCO on Sun, Dec 27 at 2:00 PM. Plan a ride to the airport for 11:15 AM.",
-      "The Seattle Hartleys fly home from MCO on Sun, Dec 27 at 2:00 PM. Plan a ride to the airport for 11:15 AM.",
+      "Carol Okafor lands at MCO on Sat Dec 19 at 12:48 PM. Plan a ride for 1:20 PM.",
+      "The Seattle Hartleys land at MCO on Sat Dec 19 at 12:48 PM. Plan a ride for 1:20 PM.",
+      "Carol Okafor flies home from MCO on Sun Dec 27 at 2:00 PM. Plan a ride to the airport for 11:15 AM.",
+      "The Seattle Hartleys fly home from MCO on Sun Dec 27 at 2:00 PM. Plan a ride to the airport for 11:15 AM.",
     ]);
   });
 });

@@ -3,7 +3,7 @@
 // same row as its trip sheet. Pure.
 
 import type { PlanData } from "@/lib/plan-data";
-import { formatDate, type InstantInput } from "@/lib/time";
+import { weekdayName, type InstantInput } from "@/lib/time";
 import { isOnRecord, resolveArrivals, travelByPerson, type ArrivalRow } from "./arrivals";
 import { sleepingPlan, type PersonStay } from "./sleeping";
 import { dietaryWord } from "./summary";
@@ -174,7 +174,7 @@ function travelCell(row: ArrivalRow | null, notComing: boolean): TravelCell {
   if (notComing) return { missing: false, label: "", row: null };
   if (!isOnRecord(row)) return { missing: true, label: "Missing", row: row ?? null };
   if (row.mode === "local") return { missing: false, label: "Local", row };
-  const when = row.at && row.localDate ? `${formatDate(row.localDate, { weekday: true }).split(",")[0]} ${row.timeText ?? ""}`.trim() : null;
+  const when = row.at && row.localDate ? `${weekdayName(row.localDate)} ${row.timeText ?? ""}`.trim() : null;
   const how =
     row.mode === "flight" ? (row.flight?.designator ?? "Flight") : row.mode === "drive" ? "Driving" : row.mode === "train" ? "Train" : row.mode === "bus" ? "Bus" : null;
   // "Driving" alone is the whole answer the table asks for; anything timetabled shows its time.

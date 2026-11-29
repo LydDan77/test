@@ -4,3 +4,4 @@
 
 export * from "./types";
 export { computeReadiness, toolStates, type ReadinessOptions } from "./readiness";
+export { declinedBringerOf, declinedDriverOf, whatDependedOnDeclined, type DeclinedDependency, type DeclinedParty } from "./declined";

@@ -36,7 +36,7 @@ describe("a one-way ticket for a guest who joins late", () => {
     expect(airportRuns(ctx).map((run) => `${run.direction} ${run.flight} at ${run.airportIata}`)).toEqual(["arrival UA 1722 at MCO"]);
     const [ride] = proposeSearch("ride", ctx);
     expect([ride.title, ride.query.fromPlace?.iata, ride.query.toPlace?.name, ride.query.pickupDate, ride.query.pickupTime]).toEqual(["Ride from the airport", "MCO", "Orlando", "2026-12-24", "16:50"]);
-    expect(suggestNextSteps(data, now, { home: SEATTLE }).find((step) => step.bookingKind === "ride")?.sentence).toBe("You land at MCO on Thu, Dec 24 at 4:20 PM. Plan a ride for 4:50 PM.");
+    expect(suggestNextSteps(data, now, { home: SEATTLE }).find((step) => step.bookingKind === "ride")?.sentence).toBe("You land at MCO on Thu Dec 24 at 4:20 PM. Plan a ride for 4:50 PM.");
   });
 });
 
@@ -70,8 +70,8 @@ describe("a round trip whose flight home leaves within a day of landing", () => 
     const steps = suggestNextSteps(withStay, now, { home: MINNEAPOLIS });
     expect(steps.filter((step) => step.bookingKind === "lodging").map((step) => step.sentence)).toEqual([]);
     expect(steps.filter((step) => step.ruleKey.startsWith("flight:check-in")).map((step) => step.sentence)).toEqual([
-      "Check in for UA 100 from Mon, Mar 1 at 7:00 AM, 24 hours before it leaves.",
-      "Check in for UA 101 from Tue, Mar 2 at 6:30 AM, 24 hours before it leaves.",
+      "Check in for UA 100 from Mon Mar 1 at 7:00 AM, 24 hours before it leaves.",
+      "Check in for UA 101 from Tue Mar 2 at 6:30 AM, 24 hours before it leaves.",
     ]);
     const ctx = ctxFor(data, now, MINNEAPOLIS);
     expect(proposeSearch("lodging", ctx)[0].query).toMatchObject({ checkInDate: "2027-03-02", checkOutDate: "2027-03-03" });
@@ -126,7 +126,7 @@ describe("who is on a flight with nobody ticked", () => {
     const arrival = makeArrival(mine, "arrival", { personIds: [lydia.id, rob.id], bookingId: flight.id, segmentIndex: null, rideNeed: "own_car", toPlace: airport("MCO"), source: "booking", status: "scheduled" });
     const data = makePlanData({ plan, parties: [mine], people: [lydia, rob], bookings: [flight], arrivals: [arrival] });
     const ctx = ctxFor(data, now, MINNEAPOLIS);
-    expect(resolveArrivals(data, now).arrivals.text).toBe("Arriving Wed, Mar 10 at MCO\n4:00 PM  The Minneapolis Hartleys (2), DL 1482 from MSP, own car");
+    expect(resolveArrivals(data, now).arrivals.text).toBe("Arriving Wed Mar 10 at MCO\n4:00 PM  The Minneapolis Hartleys (2), DL 1482 from MSP, own car");
     expect(airportRuns(ctx).map((run) => `${run.direction} ${run.rideNeed} ${run.arrivalId ? "row" : "flight"}`)).toEqual(["arrival own_car row", "departure unknown flight"]);
     const ride = proposeSearch("ride", ctx).find((p) => p.title === "Ride from the airport");
     expect([ride?.status, ride?.coveredBy]).toEqual(["covered", "They have their own car"]);

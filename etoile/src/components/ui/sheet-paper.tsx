@@ -1,5 +1,7 @@
 import type { LucideIcon } from "lucide-react";
+import { X } from "lucide-react";
 import type { ReactNode } from "react";
+import { RoundButton } from "./button";
 import { cx } from "./cx";
 import { Pressable, type PressableProps } from "./pressable";
 import { tidy } from "./text";
@@ -10,8 +12,17 @@ import { tidy } from "./text";
 
 /**
  * The paper of a sheet, without the dialog around it: the grabber, the kicker, the question,
- * the sentence and the answers. <Sheet> renders it; it is exported for the gallery, which shows
- * a sheet standing still.
+ * the sentence, the answers, and the round Close button in its top corner. <Sheet> renders it;
+ * it is exported for the gallery, which shows a sheet standing still.
+ *
+ * The Close button is always in reach: it is pinned to the paper's corner while the words
+ * scroll under it (large text, a short screen). It comes last for the keyboard and a screen
+ * reader, after the answers: the question is heard first. `onClose` makes it work; the gallery
+ * shows it standing still with `closable`.
+ *
+ * A sheet that holds a place or airport field (<PlaceField>, <AirportField>) stands tall from
+ * the moment it opens, so the field is near the top and the list of places has the screen
+ * under it, above a phone's keyboard.
  */
 export function SheetPaper({
   kicker,
@@ -19,6 +30,8 @@ export function SheetPaper({
   sub,
   titleId,
   subId,
+  onClose,
+  closable = onClose !== undefined,
   className,
   children,
 }: {
@@ -27,27 +40,39 @@ export function SheetPaper({
   sub?: ReactNode;
   titleId?: string;
   subId?: string;
+  /** Closes the sheet without answering. With it, the paper has its Close button. */
+  onClose?: () => void;
+  /** Show the Close button even with nothing to call (a sheet standing still in the gallery). */
+  closable?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <div
       className={cx(
-        "max-h-[calc(100dvh-24px)] w-full max-w-[430px] overflow-y-auto rounded-t-sheet bg-surface px-5 pt-2.5 pb-[calc(30px+env(safe-area-inset-bottom))] shadow-float motion:animate-rise rail:rounded-sheet rail:pt-7 rail:pb-[30px] rail:motion:animate-pop",
+        "relative flex max-h-[calc(100dvh-24px)] w-full max-w-[430px] flex-col overflow-hidden rounded-t-sheet bg-surface shadow-float motion:animate-rise rail:rounded-sheet rail:motion:animate-pop",
+        // a sheet with a place field in it: tall, so the list has room under the field
+        "has-[[data-lookup]]:min-h-[calc(100dvh-24px)] rail:has-[[data-lookup]]:min-h-[min(38rem,calc(100dvh-48px))]",
         className,
       )}
     >
-      <span aria-hidden="true" className="mx-auto mb-[18px] block h-[5px] w-10 rounded-[3px] bg-surface-3 rail:hidden" />
-      {kicker ? <p className="text-15 font-semibold text-ink-2">{kicker}</p> : null}
-      <h2 id={titleId} className="moment mt-1 text-32">
-        {title}
-      </h2>
-      {sub ? (
-        <p id={subId} className="mt-2 text-17 text-ink-2">
-          {tidy(sub)}
-        </p>
-      ) : null}
-      <div className="mt-5 flex flex-col gap-2.5">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-2.5 pb-[calc(30px+env(safe-area-inset-bottom))] rail:pt-7 rail:pb-[30px]">
+        <span aria-hidden="true" className="mx-auto mb-[18px] block h-[5px] w-10 rounded-[3px] bg-surface-3 rail:hidden" />
+        {/* the words keep clear of the Close button in the corner */}
+        {kicker ? <p className={cx("text-15 font-semibold text-ink-2", closable && "pr-12")}>{kicker}</p> : null}
+        <h2 id={titleId} tabIndex={-1} data-sheet-title="" className={cx("moment mt-1 text-32 outline-none", closable && !kicker && "pr-12")}>
+          {title}
+        </h2>
+        {sub ? (
+          <p id={subId} className="mt-2 text-17 text-ink-2">
+            {tidy(sub)}
+          </p>
+        ) : null}
+        <div data-sheet-body="" className="mt-5 flex flex-col gap-2.5">
+          {children}
+        </div>
+      </div>
+      {closable ? <RoundButton kind="quiet" icon={X} label="Close" onClick={onClose} className="absolute top-2 right-2" /> : null}
     </div>
   );
 }

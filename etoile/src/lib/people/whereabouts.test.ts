@@ -89,7 +89,7 @@ describe("where is everybody", () => {
 
   it("speaks in days when the next arrival is far off, and in hours when it is hours", () => {
     const { data } = travelDayScene();
-    expect(whereIsEverybody(data, t("2026-12-10T09:00")).sentence).toBe("4 of 9 are here. Ruth and Dale are next, on Sat, Dec 19 at about 3:12 PM.");
+    expect(whereIsEverybody(data, t("2026-12-10T09:00")).sentence).toBe("4 of 9 are here. Ruth and Dale are next, on Sat Dec 19 at about 3:12 PM.");
     const noneHere = { ...data, arrivals: data.arrivals.map((a) => ({ ...a, status: "unknown" as const })) };
     expect(whereIsEverybody(noneHere, t("2026-12-19T11:00")).sentence).toBe("0 of 9 are here. The Seattle Hartleys are next, about 2 hours away.");
     expect(whereIsEverybody(noneHere, t("2026-12-19T12:59:30")).next?.line).toBe("About a minute away");
@@ -106,7 +106,7 @@ describe("where is everybody", () => {
     const driving = { ...solo, arrivals: [makeArrival(me, "arrival", { mode: "drive", scheduledAt: t("2026-12-19T17:00"), tz: NY })] };
     expect(whereIsEverybody(driving, t("2026-12-19T15:00")).sentence).toBe("You are about 2 hours away.");
     expect(whereIsEverybody(driving, t("2026-12-19T17:30")).sentence).toBe("You should be there by now.");
-    expect(whereIsEverybody(driving, t("2026-12-12T17:30")).sentence).toBe("You arrive on Sat, Dec 19 at about 5:00 PM.");
+    expect(whereIsEverybody(driving, t("2026-12-12T17:30")).sentence).toBe("You arrive on Sat Dec 19 at about 5:00 PM.");
     const here = { ...solo, arrivals: [makeArrival(me, "arrival", { mode: "drive", status: "arrived" })] };
     expect(whereIsEverybody(here, t("2026-12-19T15:00")).sentence).toBe("You are here.");
     const noTime = { ...solo, arrivals: [makeArrival(me, "arrival", { mode: "flight" })] };

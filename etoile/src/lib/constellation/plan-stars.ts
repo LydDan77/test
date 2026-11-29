@@ -56,8 +56,10 @@ export type ThingStarsInput = {
   tools: readonly ToolState[];
   /**
    * Short names for things that get a star of their own, by the thing's key
-   * ("food:abc123" gives "Groceries"). Left out, the thing's sentence is used without its
-   * full stop; the picture cuts it at 18 letters and the list underneath says it in full.
+   * ("food:abc123" gives "Groceries"). A name in the picture is always a short noun, never a
+   * sentence: a thing with no short name has a star with no name (the list underneath says it
+   * in full), and while it is the plan's next thing its tag names its tool ("Food · needs
+   * you") or, for a to-do, reads "To do · needs you".
    */
   names?: Readonly<Record<string, string>>;
   /**
@@ -84,7 +86,8 @@ export type ThingStars = {
   next: ThingStar | null;
 };
 
-const withoutFullStop = (sentence: string) => sentence.trim().replace(/[.。]+$/, "");
+/** What the gold tag calls a to-do that is the plan's next thing: "To do · needs you". */
+export const TO_DO_STAR_NAME = "To do";
 
 /**
  * The planner's view: one star for each thing the plan has to arrange.
@@ -99,7 +102,12 @@ const withoutFullStop = (sentence: string) => sentence.trim().replace(/[.。]+$/
  *    in use has none. Money never has one.
  *  - A tool can hold more than one thing. When readiness lists several things left for one
  *    tool, the tool's own star stands for the first and each further one is a star of its own.
- *  - Each to-do left is a small star.
+ *  - Each to-do left is a star with no name in the picture (decision 2, finding D12): a
+ *    chore's sentence never fits beside a star. The list under the picture names it.
+ *
+ * Names: a tool's star carries the tool's name. A further thing of a tool carries a short name
+ * only when `names` gives one. Whichever star is ringed always has words for its tag: the
+ * tool's name, or "To do".
  *
  * Lit or hollow: a tool's star is lit when its tile would show a tick (tone "done"), and
  * hollow otherwise; a thing left is hollow. The ringed one is readiness.nextAction.
@@ -117,14 +125,14 @@ export function planThingStars(input: ThingStarsInput): ThingStars {
   const byId = new Map<string, Omit<ThingStar, "mag">>();
 
   const thingsOf = (kind: ToolKey | "task") => readiness.thingsLeft.filter((thing) => thing.kind === kind).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const own = (thing: ThingLeft, tool: ToolKey | "task"): Omit<ThingStar, "mag"> => ({
-    id: thing.key,
-    name: input.names?.[thing.key] ?? withoutFullStop(thing.sentence),
-    state: "hollow",
-    href: thing.target.href,
-    thing,
-    tool,
-  });
+  const nextKey = readiness.nextAction?.key ?? null;
+  const own = (thing: ThingLeft, tool: ToolKey | "task", toolLabel: string): Omit<ThingStar, "mag"> => {
+    // No sentence is ever a star's name. The ringed star is the one exception to "no name":
+    // its gold tag needs words, and they are the tool's ("Food") or "To do".
+    const short = input.names?.[thing.key];
+    const name = short ?? (thing.key === nextKey ? toolLabel : undefined);
+    return { id: thing.key, ...(name ? { name } : {}), state: "hollow", href: thing.target.href, thing, tool };
+  };
 
   const extras: Omit<ThingStar, "mag">[] = [];
   for (const key of STAR_TOOLS) {
@@ -136,16 +144,15 @@ export function planThingStars(input: ThingStarsInput): ThingStars {
     const rest = things.filter((thing) => !remembered.has(thing.key));
     const settledPart = tool.tone === "done" || (things.length > 0 && rest.length === 0);
     byId.set(key, { id: key, name: tool.label, state: settledPart ? "lit" : "hollow", href: tool.href, thing: settledPart ? null : (rest[0] ?? null), tool: key });
-    for (const thing of [...apart, ...rest.slice(1)]) extras.push(own(thing, key));
+    for (const thing of [...apart, ...rest.slice(1)]) extras.push(own(thing, key, tool.label));
   }
   for (const star of extras) byId.set(star.id, star);
-  for (const thing of thingsOf("task")) byId.set(thing.key, own(thing, "task"));
+  for (const thing of thingsOf("task")) byId.set(thing.key, own(thing, "task", TO_DO_STAR_NAME));
 
   // Slot order: the remembered slots first, then whatever is new, in the order made above.
   const order: string[] = [...(input.slots ?? [])];
   for (const id of byId.keys()) if (!remembered.has(id)) order.push(id);
 
-  const nextKey = readiness.nextAction?.key ?? null;
   const stars: ThingStar[] = order.map((id, slot) => {
     const found = byId.get(id);
     const mag = slotMagnitude(seed, slot);

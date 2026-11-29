@@ -89,7 +89,7 @@ describe("the travel day", () => {
   it("lists a household's steps in order, starting with when to leave home", () => {
     const { data, seattle } = family();
     const day = travelDay(data, { partyId: seattle.id }, "2026-12-19", { driveMinutes: 25 });
-    expect(day).toMatchObject({ date: "2026-12-19", label: "Sat, Dec 19", who: "Lydia and Mark" });
+    expect(day).toMatchObject({ date: "2026-12-19", label: "Sat Dec 19", who: "Lydia and Mark" });
     expect(day.steps.map((s) => [s.kind, s.timeText, s.title])).toEqual([
       ["leave", "3:40 AM", "Leave home"],
       ["takeoff", "6:10 AM", "AS 1054 leaves SEA"],
@@ -153,7 +153,7 @@ describe("the travel day", () => {
     const night = travelDay(data, { personId: lydia.id }, "2026-12-18", { driveMinutes: 25 });
     expect(night.steps.map((s) => [s.timeText, s.title, s.kind === "takeoff" ? s.detail : null])).toEqual([
       ["7:45 PM", "Leave home", null],
-      ["10:15 PM", "AS 20 leaves SEA", "Lands Sat, Dec 19 at 6:40 AM."],
+      ["10:15 PM", "AS 20 leaves SEA", "Lands Sat Dec 19 at 6:40 AM."],
     ]);
     const morning = travelDay(data, { personId: lydia.id }, "2026-12-19", { driveMinutes: 25 });
     expect(morning.leaveBy).toBeNull();
@@ -192,7 +192,7 @@ describe("the travel day", () => {
 
   it("is empty on a day with nothing, and for a plan with nobody", () => {
     const { data, seattle } = family();
-    expect(travelDay(data, { partyId: seattle.id }, "2026-12-22", { driveMinutes: 25 })).toMatchObject({ steps: [], leaveBy: null, label: "Tue, Dec 22" });
+    expect(travelDay(data, { partyId: seattle.id }, "2026-12-22", { driveMinutes: 25 })).toMatchObject({ steps: [], leaveBy: null, label: "Tue Dec 22" });
     const empty = travelDay(makePlanData(), { personIds: [] }, "2026-12-19");
     expect(empty).toMatchObject({ who: "Everyone", steps: [], personIds: [] });
   });

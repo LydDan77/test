@@ -23,8 +23,8 @@ describe("a one-way ticket is filed by where it flies", () => {
 
   it("shows the late arriver as arriving and the early leaver as leaving", () => {
     const board = resolveArrivals(data, NOW);
-    expect(board.arrivals.text).toBe("Arriving Thu, Dec 24 at MCO\n4:20 PM  Dana, UA 1722 from PDX, ride not known yet\nNo arrival yet: Lydia");
-    expect(board.departures.text).toBe("Leaving Mon, Dec 21 from MCO\n11:05 AM  Lydia, DL 1483 to MSP, ride not known yet\nNo trip home yet: Dana");
+    expect(board.arrivals.text).toBe("Arriving Thu Dec 24 at MCO\n4:20 PM  Dana, UA 1722 from PDX, ride not known yet\nNo arrival yet: Lydia");
+    expect(board.departures.text).toBe("Leaving Mon Dec 21 from MCO\n11:05 AM  Lydia, DL 1483 to MSP, ride not known yet\nNo trip home yet: Dana");
   });
 
   it("gives the late arriver a bed from the night she lands", () => {
@@ -43,8 +43,8 @@ describe("a one-way ticket is filed by where it flies", () => {
     const carolIn = makeBooking(plan.id, "flight", { tripType: "one_way", segments: [seg("UA 437", "ORD", "2026-12-24T09:05", "MCO", "2026-12-24T12:48")] }, { personIds: [carol.id] });
     const carolOut = makeBooking(plan.id, "flight", { tripType: "one_way", segments: [seg("UA 1187", "MCO", "2026-12-27T14:00", "ORD", "2026-12-27T15:50")] }, { personIds: [carol.id] });
     const board = resolveArrivals(makePlanData({ plan, parties: [okafors], people: [carol], bookings: [carolIn, carolOut] }), NOW);
-    expect(board.arrivals.text).toBe("Arriving Thu, Dec 24 at MCO\n12:48 PM  Carol, UA 437 from ORD, ride not known yet");
-    expect(board.departures.text).toBe("Leaving Sun, Dec 27 from MCO\n2:00 PM  Carol, UA 1187 to ORD, ride not known yet");
+    expect(board.arrivals.text).toBe("Arriving Thu Dec 24 at MCO\n12:48 PM  Carol, UA 437 from ORD, ride not known yet");
+    expect(board.departures.text).toBe("Leaving Sun Dec 27 from MCO\n2:00 PM  Carol, UA 1187 to ORD, ride not known yet");
   });
 });
 

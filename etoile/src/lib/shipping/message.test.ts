@@ -42,7 +42,7 @@ describe("the note to a hotel", () => {
       [
         "Hello,",
         "",
-        "I have a reservation under Lydia Hartley (confirmation 84412907), arriving Wed, Dec 23 and leaving Sat, Dec 26. I'd like to send 2 boxes ahead (clothing, about 20 lb each) with UPS. They should reach you around Mon, Dec 21.",
+        "I have a reservation under Lydia Hartley (confirmation 84412907), arriving Wed Dec 23 and leaving Sat Dec 26. I'd like to send 2 boxes ahead (clothing, about 20 lb each) with UPS. They should reach you around Mon Dec 21.",
         "",
         "Could you let me know:",
         "1. Do you accept packages for guests who have not arrived yet?",
@@ -70,7 +70,7 @@ describe("the note to a hotel", () => {
 
   it("has a short version for a chat box", () => {
     expect(note?.short).toBe(
-      "Hello, I'm Lydia Hartley, checking in Wed, Dec 23 (confirmation 84412907). May I send 2 boxes ahead to arrive around Mon, Dec 21? " +
+      "Hello, I'm Lydia Hartley, checking in Wed Dec 23 (confirmation 84412907). May I send 2 boxes ahead to arrive around Mon Dec 21? " +
         "Could you tell me whether you accept packages, how early they can arrive, whether there is a fee, and the exact address and name to put on the label? " +
         "I'll share the tracking number when they ship. Thank you.",
     );
@@ -85,7 +85,7 @@ describe("the note to a hotel", () => {
   it("works with only a name and a date", () => {
     const bare = propertyMessage({ destination: "hotel", guestName: "Lydia Hartley", arrivalDate: "2026-12-23" });
     expect(bare?.subject).toBe("Package for guest Lydia Hartley, arriving Dec 23");
-    expect(bare?.body.split("\n")[2]).toBe("I have a reservation under Lydia Hartley, arriving Wed, Dec 23. I'd like to send a box ahead.");
+    expect(bare?.body.split("\n")[2]).toBe("I have a reservation under Lydia Hartley, arriving Wed Dec 23. I'd like to send a box ahead.");
     expect(bare?.body).not.toContain("I plan to address it");
     expect(bare?.body.endsWith("I'll send the tracking number once it ships. Thank you.\n\nLydia Hartley")).toBe(true);
     expect(bare?.short).toContain("May I send a box ahead?");
@@ -93,7 +93,7 @@ describe("the note to a hotel", () => {
 
   it("says bag for luggage and names one weight without 'each'", () => {
     const bags = propertyMessage({ ...hotelInput, shipmentKind: "luggage", parcelCount: 1, contentsSummary: null, weightEachLb: 42.4 });
-    expect(bags?.body).toContain("I'd like to send a bag ahead (about 42 lb) with UPS. It should reach you around Mon, Dec 21.");
+    expect(bags?.body).toContain("I'd like to send a bag ahead (about 42 lb) with UPS. It should reach you around Mon Dec 21.");
   });
 
   it("a resort and the hotel before a cruise get the same note", () => {
@@ -111,7 +111,7 @@ describe("the note to a conference venue", () => {
   it("mentions the event and asks about fees by weight", () => {
     const note = propertyMessage({ destination: "conference_venue", guestName: "Lydia Hartley", arrivalDate: "2027-03-14", eventName: "the Marketing Summit", parcelCount: 3 });
     expect(note?.audience).toBe("venue");
-    expect(note?.body.split("\n")[2]).toBe("I have a reservation under Lydia Hartley, arriving Sun, Mar 14 for the Marketing Summit. I'd like to send 3 boxes ahead.");
+    expect(note?.body.split("\n")[2]).toBe("I have a reservation under Lydia Hartley, arriving Sun Mar 14 for the Marketing Summit. I'd like to send 3 boxes ahead.");
     expect(note?.body).toContain("3. Is there a handling fee, and is it charged per box or by weight?");
     expect(note?.body).toContain("4. What exact address should I use (business center, package room or receiving dock)?");
   });
@@ -130,7 +130,7 @@ describe("the note to a rental host", () => {
       [
         "Hi Marta,",
         "",
-        "This is Lydia Hartley. I'm checking in on Sat, Dec 19. Would it be all right if I sent 2 boxes ahead? They would arrive on or after check-in day, around Mon, Dec 21, so nobody needs to be there early.",
+        "This is Lydia Hartley. I'm checking in on Sat Dec 19. Would it be all right if I sent 2 boxes ahead? They would arrive on or after check-in day, around Mon Dec 21, so nobody needs to be there early.",
         "",
         "Could you let me know:",
         "1. Is it all right with you to have a package delivered there?",
@@ -145,15 +145,15 @@ describe("the note to a rental host", () => {
       ].join("\n"),
     );
     expect(note?.short).toBe(
-      "Hi Marta, this is Lydia Hartley, checking in Sat, Dec 19. Would it be all right if I sent 2 boxes ahead, to arrive on or after check-in day, around Mon, Dec 21? " +
+      "Hi Marta, this is Lydia Hartley, checking in Sat Dec 19. Would it be all right if I sent 2 boxes ahead, to arrive on or after check-in day, around Mon Dec 21? " +
         "What address and name should I use, how early is too early, and is there any fee? I'll share the tracking number when they ship. Thank you.",
     );
   });
 
   it("greets plainly when the host's name is not known", () => {
     const anonymous = propertyMessage({ destination: "vacation_rental", guestName: "Lydia Hartley", arrivalDate: "2026-12-19", reservationNumber: "HMABC123" });
-    expect(anonymous?.body.startsWith("Hi,\n\nThis is Lydia Hartley. I'm checking in on Sat, Dec 19 (reservation HMABC123).")).toBe(true);
-    expect(anonymous?.short.startsWith("Hi, this is Lydia Hartley, checking in Sat, Dec 19 (reservation HMABC123).")).toBe(true);
+    expect(anonymous?.body.startsWith("Hi,\n\nThis is Lydia Hartley. I'm checking in on Sat Dec 19 (reservation HMABC123).")).toBe(true);
+    expect(anonymous?.short.startsWith("Hi, this is Lydia Hartley, checking in Sat Dec 19 (reservation HMABC123).")).toBe(true);
   });
 });
 
@@ -169,7 +169,7 @@ describe("the note to a relative", () => {
       [
         "Hi Mom,",
         "",
-        "I'd like to send a bag ahead so it's waiting when I get there on Thu, Dec 24. It should reach you around Mon, Dec 21.",
+        "I'd like to send a bag ahead so it's waiting when I get there on Thu Dec 24. It should reach you around Mon Dec 21.",
         "",
         "Could you let me know:",
         "1. Is it all right to send it to your place?",
@@ -184,7 +184,7 @@ describe("the note to a relative", () => {
     );
     expect(note?.questions.map((q) => q.key)).toEqual(["accepts", "how_early", "address", "addressee"]);
     expect(note?.short).toBe(
-      "Hi Mom, I'd like to send a bag ahead so it's waiting when I get there on Thu, Dec 24. It should reach you around Mon, Dec 21. " +
+      "Hi Mom, I'd like to send a bag ahead so it's waiting when I get there on Thu Dec 24. It should reach you around Mon Dec 21. " +
         "Is that all right, and what address and name should I use? I'll send the tracking number when it ships. Thank you.",
     );
   });
@@ -192,7 +192,7 @@ describe("the note to a relative", () => {
   it("reads right with several boxes and no date yet", () => {
     const several = propertyMessage({ destination: "relative_home", guestName: "Lydia", arrivalDate: "2026-12-24", parcelCount: 3 });
     expect(several?.short).toBe(
-      "Hi, I'd like to send 3 boxes ahead so they're waiting when I get there on Thu, Dec 24. " +
+      "Hi, I'd like to send 3 boxes ahead so they're waiting when I get there on Thu Dec 24. " +
         "Is that all right, and what address and name should I use? I'll send the tracking number when they ship. Thank you.",
     );
   });
@@ -258,7 +258,7 @@ describe("mailtoUrl", () => {
 describe("confirmReceiptMessage", () => {
   it("asks the hotel to confirm it has the boxes", () => {
     expect(confirmReceiptMessage({ destination: "hotel", guestName: "Lydia Hartley", arrivalDate: "2026-12-23", reservationNumber: "84412907", carrier: "ups", parcelCount: 2 })).toBe(
-      "Hello, this is Lydia Hartley, arriving Wed, Dec 23 (confirmation 84412907). UPS shows my 2 boxes were delivered to you. Could you confirm you have them? Thank you.",
+      "Hello, this is Lydia Hartley, arriving Wed Dec 23 (confirmation 84412907). UPS shows my 2 boxes were delivered to you. Could you confirm you have them? Thank you.",
     );
   });
 

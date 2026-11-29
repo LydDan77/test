@@ -97,7 +97,7 @@ describe("items that come from bookings", () => {
     expect(byKey(":ship_by")).toMatchObject({
       type: "shipment_due",
       title: "Send 2 boxes by today",
-      detail: "So it arrives by Mon, Dec 21.",
+      detail: "So it arrives by Mon Dec 21.",
       localDate: "2026-12-10",
       allDay: true,
       start: null,
@@ -274,10 +274,10 @@ describe("grouped by day", () => {
     const days = groupByDay(deriveItinerary(makePlanData({ plan, parties: [party], people, bookings: [flight, stay], items })), plan);
 
     expect(days.map((day) => [day.date, day.label, day.dayNumber])).toEqual([
-      ["2026-12-18", "Fri, Dec 18", null], // a travel day before the plan starts
-      ["2026-12-19", "Sat, Dec 19", 1],
-      ["2026-12-20", "Sun, Dec 20", 2],
-      ["2026-12-27", "Sun, Dec 27", 9],
+      ["2026-12-18", "Fri Dec 18", null], // a travel day before the plan starts
+      ["2026-12-19", "Sat Dec 19", 1],
+      ["2026-12-20", "Sun Dec 20", 2],
+      ["2026-12-27", "Sun Dec 27", 9],
     ]);
     const rows = days.flatMap((day) => day.entries.map((entry) => [entry.timeText, entry.title, entry.zoneChange?.text ?? null, entry.endNote]));
     expect(rows).toEqual([
@@ -370,7 +370,7 @@ describe("grouped by day", () => {
   it("works for a plan with no dates, and writes times the way the person chose", () => {
     const plan = makePlan();
     const timeline = deriveItinerary(makePlanData({ plan, items: [timedItem(plan.id, "Lunch", "2026-12-20T12:05", "2026-12-20T13:00")] }));
-    expect(groupByDay(timeline, plan)[0]).toMatchObject({ dayNumber: null, label: "Sun, Dec 20" });
+    expect(groupByDay(timeline, plan)[0]).toMatchObject({ dayNumber: null, label: "Sun Dec 20" });
     expect(groupByDay(timeline, plan, { includeEmptyDays: true })).toHaveLength(1);
     expect(groupByDay(timeline, plan, { wording: { style: "24h", militaryStyle: "14:41" } })[0].entries[0].timeText).toBe("12:05 – 13:00");
     expect(deriveItinerary(makePlanData())).toEqual([]);

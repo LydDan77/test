@@ -46,7 +46,10 @@ export function describeConstellation(stars: readonly ConstellationStar[], optio
   const named = (list: readonly ConstellationStar[]) => {
     const names = list.map(nameOf).filter((name): name is string => !!name);
     // Past twelve the picture stops naming, and so does the sentence: the list underneath does that.
-    return names.length === list.length && names.length <= 12 ? `: ${listOf(names)}` : "";
+    if (names.length === 0 || names.length > 12) return "";
+    // A star with no name in the picture (a to-do) is counted, not named: "Car, Food and 2 more".
+    const unnamed = list.length - names.length;
+    return `: ${listOf(unnamed > 0 ? [...names, `${unnamed} more`] : names)}`;
   };
   const parts: string[] = [];
   if (options.subject) parts.push(`${options.subject}.`);
@@ -85,6 +88,26 @@ export function constellationList(stars: readonly ConstellationStar[], options: 
     });
   }
   return out;
+}
+
+/**
+ * The one pair of lines on an after-card, the same on every tool (decision 5, finding D14):
+ *
+ *   afterCardLines("Car", 8)        // { title: "This lights the car's star.", sub: "8 things left after that." }
+ *   afterCardLines("Who's coming", 0)   // { title: "This lights the star for Who's coming.", sub: "Nothing left after that." }
+ *
+ * `tool` is the tool's name as its tile has it; `leftAfter` is how many things the plan will
+ * still have once this one is settled. Show the card only on the step where she is about to
+ * act, never on a list she opens every day.
+ */
+export function afterCardLines(tool: string, leftAfter: number): { title: string; sub: string } {
+  // One plain word takes the possessive ("the car's star"); a name of several words, or one
+  // that is already plural or possessive, reads better after "for".
+  const word = tool.trim();
+  const simple = /^[A-Za-z]+$/.test(word) && !/s$/i.test(word);
+  const title = simple ? `This lights the ${word.toLowerCase()}'s star.` : `This lights the star for ${word}.`;
+  const left = Math.max(0, Math.floor(leftAfter));
+  return { title, sub: left === 0 ? "Nothing left after that." : `${left} ${left === 1 ? "thing" : "things"} left after that.` };
 }
 
 /**

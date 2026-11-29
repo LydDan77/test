@@ -20,6 +20,12 @@ import { tidy } from "./text";
 // and the error are wired to the control for a screen reader. Everything else is passed to the
 // control itself (name, defaultValue, required, autoComplete …), so these work in a plain
 // <form action={…}> with no client code.
+//
+// A mistake is spoken as well as shown: the sentence under the field is an alert, so a screen
+// reader says it the moment it appears. If the keyboard was on a button when it appeared (she
+// pressed "Save"), the keyboard is put on the first field that needs fixing (shell/page-focus).
+// So give a field its `error` and do nothing else: no role="alert" of your own for the same
+// sentence, no focus() after a failed save.
 
 export type FieldProps = {
   /** The label above the field. Always there. */
@@ -83,7 +89,9 @@ export function FieldFrame({
     <>
       {children({ id: controlId, describedBy, invalid: error ? true : undefined })}
       {error ? (
-        <p id={errorId} className="mt-2 flex items-start gap-2 text-15 text-ink">
+        // role="alert": the sentence is spoken the moment it appears, wherever the keyboard is.
+        // data-field-error: <PageFocus> puts the keyboard on the field when it was on a button.
+        <p id={errorId} role="alert" data-field-error="" className="mt-2 flex items-start gap-2 text-15 text-ink">
           <CircleAlert className="mt-px size-5 flex-none" strokeWidth={2} aria-hidden="true" />
           <span>{tidy(error)}</span>
         </p>

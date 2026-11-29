@@ -112,7 +112,7 @@ describe("rides and food", () => {
     // Waiting for the window: nothing to do, so nothing is said.
     expect(run(data, "2027-02-20T17:00:00Z")).toEqual([]);
     const [open] = run(data, "2027-02-23T17:00:00Z");
-    expect(open).toMatchObject({ ruleId: "D5", severity: "info", headline: "Order the groceries for Tue, Mar 2.", detail: "The order window is open. Order by Mar 1.", action: { label: "Place the order" } });
+    expect(open).toMatchObject({ ruleId: "D5", severity: "info", headline: "Order the groceries for Tue Mar 2.", detail: "The order window is open. Order by Mar 1.", action: { label: "Place the order" } });
     expect(run(data, "2027-02-26T17:00:00Z")[0]).toMatchObject({ ruleId: "D5", severity: "caution" });
     // The day before delivery is the last day: D6.
     expect(run(data, "2027-03-01T17:00:00Z")[0]).toMatchObject({ ruleId: "D6", severity: "alert", detail: "The order window is open. Order today." });
@@ -181,7 +181,7 @@ describe("to-dos, the page, searches left open and free cancellation", () => {
     expect(item).toMatchObject({
       ruleId: "D12",
       severity: "info",
-      headline: "Free cancellation for Lakeside house ends Tue, Feb 16 at 11:59 PM.",
+      headline: "Free cancellation for Lakeside house ends Tue Feb 16 at 11:59 PM.",
       detail: "Nothing to do if your plans have not changed.",
       action: { label: "Open the booking", href: `/plans/${plan.id}/stay` },
     });

@@ -71,7 +71,7 @@ import {
   type ShipByWarning,
 } from "@/lib/shipping";
 import { firstNightAt, skyPlace } from "@/lib/sky";
-import { compareDates, formatDate, type LocalDate } from "@/lib/time";
+import { compareDates, formatDate, weekdayName, type LocalDate } from "@/lib/time";
 import { changeDay, changeWhat, choosePlace, chooseSpeed, notSending, planWayHome, remindAboutMail, reworkDates, saveAddress, saveAnswer, saveLabel, saveTracking, setStanding, startSending, type InsideWarning } from "./actions";
 import { OTHER_PLACES } from "./details";
 import { KIND_ICON, STAGE_ICON, placeIcon, sendIcon } from "./icons";
@@ -136,8 +136,7 @@ const upperFirst = (text: string): string => (text ? text[0].toUpperCase() + tex
 const day = (date: LocalDate): string => formatDate(date, { weekday: true });
 /** The same, as the two halves of a date block. */
 const dayParts = (date: LocalDate): { weekday: string; date: string } => {
-  const [weekday, rest] = day(date).split(", ");
-  return { weekday, date: rest ?? weekday };
+  return { weekday: weekdayName(date), date: formatDate(date) };
 };
 
 type Frame = {

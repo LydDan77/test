@@ -138,9 +138,9 @@ describe("a provider is called by its name", () => {
     const ride = (provider: string | null, vendorName: string | null = null) =>
       makeBooking(plan.id, "ride", { rideType: "rideshare", pickupAt: at("2027-03-10T16:30", NY), fromPlace: airport("MCO") }, { status: "planned", provider, vendorName, title: "Ride" });
     const text = (booking: ReturnType<typeof ride>) => resolveArrivals(makePlanData({ plan, parties: [party], people: [lydia], arrivals: [arrival], bookings: [booking] }), NOW).arrivals.text;
-    expect(text(ride("google_maps"))).toBe("Arriving Wed, Mar 10 at MCO\n4:00 PM  Lydia, from Minneapolis, Google Maps planned");
-    expect(text(ride("uber"))).toBe("Arriving Wed, Mar 10 at MCO\n4:00 PM  Lydia, from Minneapolis, Uber planned");
+    expect(text(ride("google_maps"))).toBe("Arriving Wed Mar 10 at MCO\n4:00 PM  Lydia, from Minneapolis, Google Maps planned");
+    expect(text(ride("uber"))).toBe("Arriving Wed Mar 10 at MCO\n4:00 PM  Lydia, from Minneapolis, Uber planned");
     // A name the registry does not know is shown as it was typed.
-    expect(text(ride(null, "Mears Shuttle"))).toBe("Arriving Wed, Mar 10 at MCO\n4:00 PM  Lydia, from Minneapolis, Mears Shuttle planned");
+    expect(text(ride(null, "Mears Shuttle"))).toBe("Arriving Wed Mar 10 at MCO\n4:00 PM  Lydia, from Minneapolis, Mears Shuttle planned");
   });
 });

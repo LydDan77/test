@@ -44,7 +44,7 @@ describe("calendarLinks", () => {
 
   it("starts the notes with the local time by default, since the link carries UTC", () => {
     const details = new URL(byProvider(flight).google.url).searchParams.get("details");
-    expect(details).toBe("Local time: Fri, Dec 18, 6:00 PM EST – Sat, Dec 19, 6:00 AM GMT\nConfirmation ABC123");
+    expect(details).toBe("Local time: Fri Dec 18, 6:00 PM EST – Sat Dec 19, 6:00 AM GMT\nConfirmation ABC123");
   });
 
   it("writes an all-day stay with the end on the day after the last day", () => {
@@ -96,8 +96,8 @@ describe("words", () => {
 
   it("says the local time of an item in the place's own zone", () => {
     const at = (iso: string, tz: string) => ({ at: iso, tz });
-    expect(localTimeLine({ id: "a", title: "t", start: at("2026-12-19T15:35:00Z", "America/Los_Angeles") })).toBe("Sat, Dec 19, 7:35 AM PST");
-    expect(localTimeLine({ id: "a", title: "t", start: at("2026-12-19T23:30:00Z", "America/New_York"), end: at("2026-12-20T00:30:00Z", "America/New_York") })).toBe("Sat, Dec 19, 6:30 PM – 7:30 PM EST");
+    expect(localTimeLine({ id: "a", title: "t", start: at("2026-12-19T15:35:00Z", "America/Los_Angeles") })).toBe("Sat Dec 19, 7:35 AM PST");
+    expect(localTimeLine({ id: "a", title: "t", start: at("2026-12-19T23:30:00Z", "America/New_York"), end: at("2026-12-20T00:30:00Z", "America/New_York") })).toBe("Sat Dec 19, 6:30 PM – 7:30 PM EST");
     expect(localTimeLine({ id: "a", title: "t", allDay: true, localDate: "2026-12-19" })).toBeNull();
   });
 

@@ -171,8 +171,20 @@ const MONTHS_LONG = [
   "July", "August", "September", "October", "November", "December",
 ];
 
+/**
+ * The name of a date's weekday by itself: "Sat", or "Saturday" with "long". For a date block
+ * ("Sat" over "Dec 19") and for "Saturday night". Never take a formatted date apart to get it.
+ */
+export function weekdayName(date: LocalDate, length: "short" | "long" = "short"): string {
+  return (length === "long" ? WEEKDAYS_LONG : WEEKDAYS_SHORT)[weekday(date)];
+}
+
 export type DateFormatOptions = {
-  /** Put the weekday first: "Sat, Dec 19". Default false. */
+  /**
+   * Put the weekday first: "Sat Dec 19", with no comma (the one way a date is written
+   * everywhere). "long" is the letter form, "Saturday, December 19", which keeps its comma.
+   * Default false.
+   */
   weekday?: boolean | "long";
   /** "short" gives "Dec", "long" gives "December". Default "short". */
   month?: "short" | "long";
@@ -181,8 +193,11 @@ export type DateFormatOptions = {
 };
 
 /**
- * A local date for people: "Dec 19", "Sat, Dec 19", "Saturday, December 19, 2026".
+ * A local date for people: "Dec 19", "Sat Dec 19", "Sat Dec 19, 2026",
+ * "Saturday, December 19, 2026".
  * English (US) order, written by hand so the server and every browser print the same text.
+ * The words are joined with plain spaces: whatever shows them keeps "Sat Dec 19" on one line
+ * (`keepTogether()` in the design system does it for every sentence a component shows).
  */
 export function formatDate(date: LocalDate, options: DateFormatOptions = {}): string {
   const { year, month, day } = parseLocalDate(date);
@@ -190,14 +205,17 @@ export function formatDate(date: LocalDate, options: DateFormatOptions = {}): st
   let text = `${months[month - 1]} ${day}`;
   if (options.year) text += `, ${year}`;
   if (options.weekday) {
-    const names = options.weekday === "long" ? WEEKDAYS_LONG : WEEKDAYS_SHORT;
-    text = `${names[weekday(date)]}, ${text}`;
+    // "Sat Dec 19": the short weekday takes no comma. Only the spelled-out day keeps one.
+    text =
+      options.weekday === "long"
+        ? `${WEEKDAYS_LONG[weekday(date)]}, ${text}`
+        : `${WEEKDAYS_SHORT[weekday(date)]} ${text}`;
   }
   return text;
 }
 
 export type DateRangeFormatOptions = {
-  /** Weekday on both ends: "Sat, Dec 19 – Sat, Dec 26". Default false. */
+  /** Weekday on both ends, joined by a word: "Sat Dec 19 to Sat Dec 26". Default false. */
   weekday?: boolean;
   /** Default "short". */
   month?: "short" | "long";
@@ -214,6 +232,8 @@ export type DateRangeFormatOptions = {
  *   across months         "Nov 28 – Dec 2"
  *   across years          "Dec 30, 2026 – Jan 2, 2027"
  *   one day (or no end)   "Dec 19"
+ *   with weekdays         "Thu Jan 28 to Sun Jan 31" (a word, never a dash, between two days
+ *                         that each carry their weekday)
  * The dash is tight between two bare numbers and spaced when either side has words in it,
  * which is how careful typesetting does it. If `end` is before `start` they are swapped.
  */
@@ -238,9 +258,12 @@ export function formatDateRange(
     return formatDate(a, { weekday: withWeekday, month, year: yearMode === "always" });
   }
 
+  // Between two dates that carry their weekday the join is the word "to".
+  const join = withWeekday ? " to " : ` ${EN_DASH} `;
+
   if (crossesYear && yearMode !== "never") {
     const side = (d: LocalDate) => formatDate(d, { weekday: withWeekday, month, year: true });
-    return `${side(a)} ${EN_DASH} ${side(b)}`;
+    return `${side(a)}${join}${side(b)}`;
   }
 
   const sameMonth = pa.month === pb.month && !crossesYear;
@@ -251,5 +274,5 @@ export function formatDateRange(
     return `${formatDate(a, { month })}${EN_DASH}${pb.day}${yearSuffix}`;
   }
   const side = (d: LocalDate) => formatDate(d, { weekday: withWeekday, month });
-  return `${side(a)} ${EN_DASH} ${side(b)}${yearSuffix}`;
+  return `${side(a)}${join}${side(b)}${yearSuffix}`;
 }

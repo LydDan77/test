@@ -94,9 +94,9 @@ describe("single days inside a week", () => {
     expect(rain[0]).toMatchObject({
       subject: "weather:orlando:2026-12-19:wet",
       severity: "caution",
-      headline: "Forecast: rain likely in Orlando on Sat, Dec 19, the day you arrive (70% chance, 0.4 in).",
+      headline: "Forecast: rain likely in Orlando on Sat Dec 19, the day you arrive (70% chance, 0.4 in).",
       detail: "Worth having a plan for indoors.",
-      why: "For your time in Orlando on Sat, Dec 19",
+      why: "For your time in Orlando on Sat Dec 19",
       directness: "booking",
       confidenceFactor: 0.7,
       action: { label: "Open the schedule" },
@@ -106,7 +106,7 @@ describe("single days inside a week", () => {
 
   it("names the key moment a wet day falls on", () => {
     const items = run(trip(), now, { forecasts: [forecastFor(AT, week({ "2026-12-21": { precipitationChance: 80, precipitation: 0.6, code: 63 } }), fetched)] });
-    expect(items.find((item) => item.ruleId === "W3")?.headline).toBe("Forecast: rain likely in Orlando on Mon, Dec 21, the day of Lake picnic (80% chance, 0.6 in).");
+    expect(items.find((item) => item.ruleId === "W3")?.headline).toBe("Forecast: rain likely in Orlando on Mon Dec 21, the day of Lake picnic (80% chance, 0.6 in).");
   });
 
   it("keeps below its thresholds: a 40% chance, or a wet day with little rain, is not an item", () => {
@@ -117,8 +117,8 @@ describe("single days inside a week", () => {
   it("flags strong wind and snow on a travel day", () => {
     const items = run(trip(), now, { forecasts: [forecastFor(AT, week({ "2026-12-19": { windGust: 44, snowfall: 1.5, code: 73 } }), fetched)] });
     expect(items.filter((item) => item.ruleId === "W3").map((item) => item.headline)).toEqual([
-      "Forecast: snow in Orlando on Sat, Dec 19, the day you arrive (1.5 in).",
-      "Forecast: strong wind in Orlando on Sat, Dec 19, the day you arrive (gusts to 44 mph).",
+      "Forecast: snow in Orlando on Sat Dec 19, the day you arrive (1.5 in).",
+      "Forecast: strong wind in Orlando on Sat Dec 19, the day you arrive (gusts to 44 mph).",
     ]);
   });
 
@@ -128,27 +128,27 @@ describe("single days inside a week", () => {
     // Nine days before that day: too far for a single-day forecast to be worth a line.
     expect(w5("2026-12-14T18:00:00Z")).toEqual([]);
     const [far] = w5("2026-12-17T18:00:00Z");
-    expect(far).toMatchObject({ severity: "caution", headline: "Forecast: heavy snow in Orlando on Wed, Dec 23 (6 in).", directness: "place", confidenceFactor: 0.7 });
+    expect(far).toMatchObject({ severity: "caution", headline: "Forecast: heavy snow in Orlando on Wed Dec 23 (6 in).", directness: "place", confidenceFactor: 0.7 });
     const [close] = w5("2026-12-22T18:00:00Z", week(severe).slice(3));
     expect(close).toMatchObject({ severity: "alert", confidenceFactor: 0.9 });
     expect(close.bucket.rank).toBeGreaterThan(far.bucket.rank);
     // Thunderstorms, very heavy rain and very strong wind count too.
     const more = w5("2026-12-18T18:00:00Z", week({ "2026-12-20": { code: 95 }, "2026-12-22": { precipitation: 2.4, precipitationChance: 95 }, "2026-12-24": { windGust: 55 } }));
     expect(more.map((item) => item.headline)).toEqual([
-      "Forecast: thunderstorms in Orlando on Sun, Dec 20.",
-      "Forecast: very heavy rain in Orlando on Tue, Dec 22 (2.4 in).",
-      "Forecast: very strong wind in Orlando on Thu, Dec 24 (gusts to 55 mph).",
+      "Forecast: thunderstorms in Orlando on Sun Dec 20.",
+      "Forecast: very heavy rain in Orlando on Tue Dec 22 (2.4 in).",
+      "Forecast: very strong wind in Orlando on Thu Dec 24 (gusts to 55 mph).",
     ]);
   });
 
   it("a very hot or very cold day is a note from 16 days and worth a look inside 7", () => {
     const hot = { "2026-12-24": { high: 97 } };
     const early = run(trip(), "2026-12-10T18:00:00Z", { forecasts: [forecastFor(AT, week(hot), new Date("2026-12-10T12:00:00Z"))] }).find((item) => item.ruleId === "W4");
-    expect(early).toMatchObject({ severity: "info", headline: "Forecast: Thu, Dec 24 reaches 97° in Orlando.", detail: "Plan anything outdoors for the morning." });
+    expect(early).toMatchObject({ severity: "info", headline: "Forecast: Thu Dec 24 reaches 97° in Orlando.", detail: "Plan anything outdoors for the morning." });
     const near = run(trip(), "2026-12-18T18:00:00Z", { forecasts: [forecastFor(AT, week(hot), new Date("2026-12-18T12:00:00Z"))] }).find((item) => item.ruleId === "W4");
     expect(near?.severity).toBe("caution");
     const cold = run(trip(), "2026-12-18T18:00:00Z", { forecasts: [forecastFor(AT, week({ "2026-12-22": { low: 18 } }), new Date("2026-12-18T12:00:00Z"))] }).find((item) => item.ruleId === "W4");
-    expect(cold?.headline).toBe("Forecast: Tue, Dec 22 drops to 18° in Orlando.");
+    expect(cold?.headline).toBe("Forecast: Tue Dec 22 drops to 18° in Orlando.");
   });
 
   it("compares in °F and inches whatever the person uses, and shows their own numbers", () => {
@@ -156,8 +156,8 @@ describe("single days inside a week", () => {
     const metric = forecastFor(AT, week({ "2026-12-19": { precipitationChance: 70, precipitation: 12, code: 63 }, "2026-12-24": { high: 36, low: 22 } }).map((day) => (day.date === "2026-12-19" || day.date === "2026-12-24" ? day : { ...day, high: 24, low: 14 })), fetched, { units: "metric" });
     const items = run(trip(), now, { forecasts: [metric] });
     expect(items.map((item) => item.headline)).toEqual(expect.arrayContaining([
-      "Forecast: rain likely in Orlando on Sat, Dec 19, the day you arrive (70% chance, 12 mm).",
-      "Forecast: Thu, Dec 24 reaches 36° in Orlando.",
+      "Forecast: rain likely in Orlando on Sat Dec 19, the day you arrive (70% chance, 12 mm).",
+      "Forecast: Thu Dec 24 reaches 36° in Orlando.",
     ]));
   });
 
@@ -165,7 +165,7 @@ describe("single days inside a week", () => {
     const backup = week({ "2026-12-19": { precipitationChance: null, snowfall: null, windGust: null, precipitation: 0.5, code: 63 }, "2026-12-20": { precipitationChance: null, snowfall: null, windGust: null, precipitation: 0, code: 3 } });
     const items = run(trip(), now, { forecasts: [forecastFor(AT, backup, fetched, { source: "met-norway" })] });
     const rain = items.find((item) => item.ruleId === "W3");
-    expect(rain?.headline).toBe("Forecast: rain likely in Orlando on Sat, Dec 19, the day you arrive (0.5 in).");
+    expect(rain?.headline).toBe("Forecast: rain likely in Orlando on Sat Dec 19, the day you arrive (0.5 in).");
     expect(rain?.source).toMatchObject({ name: "MET Norway", credit: "Based on data from MET Norway" });
   });
 
@@ -173,7 +173,7 @@ describe("single days inside a week", () => {
     const sea = forecastFor({ label: "SEA", role: "departure_airport", airport: "SEA", tz: "America/Los_Angeles", dates: { from: "2026-12-19", to: "2026-12-19" } }, [forecastDay("2026-12-19", { snowfall: 2, code: 73 }), forecastDay("2026-12-20", { snowfall: 8, code: 75 })], fetched);
     const items = run(trip(), now, { forecasts: [sea] });
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ headline: "Forecast: snow in SEA on Sat, Dec 19, the day you fly (2 in).", why: "For your flight through SEA on Sat, Dec 19", affects: { airport: "SEA" } });
+    expect(items[0]).toMatchObject({ headline: "Forecast: snow in SEA on Sat Dec 19, the day you fly (2 in).", why: "For your flight through SEA on Sat Dec 19", affects: { airport: "SEA" } });
     expect(items[0].action ?? null).toBeNull();
   });
 
@@ -253,7 +253,7 @@ describe("landing around sunset", () => {
   it("notes a landing within two hours of sunset, two days and closer", () => {
     // Sunset in Orlando on Dec 19 is about 5:32 PM.
     const [item] = sunset(landing("16:10"), "2026-12-18T15:00:00Z");
-    expect(item).toMatchObject({ ruleId: "W8", severity: "info", detail: "Expect to arrive after dark.", why: "For DL 1482 on Sat, Dec 19", affects: { airport: "MCO" } });
+    expect(item).toMatchObject({ ruleId: "W8", severity: "info", detail: "Expect to arrive after dark.", why: "For DL 1482 on Sat Dec 19", affects: { airport: "MCO" } });
     expect(item.headline).toMatch(/^You land at 4:10 PM and sunset is 5:3\d PM\.$/);
     expect(sunset(landing("16:10"), "2026-12-16T15:00:00Z")).toEqual([]);
   });

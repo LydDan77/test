@@ -38,9 +38,9 @@ describe("holiday roads and airports", () => {
     expect(brief(items)).toEqual([["H2", "holiday-travel:2026-12-23", "info"]]);
     expect(items[0]).toMatchObject({
       category: "roads",
-      headline: "Wed, Dec 23 is typically the hardest day on the roads around Christmas.",
+      headline: "Wed Dec 23 is typically the hardest day on the roads around Christmas.",
       detail: "Roads are typically slowest noon–7 PM. If you are driving that day, go before 10 AM.",
-      why: "For your time in Orlando on Wed, Dec 23",
+      why: "For your time in Orlando on Wed Dec 23",
       confidence: "rule",
       confidenceFactor: 0.7,
       directness: "place",
@@ -65,9 +65,9 @@ describe("holiday roads and airports", () => {
     // Flying that Saturday is the researcher's inference: a note, and "typically".
     expect(items[0]).toMatchObject({
       category: "airport",
-      headline: "Sat, Dec 19 is typically a busy day to fly around Christmas.",
+      headline: "Sat Dec 19 is typically a busy day to fly around Christmas.",
       detail: "Be at SEA 2 hours 30 minutes before your flight. Roads are typically slowest 11 AM–8 PM.",
-      why: "For your flight to Orlando on Sat, Dec 19",
+      why: "For your flight to Orlando on Sat Dec 19",
       directness: "booking",
       affects: { date: "2026-12-19", airport: "SEA" },
     });
@@ -81,7 +81,7 @@ describe("holiday roads and airports", () => {
       ["A10", "holiday-travel:2026-12-27", "caution"],
     ]);
     expect(items[1]).toMatchObject({
-      headline: "Sun, Dec 27 is expected to be a busy day to fly around Christmas.",
+      headline: "Sun Dec 27 is expected to be a busy day to fly around Christmas.",
       detail: "Expect airports to be busy all day. Be at MCO 2 hours 30 minutes before your flight. Roads are usually slowest 11 AM–8 PM.",
       confidenceFactor: 0.8,
       bucket: { rank: 2 },
@@ -111,9 +111,9 @@ describe("holiday roads and airports", () => {
       ["H2", "holiday-travel:2027-11-28", "info"],
     ]);
     expect(near[0]).toMatchObject({
-      headline: "Wed, Nov 24 is usually one of the hardest days on the roads around Thanksgiving.",
+      headline: "Wed Nov 24 is usually one of the hardest days on the roads around Thanksgiving.",
       detail: "Roads are usually slowest 11 AM–8 PM. Leave before 10 AM or after 8 PM if you can.",
-      why: "For the drive to Orlando on Wed, Nov 24",
+      why: "For the drive to Orlando on Wed Nov 24",
       confidenceFactor: 0.9,
     });
   });
@@ -130,7 +130,7 @@ describe("holiday roads and airports", () => {
     const onTheDay = makePlanData({ plan: makePlan({ destination: ORLANDO, origin: SEATTLE, startDate: "2027-11-25", endDate: "2027-11-26", kindsInUse: ["lodging"] }) });
     const calm = rule(onTheDay, "2027-11-20T18:00:00Z");
     expect(brief(calm)).toEqual([["H7", "holiday-travel:2027-11-25", "info"]]);
-    expect(calm[0].headline).toBe("Thu, Nov 25 is usually an easy day on the roads around Thanksgiving.");
+    expect(calm[0].headline).toBe("Thu Nov 25 is usually an easy day on the roads around Thanksgiving.");
     expect(calm[0].detail).toBe("Any time of day works. It is clearest before 10 AM.");
     // The Friday after is moderate: three days and closer.
     expect(brief(rule(onTheDay, "2027-11-23T18:00:00Z"))).toEqual([
@@ -144,7 +144,7 @@ describe("holiday roads and airports", () => {
     expect(items[0]).toMatchObject({
       subject: "holiday-travel:2026-11-25",
       severity: "caution",
-      headline: "Wed, Nov 25 is forecast to be one of the hardest days on the roads around Thanksgiving.",
+      headline: "Wed Nov 25 is forecast to be one of the hardest days on the roads around Thanksgiving.",
       detail: "AAA and INRIX forecast for 2026: slowest noon–7 PM. Leave before noon if you can.",
       source: { name: "AAA and INRIX forecast for 2026" },
     });
@@ -169,8 +169,8 @@ describe("holiday roads and airports", () => {
     ]);
     expect(items[1]).toMatchObject({
       category: "roads",
-      headline: "Thu, Dec 31 is typically busier than usual on the roads around New Year.",
-      why: "For the drive to the airport on Thu, Dec 31",
+      headline: "Thu Dec 31 is typically busier than usual on the roads around New Year.",
+      why: "For the drive to the airport on Thu Dec 31",
     });
   });
 
@@ -219,7 +219,7 @@ describe("a calmer day to fly, while flights are not booked", () => {
       subject: "better-flight-day:back",
       severity: "info",
       // Thanksgiving Day in the air rests on one year's figures, so the claim is only "expected".
-      headline: "Flying Thu, Nov 25 instead of Wed, Nov 24 is expected to avoid the busiest day.",
+      headline: "Flying Thu Nov 25 instead of Wed Nov 24 is expected to avoid the busiest day.",
       detail: "Flights are not booked yet, so there is still time to choose.",
       action: { label: "Look at flights", external: false },
     });

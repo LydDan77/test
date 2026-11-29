@@ -8,7 +8,9 @@ const NBSP = " ";
 describe("keepTogether", () => {
   it("joins a month to its day and a time to AM or PM", () => {
     expect(keepTogether("Book by Dec 5. Leave before 10 AM or after 8 PM.")).toBe(`Book by Dec${NBSP}5. Leave before 10${NBSP}AM or after 8${NBSP}PM.`);
-    expect(keepTogether("Sat Dec 19, 4:30 PM")).toBe(`Sat Dec${NBSP}19, 4:30${NBSP}PM`);
+    expect(keepTogether("Sat Dec 19, 4:30 PM")).toBe(`Sat${NBSP}Dec${NBSP}19, 4:30${NBSP}PM`);
+    expect(keepTogether("Thu Jan 28 to Sun Jan 31")).toBe(`Thu${NBSP}Jan${NBSP}28 to Sun${NBSP}Jan${NBSP}31`);
+    expect(keepTogether("The Sun Dec crossword, and Mon May be late")).toBe("The Sun Dec crossword, and Mon May be late");
     expect(keepTogether("Jan 12–15 and March 3")).toBe(`Jan${NBSP}12–15 and March${NBSP}3`);
   });
 

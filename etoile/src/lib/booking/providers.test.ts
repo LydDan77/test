@@ -384,14 +384,14 @@ describe("Uber (documented)", () => {
   });
 
   it("always lists the pick-up time, which no ride link can carry", () => {
-    expect(uberLink(ride()).unfilled).toEqual([{ label: "Pick-up time", value: "Fri, Dec 18, 3:30 PM" }]);
+    expect(uberLink(ride()).unfilled).toEqual([{ label: "Pick-up time", value: "Fri Dec 18, 3:30 PM" }]);
   });
 
   it("falls back to my location, and lists the address, when the pick-up has no coordinates", () => {
     const link = uberLink(ride({ fromPlace: { ...HOTEL, lat: undefined, lon: undefined }, passengers: 6, childSeatNeeded: true }));
     expect(link.url).toContain("pickup=my_location");
     expect(link.unfilled).toEqual([
-      { label: "Pick-up time", value: "Fri, Dec 18, 3:30 PM" },
+      { label: "Pick-up time", value: "Fri Dec 18, 3:30 PM" },
       { label: "Pick up at", value: "1535 Broadway, New York, NY" },
       { label: "Riders (choose a larger car)", value: "6" },
       { label: "Child seat", value: "Needed. Choose a car seat option or bring your own." },
@@ -411,7 +411,7 @@ describe("Lyft (documented)", () => {
       "https://lyft.com/ride?id=lyft&pickup%5Blatitude%5D=40.7580&pickup%5Blongitude%5D=-73.9855&destination%5Blatitude%5D=40.6413&destination%5Blongitude%5D=-73.7781&partner=YOUR_CLIENT_ID";
     expect(link.url).toBe(example.replace("40.7580", "40.758"));
     expect(link.grade).toBe("documented");
-    expect(link.unfilled).toEqual([{ label: "Pick-up time", value: "Fri, Dec 18, 3:30 PM" }]);
+    expect(link.unfilled).toEqual([{ label: "Pick-up time", value: "Fri Dec 18, 3:30 PM" }]);
   });
 
   it("declines unless both ends have coordinates", () => {
@@ -480,7 +480,7 @@ describe("food providers (observed)", () => {
     const query = food({ searchText: "pizza", deliverToPlace: where, date: "2026-12-19", windowStart: "18:30", windowEnd: "19:30", dietarySummary: "1 vegetarian, 1 nut allergy", deliveryNote: "Side door" });
     expect(foodUnfilled(query)).toEqual([
       { label: "Deliver to", value: "1420 Lake Shore Dr, Orlando, FL 32803" },
-      { label: "Deliver at", value: "Sat, Dec 19, 6:30 PM – 7:30 PM" },
+      { label: "Deliver at", value: "Sat Dec 19, 6:30 PM – 7:30 PM" },
       { label: "How many", value: "9 people" },
       { label: "Dietary needs", value: "1 vegetarian, 1 nut allergy" },
       { label: "Delivery note", value: "Side door" },

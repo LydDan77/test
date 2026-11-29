@@ -20,7 +20,7 @@ import type { BookingDraft, BookingView, DraftResult, FieldSpec, FlowContext, Fo
 import { TIMINGS, type FoodProposal } from "@/lib/booking";
 import type { MealDetails, MealType, PlaceRef } from "@/lib/domain";
 import type { DietaryRollup } from "@/lib/people";
-import { addDays, compareDates, formatDate, isLocalDate, localDateOf, zonedToUtc, type LocalDate } from "@/lib/time";
+import { addDays, compareDates, formatDate, isLocalDate, localDateOf, weekdayName, zonedToUtc, type LocalDate } from "@/lib/time";
 
 // --- what a meal booking is ----------------------------------------------------------------------
 
@@ -212,7 +212,7 @@ export function foodNights(view: BookingView): FoodNights {
 
   const nights = [...dates].sort(compareDates).map((date): Night => {
     const items = (byDate.get(date) ?? []).sort((a, b) => (a.at ? Date.parse(a.at.at) : 0) - (b.at ? Date.parse(b.at.at) : 0));
-    const [weekday, day] = formatDate(date, { weekday: true }).split(", ");
+    const [weekday, day] = [weekdayName(date), formatDate(date)];
     return {
       date,
       weekday,

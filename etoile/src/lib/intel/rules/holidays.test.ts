@@ -34,7 +34,7 @@ describe("a public holiday during the stay", () => {
       subject: "holiday:closures",
       category: "holiday",
       severity: "info",
-      headline: "Fri, Dec 25 is Christmas Day, a public holiday.",
+      headline: "Fri Dec 25 is Christmas Day, a public holiday.",
       detail: "Many shops and restaurants close. Check the hours of anything you are counting on.",
       confidence: "official",
       directness: "place",
@@ -55,28 +55,28 @@ describe("a public holiday during the stay", () => {
 
   it("names several holidays in one item", () => {
     const [item] = run(christmas({ endDate: "2027-01-02" }), "2026-12-01T18:00:00Z");
-    expect(item.headline).toBe("Your dates include 2 public holidays: Christmas Day (Fri, Dec 25) and New Year's Day (Fri, Jan 1).");
+    expect(item.headline).toBe("Your dates include 2 public holidays: Christmas Day (Fri Dec 25) and New Year's Day (Fri Jan 1).");
     expect(item.headline.length).toBeLessThanOrEqual(110);
   });
 
   it("is honest about the smaller holidays: banks and post offices, not shops", () => {
     const mlk = makePlanData({ plan: makePlan({ destination: ORLANDO, startDate: "2027-01-15", endDate: "2027-01-19" }) });
     const [item] = run(mlk, "2027-01-05T18:00:00Z");
-    expect(item).toMatchObject({ headline: "Mon, Jan 18 is Martin Luther King Jr. Day, a public holiday.", detail: "Banks, post offices and government offices close. Most shops stay open." });
+    expect(item).toMatchObject({ headline: "Mon Jan 18 is Martin Luther King Jr. Day, a public holiday.", detail: "Banks, post offices and government offices close. Most shops stay open." });
   });
 
   it("uses the holiday signal when there is one, including a day that is observed on another date", () => {
     const signal = covered("US", [holiday("2027-07-04", "Independence Day", { observedOn: "2027-07-05" })], "2027-06-20T12:00:00Z");
     const data = makePlanData({ plan: makePlan({ destination: ORLANDO, startDate: "2027-07-05", endDate: "2027-07-09" }) });
     const [item] = run(data, "2027-06-20T18:00:00Z", [signal]);
-    expect(item).toMatchObject({ headline: "Mon, Jul 5 is Independence Day (observed), a public holiday.", source: { name: "Nager.Date", asOf: "2027-06-20T12:00:00.000Z" } });
+    expect(item).toMatchObject({ headline: "Mon Jul 5 is Independence Day (observed), a public holiday.", source: { name: "Nager.Date", asOf: "2027-06-20T12:00:00.000Z" } });
   });
 
   it("abroad, speaks only from a real answer and promises less about what closes", () => {
     const lisbon = makePlanData({ plan: makePlan({ destination: LISBON, tz: "Europe/Lisbon", startDate: "2026-12-05", endDate: "2026-12-10" }) });
     const signal = covered("PT", [holiday("2026-12-08", "Immaculate Conception"), holiday("2026-12-25", "Christmas Day")]);
     const [item] = run(lisbon, "2026-11-26T18:00:00Z", [signal]);
-    expect(item).toMatchObject({ headline: "Tue, Dec 8 is Immaculate Conception, a public holiday.", detail: "Expect some shops, banks and offices to be closed." });
+    expect(item).toMatchObject({ headline: "Tue Dec 8 is Immaculate Conception, a public holiday.", detail: "Expect some shops, banks and offices to be closed." });
     // No answer for another country is "we do not know": nothing is said, not even about Christmas.
     const overChristmas = makePlanData({ plan: makePlan({ destination: LISBON, tz: "Europe/Lisbon", startDate: "2026-12-20", endDate: "2026-12-27" }) });
     expect(run(overChristmas, "2026-12-01T18:00:00Z")).toEqual([]);

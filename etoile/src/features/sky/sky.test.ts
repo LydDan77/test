@@ -237,7 +237,7 @@ describe("the small words", () => {
     expect(nightWords("2026-12-24", "2026-12-19")).toBe("on Christmas Eve");
     expect(nightWords("2026-07-04", "2026-07-02")).toBe("on the Fourth of July");
     expect(nightWords("2026-03-03", "2026-03-03")).toBe("on the first night");
-    expect(nightWords("2026-03-05", "2026-03-03")).toBe("on Thu, Mar 5");
+    expect(nightWords("2026-03-05", "2026-03-03")).toBe("on Thu Mar 5");
   });
 
   it("says one true thing about the moon", () => {

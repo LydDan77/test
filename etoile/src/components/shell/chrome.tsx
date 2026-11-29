@@ -47,26 +47,27 @@ function ask(name: string): () => void {
 /**
  * Rendered by a screen that stands alone (a guided flow, Your sky): while it is on screen, the
  * tabs are gone. With `night` the whole page behind it is night as well (Your sky: the design
- * paints the page, not only the 430px column).
+ * paints the page, not only its column). With `list` the tabs are gone on a phone only: from
+ * 960 wide the rail stays (a list tool: Schedule, Who's coming, Money).
  *
  * Two mechanisms, one for each moment. Before the page's scripts have run, the marker in the
  * server's HTML answers through `html:has(…)` rules in globals.css, so nothing flashes. Once
- * this component is live it counts itself on <html> instead (`data-bare`, `data-night`) and
- * drops the marker: Next keeps the page you came from mounted but hidden, and a marker left in
- * that hidden page would go on hiding the tabs of the page you are on. (Effects of a hidden
- * page are cleaned up, so it stops counting.)
+ * this component is live it counts itself on <html> instead (`data-bare`, or `data-aside` for
+ * a list; `data-night`) and drops the marker: Next keeps the page you came from mounted but
+ * hidden, and a marker left in that hidden page would go on hiding the tabs of the page you
+ * are on. (Effects of a hidden page are cleaned up, so it stops counting.)
  */
-export function Standalone({ night = false }: { night?: boolean }) {
+export function Standalone({ night = false, list = false }: { night?: boolean; list?: boolean }) {
   const hydrated = useHydrated();
   useIsomorphicLayoutEffect(() => {
-    const bare = ask("data-bare");
+    const bare = ask(list ? "data-aside" : "data-bare");
     const dark = night ? ask("data-night") : null;
     return () => {
       bare();
       dark?.();
     };
-  }, [night]);
-  return hydrated ? null : <span data-screen="bare" data-screen-night={night ? "" : undefined} hidden />;
+  }, [night, list]);
+  return hydrated ? null : <span data-screen={list ? "aside" : "bare"} data-screen-night={night ? "" : undefined} hidden />;
 }
 
 const ICONS: Record<Exclude<TabKey, "new">, LucideIcon> = { home: House, trips: Luggage, "heads-up": Bell, you: UserRound };
@@ -171,8 +172,10 @@ function Nav({ current, hidden, brand, badge }: { current: TabKey | null; hidden
       aria-label="Main"
       data-shell-nav=""
       // Only what the address itself says (a tool under a trip): the server and the browser
-      // agree on that. A screen that asks the tabs to step aside does it through <html>.
-      hidden={hidden}
+      // agree on that. It hides the tab bar on a phone at once; on a computer the screen
+      // itself says whether the rail stays (a list tool) or goes (a guided step), through
+      // <html>: see <Standalone> and globals.css.
+      data-under-trip={hidden ? "" : undefined}
       className={cx(
         // A phone: fixed along the bottom, opaque, a hairline on top, above the home indicator.
         "fixed inset-x-0 bottom-0 z-20 grid min-h-[84px] grid-cols-5 items-end border-t border-line bg-bar px-1.5 pb-[calc(14px+env(safe-area-inset-bottom))]",

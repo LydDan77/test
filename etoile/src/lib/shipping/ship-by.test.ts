@@ -42,22 +42,22 @@ describe("the product spec's example: a box of gifts to a rental house", () => {
   });
 
   it("says so in the spec's own words", () => {
-    expect(plan.headline).toBe("Ship by Thu, Dec 10 so it arrives Mon, Dec 21");
+    expect(plan.headline).toBe("Ship by Thu Dec 10 so it arrives Mon Dec 21");
     expect(plan.summary).toBe(
-      "UPS Ground, 5 business days plus 2 for peak season. Arrives Mon, Dec 21, the first delivery day after you check in on Sat, Dec 19.",
+      "UPS Ground, 5 business days plus 2 for peak season. Arrives Mon Dec 21, the first delivery day after you check in on Sat Dec 19.",
     );
-    expect(plan.cuttingItClose).toBe("Cutting it close: Tue, Dec 15");
+    expect(plan.cuttingItClose).toBe("Cutting it close: Tue Dec 15");
   });
 
   it("shows every step of the arithmetic", () => {
     expect(plan.steps).toEqual([
-      { key: "arrival", text: "You check in on Sat, Dec 19." },
-      { key: "window", text: "A rental has nobody to take in a box before you check in, so it should arrive on or after Sat, Dec 19." },
-      { key: "target", text: "The first delivery day on or after that is Mon, Dec 21." },
+      { key: "arrival", text: "You check in on Sat Dec 19." },
+      { key: "window", text: "A rental has nobody to take in a box before you check in, so it should arrive on or after Sat Dec 19." },
+      { key: "target", text: "The first delivery day on or after that is Mon Dec 21." },
       { key: "transit", text: "UPS Ground takes about 5 business days from Washington to northern and central Florida. That is an estimate, not a promise." },
       { key: "padding", text: "Add 2 business days for peak season, when the holidays slow every carrier down." },
-      { key: "count_back", text: "Counting back 7 business days from Mon, Dec 21 gives Thu, Dec 10." },
-      { key: "cutting_close", text: "Cutting it close: sent by Tue, Dec 15, it can still arrive by Mon, Dec 21 if nothing goes wrong." },
+      { key: "count_back", text: "Counting back 7 business days from Mon Dec 21 gives Thu Dec 10." },
+      { key: "cutting_close", text: "Cutting it close: sent by Tue Dec 15, it can still arrive by Mon Dec 21 if nothing goes wrong." },
       { key: "drop_off", text: "Hand it over before about 3 pm. Later than that, or in a drop box, it leaves the next day." },
     ]);
   });
@@ -83,10 +83,10 @@ describe("the product spec's example: a box of gifts to a rental house", () => {
   it("offers each speed: UPS Ground by Dec 10, 2nd Day Air by Dec 16", () => {
     const options = shipByOptions({ destination: "vacation_rental", arrivalDate: "2026-12-19", today: "2026-11-27" });
     expect(options.map((option) => option.line)).toEqual([
-      "UPS Ground: ship by Thu, Dec 10",
-      "UPS 3 Day Select: ship by Tue, Dec 15",
-      "UPS 2nd Day Air: ship by Wed, Dec 16",
-      "UPS Next Day Air: ship by Thu, Dec 17",
+      "UPS Ground: ship by Thu Dec 10",
+      "UPS 3 Day Select: ship by Tue Dec 15",
+      "UPS 2nd Day Air: ship by Wed Dec 16",
+      "UPS Next Day Air: ship by Thu Dec 17",
     ]);
     expect(options.every((option) => option.stillPossible)).toBe(true);
     expect(options.every((option) => option.plan.targetDeliveryDate === "2026-12-21")).toBe(true);
@@ -97,7 +97,7 @@ describe("the product spec's example: a box of gifts to a rental house", () => {
     expect(dates(hotel)).toEqual(["2026-12-17", "2026-12-08", "2026-12-14"]);
     expect(step(hotel, "window")).toBe(`Hotels usually hold a box for 3 days, so it should arrive Dec 16${EN_DASH}18.`);
     expect(step(hotel, "target")).toBe(
-      "Aim for Thu, Dec 17: 2 business days before you check in, so there is time to sort things out if it runs late.",
+      "Aim for Thu Dec 17: 2 business days before you check in, so there is time to sort things out if it runs late.",
     );
   });
 });
@@ -152,14 +152,14 @@ describe("the report's worked examples (today is 2026-11-26)", () => {
   it("the Thanksgiving example explains the closed day it stepped over", () => {
     const plan = shipByPlan({ destination: "hotel", arrivalDate: "2026-11-30", service: "fedex_ground", zone: 5, today });
     expect(step(plan, "window")).toBe(`Hotels usually hold a box for 3 days, so it should arrive Nov 27${EN_DASH}29.`);
-    expect(step(plan, "target")).toBe("Aim for Fri, Nov 27, the first delivery day inside that window.");
+    expect(step(plan, "target")).toBe("Aim for Fri Nov 27, the first delivery day inside that window.");
     expect(step(plan, "count_back")).toBe(
-      "Counting back 5 business days from Fri, Nov 27 gives Thu, Nov 19. That skips Thanksgiving, when FedEx is closed.",
+      "Counting back 5 business days from Fri Nov 27 gives Thu Nov 19. That skips Thanksgiving, when FedEx is closed.",
     );
     expect(plan.warnings[0]).toEqual({
       code: "ship_by_passed",
       level: "alert",
-      text: "The safe day to send this by FedEx Ground was Thu, Nov 19. Nothing gets it to the hotel in time now. Send it to a pickup point near where you're staying, or buy it there.",
+      text: "The safe day to send this by FedEx Ground was Thu Nov 19. Nothing gets it to the hotel in time now. Send it to a pickup point near where you're staying, or buy it there.",
     });
   });
 
@@ -167,18 +167,18 @@ describe("the report's worked examples (today is 2026-11-26)", () => {
     const plan = shipByPlan({ destination: "relative_home", arrivalDate: "2026-12-24", service: "usps_ground_advantage", zone: 8, shipmentKind: "luggage" });
     expect(step(plan, "window")).toBe(`A bag can wait at someone's home for about 3 weeks, so it should arrive Dec 3${EN_DASH}23.`);
     expect(step(plan, "cutting_close")).toBe(
-      "Cutting it close: sent by Fri, Dec 18, it can still arrive by Wed, Dec 23 if nothing goes wrong. USPS's own last day to ship this way for Christmas is Thu, Dec 17.",
+      "Cutting it close: sent by Fri Dec 18, it can still arrive by Wed Dec 23 if nothing goes wrong. USPS's own last day to ship this way for Christmas is Thu Dec 17.",
     );
-    expect(step(plan, "count_back")).toBe("Counting back 7 delivery days from Mon, Dec 21 gives Sat, Dec 12.");
+    expect(step(plan, "count_back")).toBe("Counting back 7 delivery days from Mon Dec 21 gives Sat Dec 12.");
   });
 
   it("the international example explains customs twice: in the buffer and in the padding", () => {
     const plan = shipByPlan({ destination: "resort", arrivalDate: "2027-02-20", service: "fedex_intl_economy" });
     expect(plan.summary).toBe(
-      "FedEx International Economy, 5 business days plus 2 for customs. Arrives Tue, Feb 16, 4 business days before you check in on Sat, Feb 20.",
+      "FedEx International Economy, 5 business days plus 2 for customs. Arrives Tue Feb 16, 4 business days before you check in on Sat Feb 20.",
     );
     expect(step(plan, "target")).toBe(
-      "Aim for Tue, Feb 16: 4 business days before you check in, 2 of them because customs can hold things up, so there is time to sort things out if it runs late.",
+      "Aim for Tue Feb 16: 4 business days before you check in, 2 of them because customs can hold things up, so there is time to sort things out if it runs late.",
     );
     expect(step(plan, "transit")).toBe(`FedEx International Economy takes 2${EN_DASH}5 business days. This plan allows 5. That is an estimate, not a promise.`);
     expect(step(plan, "padding")).toBe("Add 2 business days for customs.");
@@ -277,9 +277,9 @@ describe("around the holidays, in words", () => {
     expect(dates(plan)).toEqual(["2026-12-29", "2026-12-23", "2026-12-28"]);
     expect(step(plan, "target")).toBe("UPS delivers that day, so that is the day to aim for.");
     expect(step(plan, "count_back")).toBe(
-      "Counting back 2 business days from Tue, Dec 29 gives Thu, Dec 24. That skips Christmas Day, when UPS is closed. UPS doesn't pick up on Christmas Eve, so ship by Wed, Dec 23 instead.",
+      "Counting back 2 business days from Tue Dec 29 gives Thu Dec 24. That skips Christmas Day, when UPS is closed. UPS doesn't pick up on Christmas Eve, so ship by Wed Dec 23 instead.",
     );
-    expect(plan.summary).toBe("UPS Next Day Air, 1 business day plus 1 for peak season. Arrives Tue, Dec 29, the day you check in.");
+    expect(plan.summary).toBe("UPS Next Day Air, 1 business day plus 1 for peak season. Arrives Tue Dec 29, the day you check in.");
   });
 
   it("the day after Thanksgiving: FedEx closes early, so ship before the holiday", () => {
@@ -288,7 +288,7 @@ describe("around the holidays, in words", () => {
     expect(plan.targetDeliveryDate).toBe("2026-12-02");
     expect(plan.shipByDate).toBe("2026-11-24");
     expect(step(plan, "count_back")).toBe(
-      "Counting back 4 business days from Wed, Dec 2 gives Wed, Nov 25. That skips Thanksgiving, when FedEx is closed. FedEx closes early on the day before Thanksgiving, so ship by Tue, Nov 24 instead.",
+      "Counting back 4 business days from Wed Dec 2 gives Wed Nov 25. That skips Thanksgiving, when FedEx is closed. FedEx closes early on the day before Thanksgiving, so ship by Tue Nov 24 instead.",
     );
   });
 
@@ -297,13 +297,13 @@ describe("around the holidays, in words", () => {
     // 1 day + 2 peak back from Mon Jan 4: Dec 30, Dec 29, Dec 28 (Dec 31 air only, Jan 1 closed).
     expect(dates(ground)).toEqual(["2027-01-04", "2026-12-28", "2026-12-30"]);
     expect(step(ground, "count_back")).toBe(
-      "Counting back 3 business days from Mon, Jan 4 gives Mon, Dec 28. That skips New Year's Eve and New Year's Day, when UPS isn't moving ground parcels.",
+      "Counting back 3 business days from Mon Jan 4 gives Mon Dec 28. That skips New Year's Eve and New Year's Day, when UPS isn't moving ground parcels.",
     );
     const air = shipByPlan({ destination: "vacation_rental", arrivalDate: "2027-01-04", service: "ups_next_day_air" });
     // 1 day + 1 peak: Dec 31 counts for air, Dec 30.
     expect(dates(air)).toEqual(["2027-01-04", "2026-12-30", "2026-12-31"]);
     expect(step(air, "count_back")).toBe(
-      "Counting back 2 business days from Mon, Jan 4 gives Wed, Dec 30. That skips New Year's Day, when UPS is closed.",
+      "Counting back 2 business days from Mon Jan 4 gives Wed Dec 30. That skips New Year's Day, when UPS is closed.",
     );
   });
 
@@ -311,7 +311,7 @@ describe("around the holidays, in words", () => {
     const plan = shipByPlan({ destination: "hotel", arrivalDate: "2027-01-06", service: "usps_priority_mail", zone: 5 });
     expect(dates(plan)).toEqual(["2027-01-04", "2026-12-29", "2027-01-02"]);
     expect(step(plan, "count_back")).toBe(
-      "Counting back 4 delivery days from Mon, Jan 4 gives Tue, Dec 29. That skips New Year's Day, when USPS is closed.",
+      "Counting back 4 delivery days from Mon Jan 4 gives Tue Dec 29. That skips New Year's Day, when USPS is closed.",
     );
     expect(step(plan, "transit")).toBe(`USPS Priority Mail takes 2${EN_DASH}3 delivery days. This plan allows 3.`);
     expect(codes(plan)).toEqual(["peak_season", "ask_property_first"]);
@@ -347,9 +347,9 @@ describe("around the holidays, in words", () => {
   it("Independence Day 2027 falls on a Sunday: USPS skips Monday July 5", () => {
     const plan = shipByPlan({ destination: "vacation_rental", arrivalDate: "2027-07-04", service: "usps_priority_mail", zone: 5 });
     expect(plan.targetDeliveryDate).toBe("2027-07-06");
-    expect(step(plan, "target")).toBe("The first delivery day on or after that is Tue, Jul 6.");
+    expect(step(plan, "target")).toBe("The first delivery day on or after that is Tue Jul 6.");
     expect(step(plan, "count_back")).toBe(
-      "Counting back 3 delivery days from Tue, Jul 6 gives Thu, Jul 1. That skips the Independence Day holiday, when USPS is closed.",
+      "Counting back 3 delivery days from Tue Jul 6 gives Thu Jul 1. That skips the Independence Day holiday, when USPS is closed.",
     );
     // USPS has published 2027, so nothing is projected.
     expect(codes(plan)).not.toContain("calendar_projected");
@@ -402,11 +402,11 @@ describe("the carriers' own last days to ship for Christmas", () => {
     // The arithmetic alone gives Fri Dec 18 for a Wed Dec 23 delivery.
     expect(plan.targetDeliveryDate).toBe("2026-12-23");
     expect(plan.shipByDate).toBe("2026-12-17");
-    expect(step(plan, "count_back")).toBe("Counting back 4 delivery days from Wed, Dec 23 gives Fri, Dec 18.");
+    expect(step(plan, "count_back")).toBe("Counting back 4 delivery days from Wed Dec 23 gives Fri Dec 18.");
     expect(step(plan, "carrier_cutoff")).toBe(
-      "USPS itself says Thu, Dec 17 is the last day to ship this way for Christmas, so that is the date to go by.",
+      "USPS itself says Thu Dec 17 is the last day to ship this way for Christmas, so that is the date to go by.",
     );
-    expect(plan.headline).toBe("Ship by Thu, Dec 17 so it arrives Wed, Dec 23");
+    expect(plan.headline).toBe("Ship by Thu Dec 17 so it arrives Wed Dec 23");
   });
 
   it("uses the Alaska and Hawaii date when the box is going offshore", () => {
@@ -461,15 +461,15 @@ describe("what the property confirmed replaces the usual rules", () => {
     expect(tight.earliestAcceptableDate).toBe("2027-03-16");
     expect(tight.shipByDate).toBe(addDays(usual.shipByDate, 1));
     expect(step(tight, "window")).toBe("The hotel said it can hold a box for 1 day, so it should arrive Mar 16.");
-    expect(step(tight, "target")).toBe("Aim for Tue, Mar 16, the first delivery day inside that window.");
+    expect(step(tight, "target")).toBe("Aim for Tue Mar 16, the first delivery day inside that window.");
   });
 
   it("no hold at all means delivery on arrival day", () => {
     const plan = shipByPlan({ destination: "hotel", arrivalDate: "2027-03-16", service: "ups_ground", zone: 4, property: { confirmed: true, holdDays: 0 } });
     expect(plan.targetDeliveryDate).toBe("2027-03-16");
-    expect(step(plan, "window")).toBe("The hotel said it can't hold a box before you check in, so it should arrive on Tue, Mar 16, the day you check in.");
-    expect(step(plan, "target")).toBe("Aim for Tue, Mar 16, the day you check in.");
-    expect(plan.summary).toBe("UPS Ground, 3 business days. Arrives Tue, Mar 16, the day you check in.");
+    expect(step(plan, "window")).toBe("The hotel said it can't hold a box before you check in, so it should arrive on Tue Mar 16, the day you check in.");
+    expect(step(plan, "target")).toBe("Aim for Tue Mar 16, the day you check in.");
+    expect(plan.summary).toBe("UPS Ground, 3 business days. Arrives Tue Mar 16, the day you check in.");
     // The cutting-it-close date is never earlier than the safe date.
     expect(plan.latestRiskyDate).toBe(plan.shipByDate);
     expect(plan.cuttingItClose).toBeNull();
@@ -480,11 +480,11 @@ describe("what the property confirmed replaces the usual rules", () => {
     // Arrival on a Sunday and the hotel will not hold anything early.
     const plan = shipByPlan({ destination: "hotel", arrivalDate: "2027-03-14", service: "ups_ground", zone: 4, property: { confirmed: true, holdDays: 0 } });
     expect(plan.targetDeliveryDate).toBe("2027-03-11");
-    expect(step(plan, "target")).toBe("No delivery day falls inside that window. The closest one before it is Thu, Mar 11.");
+    expect(step(plan, "target")).toBe("No delivery day falls inside that window. The closest one before it is Thu Mar 11.");
     expect(plan.warnings[0]).toEqual({
       code: "no_delivery_day_in_window",
       level: "caution",
-      text: "No delivery day falls inside the days the hotel will hold a box. Ask the front desk whether Thu, Mar 11 is all right, or use a pickup point.",
+      text: "No delivery day falls inside the days the hotel will hold a box. Ask the front desk whether Thu Mar 11 is all right, or use a pickup point.",
     });
   });
 
@@ -653,7 +653,7 @@ describe("today", () => {
     expect(plan.warnings[0]).toEqual({
       code: "ship_by_passed",
       level: "alert",
-      text: "The safe day to send this by FedEx Ground was Tue, Dec 8. FedEx 2Day still works if you ship by Mon, Dec 14.",
+      text: "The safe day to send this by FedEx Ground was Tue Dec 8. FedEx 2Day still works if you ship by Mon Dec 14.",
     });
     // The dates themselves do not move because today moved.
     expect(dates(plan)).toEqual(dates(shipByPlan(base)));
@@ -668,7 +668,7 @@ describe("today", () => {
       service: "ups_next_day_air", serviceName: "UPS Next Day Air", shipByDate: "2026-11-25", targetDeliveryDate: "2026-11-30",
     });
     expect(plan.warnings[0].text).toBe(
-      "The safe day to send this by FedEx Standard Overnight was Tue, Nov 24. UPS Next Day Air still works if you ship by Wed, Nov 25.",
+      "The safe day to send this by FedEx Standard Overnight was Tue Nov 24. UPS Next Day Air still works if you ship by Wed Nov 25.",
     );
   });
 
@@ -685,7 +685,7 @@ describe("today", () => {
     expect(plan.latestRiskyDate).toBe("2026-12-21");
     expect(plan.fasterOption).toBeNull();
     expect(plan.warnings[0].text).toBe(
-      "The safe day to send this by UPS Next Day Air was Fri, Dec 18. Sent by Mon, Dec 21, it can still make it if nothing goes wrong.",
+      "The safe day to send this by UPS Next Day Air was Fri Dec 18. Sent by Mon Dec 21, it can still make it if nothing goes wrong.",
     );
   });
 
@@ -693,7 +693,7 @@ describe("today", () => {
     const plan = shipByPlan({ destination: "hotel", arrivalDate: "2026-11-30", service: "ups_ground", today: "2026-11-29" });
     expect(plan.fasterOption).toBeNull();
     expect(plan.warnings[0].text).toBe(
-      "The safe day to send this by UPS Ground was Tue, Nov 17. Nothing gets it to the hotel in time now. Send it to a pickup point near where you're staying, or buy it there.",
+      "The safe day to send this by UPS Ground was Tue Nov 17. Nothing gets it to the hotel in time now. Send it to a pickup point near where you're staying, or buy it there.",
     );
   });
 
@@ -763,7 +763,7 @@ describe("warnings for where it is going", () => {
     expect(plan.targetDeliveryDate).toBe("2027-06-10");
     expect(plan.earliestAcceptableDate).toBe("2027-06-09");
     expect(step(plan, "window")).toBe(`Amazon Lockers keep a package for 3 days, then send it back. To leave room, it should arrive Jun 9${EN_DASH}10.`);
-    expect(step(plan, "target")).toBe("Aim for Thu, Jun 10, the day you arrive.");
+    expect(step(plan, "target")).toBe("Aim for Thu Jun 10, the day you arrive.");
     expect(plan.warnings.find((w) => w.code === "amazon_orders_only")?.text).toBe(
       "Only Amazon orders can go to an Amazon Locker. Choose it as the delivery address when you order.",
     );
@@ -802,7 +802,7 @@ describe("warnings for where it is going", () => {
     expect(storm.shipByDate).toBe("2027-03-09");
     expect(storm.transit).toMatchObject({ weatherDays: 1, paddingDays: 1 });
     expect(step(storm, "padding")).toBe("Add 1 business day for bad weather.");
-    expect(storm.summary).toBe("UPS Ground, 3 business days plus 1 for bad weather. Arrives Mon, Mar 15, 2 business days before you check in on Wed, Mar 17.");
+    expect(storm.summary).toBe("UPS Ground, 3 business days plus 1 for bad weather. Arrives Mon Mar 15, 2 business days before you check in on Wed Mar 17.");
   });
 });
 
@@ -872,10 +872,10 @@ describe("each speed, and what to store", () => {
   it("marks the speeds that are already too late", () => {
     const options = shipByOptions({ destination: "hotel", arrivalDate: "2026-12-19", today: "2026-12-14" }, "fedex");
     expect(options.map((option) => [option.line, option.stillPossible])).toEqual([
-      ["FedEx Ground: ship by Tue, Dec 8", false],
-      ["FedEx Express Saver: ship by Fri, Dec 11", false],
-      ["FedEx 2Day: ship by Mon, Dec 14", true],
-      ["FedEx Standard Overnight: ship by Tue, Dec 15", true],
+      ["FedEx Ground: ship by Tue Dec 8", false],
+      ["FedEx Express Saver: ship by Fri Dec 11", false],
+      ["FedEx 2Day: ship by Mon Dec 14", true],
+      ["FedEx Standard Overnight: ship by Tue Dec 15", true],
     ]);
   });
 
@@ -970,11 +970,11 @@ describe("the way home", () => {
       serviceName: "UPS 2nd Day Air",
       shipOnDate: "2027-03-19",
       arrivesByDate: "2027-03-23",
-      headline: "Send it home on Fri, Mar 19. Expect it by Tue, Mar 23",
+      headline: "Send it home on Fri Mar 19. Expect it by Tue Mar 23",
       steps: [
-        { key: "ship_on", text: "You check out on Fri, Mar 19, and UPS collects that day." },
+        { key: "ship_on", text: "You check out on Fri Mar 19, and UPS collects that day." },
         { key: "transit", text: "UPS 2nd Day Air takes about 2 business days." },
-        { key: "arrives", text: "Counting forward from Fri, Mar 19, it should be home by Tue, Mar 23." },
+        { key: "arrives", text: "Counting forward from Fri Mar 19, it should be home by Tue Mar 23." },
       ],
     });
   });
@@ -986,9 +986,9 @@ describe("the way home", () => {
     // Dec 29, 30, then Dec 31 (air only) and Jan 1 (closed) are skipped: Jan 4, 5, 6, 7, 8.
     expect(plan.arrivesByDate).toBe("2027-01-08");
     expect(plan.steps.map((s) => s.text)).toEqual([
-      "You check out on Sat, Dec 26. The first day UPS collects after that is Mon, Dec 28, so leave the box labeled and ready.",
+      "You check out on Sat Dec 26. The first day UPS collects after that is Mon Dec 28, so leave the box labeled and ready.",
       "UPS Ground takes about 5 business days, plus 2 for peak season.",
-      "Counting forward from Mon, Dec 28, it should be home by Fri, Jan 8.",
+      "Counting forward from Mon Dec 28, it should be home by Fri Jan 8.",
     ]);
   });
 
@@ -996,7 +996,7 @@ describe("the way home", () => {
     const plan = returnPlan({ checkoutDate: "2026-12-24", service: "ups_ground", zone: 2 });
     expect(plan.shipOnDate).toBe("2026-12-28");
     expect(plan.steps[0].text).toBe(
-      "You check out on Thu, Dec 24 (Christmas Eve). The first day UPS collects after that is Mon, Dec 28, so leave the box labeled and ready.",
+      "You check out on Thu Dec 24 (Christmas Eve). The first day UPS collects after that is Mon Dec 28, so leave the box labeled and ready.",
     );
   });
 

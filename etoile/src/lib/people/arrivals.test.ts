@@ -180,7 +180,7 @@ describe("where rows come from", () => {
       flight: null,
     });
     expect(board.arrivals.summary).toBe("3 arriving Saturday · 3 have rides · 0 need a ride");
-    expect(board.arrivals.text).toBe("Arriving Sat, Dec 19 by road\nAbout 3:00 PM  The Okafors (3), driving from Tampa");
+    expect(board.arrivals.text).toBe("Arriving Sat Dec 19 by road\nAbout 3:00 PM  The Okafors (3), driving from Tampa");
   });
 
   it("leaves out people who said no, and drops the row when nobody on it is coming", () => {
@@ -318,7 +318,7 @@ describe("rides", () => {
     expect(board.arrivals.days[0].groups[0].runs).toEqual([run]);
     expect(board.arrivals.text).toBe(
       [
-        "Arriving Sat, Dec 19 at MCO",
+        "Arriving Sat Dec 19 at MCO",
         "2:20 PM  Ruth and Dale (2), DL 1420 from MSP, own car",
         "3:55 PM  The Portland Hartleys (2), AS 772 from PDX, needs a ride",
         "4:10 PM  The Seattle Hartleys (4), AS 1054 from SEA, Rob is driving",
@@ -459,8 +459,8 @@ describe("statuses, the day and 'now'", () => {
 
   it("groups by day and place, marks today and what is past, and never counts a cancelled row", () => {
     expect(board.arrivals.days.map((day) => [day.date, day.label, day.isToday, day.hereCount])).toEqual([
-      ["2026-12-19", "Sat, Dec 19", true, 1],
-      ["2026-12-20", "Sun, Dec 20", false, 0],
+      ["2026-12-19", "Sat Dec 19", true, 1],
+      ["2026-12-20", "Sun Dec 20", false, 0],
     ]);
     expect(board.arrivals.days[0].groups[0].place.label).toBe("Orlando station");
     expect(board.arrivals.rows.map((row) => row.past)).toEqual([true, true, false, false]);
@@ -488,7 +488,7 @@ describe("awkward plans", () => {
     const home = makeBooking(plan.id, "flight", { tripType: "one_way", segments: [seg("QF 11", "SYD", "2027-01-20T09:50", "LAX", "2027-01-20T06:10")] }, { personIds: [h.people[0].id] });
     const board = resolveArrivals(makePlanData({ plan, parties: [h.party], people: h.people, bookings: [flight, home] }), noon);
     expect(board.arrivals.rows[0]).toMatchObject({ localDate: "2027-01-12", timeText: "8:15 AM", who: "Lydia" });
-    expect(board.arrivals.days[0].label).toBe("Tue, Jan 12");
+    expect(board.arrivals.days[0].label).toBe("Tue Jan 12");
     // The flight home leaves Sydney on the 20th (and lands in Los Angeles earlier the same calendar day).
     expect(board.departures.rows[0]).toMatchObject({ localDate: "2027-01-20", timeText: "9:50 AM", otherEnd: "LAX" });
   });

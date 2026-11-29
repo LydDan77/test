@@ -103,7 +103,7 @@ describe("the list", () => {
       ["D14", "alert", "Renew the passport."],
       ["D14", "alert", "Confirm the dog sitter."],
       ["D11", "caution", "Dana has not replied."],
-      ["D5", "caution", "Order the groceries for Tue, Mar 2."],
+      ["D5", "caution", "Order the groceries for Tue Mar 2."],
     ]);
     expect(briefing.sections[1].items.slice(4).every((item) => item.severity === "info")).toBe(true);
     expect(briefing.sections[0].showFirst).toBe(7);
@@ -332,7 +332,7 @@ describe("muting a kind for a plan", () => {
     const signals: PlanSignals = { weatherAlerts: [{ key: "orlando", label: "Orlando", role: "destination", airport: null, tz: ET, dates: { from: "2027-03-02", to: "2027-03-06" }, result: answered({ coverage: "covered", alerts: [alert, watch] }, NOW) }] };
     const mute: BriefingStateInput = { itemKey: muteKey(data.plan.id, "weather"), state: "dismissed", bucket: "mute" };
     const weather = all(build([{ data, signals }], [mute])).filter((item) => item.category === "weather");
-    expect(weather.map((item) => [item.severity, item.headline])).toEqual([["alert", "Hurricane Warning in Orlando until 5:00 AM Wed, Mar 3 (NWS)."]]);
+    expect(weather.map((item) => [item.severity, item.headline])).toEqual([["alert", "Hurricane Warning in Orlando until 5:00 AM Wed Mar 3 (NWS)."]]);
     // Without the mute, the watch is there as well.
     expect(all(build([{ data, signals }])).filter((item) => item.category === "weather")).toHaveLength(2);
   });
@@ -356,7 +356,7 @@ describe("one item per fact", () => {
     expect(both.map((item) => item.ruleId)).toEqual(["W6"]);
     // With no official alert, the forecast speaks for itself.
     const alone = all(build([{ data, signals: { forecasts: [forecast] } }])).filter((item) => item.category === "weather" && item.ruleId !== "W7");
-    expect(alone.map((item) => [item.ruleId, item.headline])).toEqual([["W5", "Forecast: heavy snow in Orlando on Tue, Mar 2, the day you arrive (6 in)."]]);
+    expect(alone.map((item) => [item.ruleId, item.headline])).toEqual([["W5", "Forecast: heavy snow in Orlando on Tue Mar 2, the day you arrive (6 in)."]]);
   });
 });
 
@@ -368,7 +368,7 @@ describe("all clear", () => {
     expect(briefing.allClear).toEqual({
       headline: "All clear",
       detail: "Nothing needs you right now.",
-      next: { text: "Next look: holidays and closures where you are going, on Sun, Jul 11.", on: "2027-07-11", planId: expect.any(String) },
+      next: { text: "Next look: holidays and closures where you are going, on Sun Jul 11.", on: "2027-07-11", planId: expect.any(String) },
     });
   });
 
@@ -431,7 +431,7 @@ describe("sources that could not answer", () => {
     // The one thing said about the airports is that their status is unknown.
     expect(all(briefing).filter((item) => item.category === "airport" && item.confidence === "official").map((item) => item.ruleId)).toEqual(["A7"]);
     // The plan's own deadlines are all still there.
-    expect(all(briefing).map((item) => item.headline)).toEqual(expect.arrayContaining(["Find the car.", "Renew the passport.", "Confirm the dog sitter.", "Dana has not replied.", "Order the groceries for Tue, Mar 2."]));
+    expect(all(briefing).map((item) => item.headline)).toEqual(expect.arrayContaining(["Find the car.", "Renew the passport.", "Confirm the dog sitter.", "Dana has not replied.", "Order the groceries for Tue Mar 2."]));
     expect(briefing.counts.needsYou).toBe(1);
   });
 

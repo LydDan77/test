@@ -53,7 +53,7 @@ describe("sendAheadDefaultsFromStay", () => {
       originPostalCode: known.originPostalCode, destinationPostalCode: known.destinationPostalCode,
       property: known.property, international: known.international ?? false,
     });
-    expect(plan.headline).toBe("Ship by Fri, Dec 11 so it arrives Mon, Dec 21");
+    expect(plan.headline).toBe("Ship by Fri Dec 11 so it arrives Mon Dec 21");
     const label = labelBlock({ destination: known.destination!, recipientName: "Lydia Hartley", arrivalDate: known.arrivalDate, place: known.place });
     expect(label.lines).toEqual(["Lydia Hartley", "12 Lakeside Ln", "Windermere, FL 34786"]);
   });

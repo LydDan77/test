@@ -35,9 +35,9 @@ export function dateAtTimeText(date: string, time: string): string {
   return `${dateText(date)} at ${clockText(time)}`;
 }
 
-/** "Sat, Dec 19 – Sun, Dec 27": both ends with their weekday, an en dash between. */
+/** "Sat Dec 19 to Sun Dec 27": both ends with their weekday, the word "to" between. */
 export function dateSpanText(start: string, end: string): string {
-  return `${dateText(start)} ${EN_DASH} ${dateText(end)}`;
+  return `${dateText(start)} to ${dateText(end)}`;
 }
 
 /** "6:30 PM – 7:30 PM". */

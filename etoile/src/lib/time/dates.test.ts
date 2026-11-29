@@ -18,6 +18,7 @@ import {
   previousBusinessDay,
   toLocalDate,
   weekday,
+  weekdayName,
 } from "./dates";
 import { EN_DASH } from "./symbols";
 
@@ -141,10 +142,26 @@ describe("business days", () => {
 describe("formatDate", () => {
   it("writes dates the same way everywhere", () => {
     expect(formatDate("2026-12-19")).toBe("Dec 19");
-    expect(formatDate("2026-12-19", { weekday: true })).toBe("Sat, Dec 19");
+    expect(formatDate("2026-12-19", { weekday: true })).toBe("Sat Dec 19");
     expect(formatDate("2026-12-19", { year: true })).toBe("Dec 19, 2026");
     expect(formatDate("2026-12-19", { weekday: "long", month: "long", year: true })).toBe("Saturday, December 19, 2026");
     expect(formatDate("2026-05-03", { month: "long" })).toBe("May 3");
+  });
+
+  it("writes the weekday with no comma: Sat Dec 19 (decision 3, finding D22)", () => {
+    expect(formatDate("2026-12-21", { weekday: true })).toBe("Mon Dec 21");
+    expect(formatDate("2026-12-19", { weekday: true, year: true })).toBe("Sat Dec 19, 2026");
+    for (let day = 1; day <= 28; day += 1) {
+      const text = formatDate(`2027-02-${String(day).padStart(2, "0")}`, { weekday: true });
+      expect(text).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) Feb \d{1,2}$/);
+    }
+    // Only the spelled-out day keeps its comma: that is how a letter writes it.
+    expect(formatDate("2026-12-19", { weekday: "long" })).toBe("Saturday, Dec 19");
+  });
+
+  it("names a weekday by itself, for a date block", () => {
+    expect(weekdayName("2026-12-19")).toBe("Sat");
+    expect(weekdayName("2026-12-21", "long")).toBe("Monday");
   });
 });
 
@@ -168,14 +185,23 @@ describe("formatDateRange", () => {
   it("collapses a single day", () => {
     expect(formatDateRange("2026-12-19", "2026-12-19")).toBe("Dec 19");
     expect(formatDateRange("2026-12-19")).toBe("Dec 19");
-    expect(formatDateRange("2026-12-19", null, { year: "always", weekday: true })).toBe("Sat, Dec 19, 2026");
+    expect(formatDateRange("2026-12-19", null, { year: "always", weekday: true })).toBe("Sat Dec 19, 2026");
   });
 
   it("adds the year, weekdays or long months on request", () => {
     expect(formatDateRange("2026-12-19", "2026-12-26", { year: "always" })).toBe("Dec 19–26, 2026");
     expect(formatDateRange("2026-11-28", "2026-12-02", { year: "always" })).toBe("Nov 28 – Dec 2, 2026");
-    expect(formatDateRange("2026-12-19", "2026-12-26", { weekday: true })).toBe("Sat, Dec 19 – Sat, Dec 26");
+    expect(formatDateRange("2026-12-19", "2026-12-26", { weekday: true })).toBe("Sat Dec 19 to Sat Dec 26");
     expect(formatDateRange("2026-12-19", "2026-12-26", { month: "long" })).toBe("December 19–26");
+  });
+
+  it("joins two days that carry their weekday with a word, never a dash", () => {
+    expect(formatDateRange("2027-01-28", "2027-01-31", { weekday: true })).toBe("Thu Jan 28 to Sun Jan 31");
+    expect(formatDateRange("2026-11-28", "2026-12-02", { weekday: true })).toBe("Sat Nov 28 to Wed Dec 2");
+    expect(formatDateRange("2026-12-30", "2027-01-02", { weekday: true })).toBe("Wed Dec 30, 2026 to Sat Jan 2, 2027");
+    expect(formatDateRange("2026-12-19", "2026-12-26", { weekday: true })).not.toContain(EN_DASH);
+    // Without weekdays a range is still "Dec 21–29".
+    expect(formatDateRange("2026-12-21", "2026-12-29")).toBe("Dec 21–29");
   });
 
   it("swaps a backwards range", () => {

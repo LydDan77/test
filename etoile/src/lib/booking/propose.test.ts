@@ -49,12 +49,12 @@ describe("flights", () => {
   it("fills in the route, the dates and who is flying, each with its reason", () => {
     const portland = proposals[0];
     expect(portland.query).toMatchObject({ originIata: "PDX", destinationIata: "MCO", departDate: "2026-12-19", returnDate: "2026-12-27", tripType: "round_trip", cabin: "economy", adults: 2, children: 0, infants: 0 });
-    expect(portland.summary).toBe("PDX to MCO · Sat, Dec 19 – Sun, Dec 27 · 2 adults · Economy");
+    expect(portland.summary).toBe("PDX to MCO · Sat Dec 19 to Sun Dec 27 · 2 adults · Economy");
     expect(portland.fields.map((f) => [f.key, f.label, f.display, f.because])).toEqual([
       ["from", "Flying from", "Portland International Airport (PDX)", "where the Portland Hartleys set out from"],
       ["to", "Flying to", "Orlando International Airport (MCO)", "where the flights already booked land"],
-      ["depart", "Leaving", "Sat, Dec 19", "the day you check in"],
-      ["return", "Coming back", "Sun, Dec 27", "the day you check out"],
+      ["depart", "Leaving", "Sat Dec 19", "the day you check in"],
+      ["return", "Coming back", "Sun Dec 27", "the day you check out"],
       ["travelers", "Who's flying", "2 adults", "everyone in the Portland Hartleys"],
       ["cabin", "Cabin", "Economy", undefined],
     ]);
@@ -167,8 +167,8 @@ describe("stay", () => {
     const [stay] = proposeSearch("lodging", contextFor(data));
     expect(stay.query).toMatchObject({ lodgingType: "rental", checkInDate: "2026-12-19", checkOutDate: "2026-12-27", adults: 7, children: 2, infants: 0, childAges: [9, 5], rooms: 1 });
     expect(stay.query.place?.name).toBe("Orlando");
-    expect(stay.summary).toBe("Orlando, FL · Sat, Dec 19 – Sun, Dec 27 · 7 adults, 2 children · A whole home");
-    expect(fieldOf(stay, "checkIn")).toMatchObject({ display: "Sat, Dec 19", because: "the night you arrive" });
+    expect(stay.summary).toBe("Orlando, FL · Sat Dec 19 to Sun Dec 27 · 7 adults, 2 children · A whole home");
+    expect(fieldOf(stay, "checkIn")).toMatchObject({ display: "Sat Dec 19", because: "the night you arrive" });
     expect(fieldOf(stay, "checkOut").because).toBe("the day you fly home");
     expect(fieldOf(stay, "guests")).toMatchObject({ display: "7 adults, 2 children", because: "everyone who's coming" });
     expect(fieldOf(stay, "type")).toMatchObject({ display: "A whole home", because: "9 of you fit best under one roof" });
@@ -252,11 +252,11 @@ describe("car", () => {
     expect(car.query.pickupPlace).toEqual(AIRPORTS.MCO);
     expect(car.query.returnPlace).toBeUndefined();
     expect(fieldOf(car, "pickupPlace")).toMatchObject({ label: "Pick up at", value: "MCO", display: "Orlando International Airport (MCO)", because: "where you land" });
-    expect(fieldOf(car, "pickup")).toMatchObject({ label: "Pick-up time", value: "2026-12-19T17:00", display: "Sat, Dec 19, 5:00 PM", because: "about 45 minutes after you land at 4:10 PM" });
+    expect(fieldOf(car, "pickup")).toMatchObject({ label: "Pick-up time", value: "2026-12-19T17:00", display: "Sat Dec 19, 5:00 PM", because: "about 45 minutes after you land at 4:10 PM" });
   });
 
   it("returns it two and a half hours before the flight home", () => {
-    expect(fieldOf(car, "return")).toMatchObject({ display: "Sun, Dec 27, 8:00 AM", because: "2 hours 30 minutes before your 10:30 AM flight" });
+    expect(fieldOf(car, "return")).toMatchObject({ display: "Sun Dec 27, 8:00 AM", because: "2 hours 30 minutes before your 10:30 AM flight" });
     expect(fieldOf(car, "returnPlace")).toMatchObject({ display: "Orlando International Airport (MCO)", because: "where your flight home leaves from" });
   });
 
@@ -264,7 +264,7 @@ describe("car", () => {
     expect(fieldOf(car, "seats")).toMatchObject({ display: "4 seats", because: "4 of you: 2 adults, 2 children" });
     expect(fieldOf(car, "childSeats")).toMatchObject({ display: "1 child seat", because: "children 7 and under" });
     expect(car.personIds).toEqual(["p-lydia", "p-mark", "p-theo", "p-mae"]);
-    expect(car.summary).toBe("Orlando International Airport (MCO) · Sat, Dec 19, 5:00 PM – Sun, Dec 27, 8:00 AM · 4 seats");
+    expect(car.summary).toBe("Orlando International Airport (MCO) · Sat Dec 19, 5:00 PM – Sun Dec 27, 8:00 AM · 4 seats");
     expect(car.missing).toEqual([]);
     expect(car.status).toBe("open");
   });
@@ -274,7 +274,7 @@ describe("car", () => {
     const [bare] = proposeSearch("car", contextFor(data));
     expect(bare.query).toMatchObject({ pickupDate: "2026-12-19", returnDate: "2026-12-27", seats: 9 });
     expect(bare.query.pickupTime).toBeUndefined();
-    expect(fieldOf(bare, "pickup")).toMatchObject({ display: "Sat, Dec 19", because: "the day the plan starts" });
+    expect(fieldOf(bare, "pickup")).toMatchObject({ display: "Sat Dec 19", because: "the day the plan starts" });
     expect(bare.missing).toEqual(["Add your flight and we'll time the pick-up to your landing."]);
     expect(bare.notes).toEqual(["9 people need a minivan or a large SUV, or two cars."]);
   });
@@ -311,12 +311,12 @@ describe("rides", () => {
     expect(seattle.fields.map((f) => [f.label, f.display, f.because])).toEqual([
       ["Pick up at", "Orlando International Airport (MCO)", "where AS 1054 lands"],
       ["Going to", "Lakeside House", "where you're staying"],
-      ["Pick-up time", "Sat, Dec 19, 4:40 PM", "30 minutes after you land"],
+      ["Pick-up time", "Sat Dec 19, 4:40 PM", "30 minutes after you land"],
       ["Riders", "4 people", "the Seattle Hartleys on AS 1054"],
       ["Bags", "4 bags", "what they told you"],
       ["Child seat", "Needed", "a child 7 or under is riding"],
     ]);
-    expect(seattle.summary).toBe("Orlando International Airport (MCO) to Lakeside House · Sat, Dec 19, 4:40 PM · 4 riders");
+    expect(seattle.summary).toBe("Orlando International Airport (MCO) to Lakeside House · Sat Dec 19, 4:40 PM · 4 riders");
   });
 
   it("reads a landing a guest typed in themselves", () => {
@@ -343,7 +343,7 @@ describe("rides", () => {
       "Both take reservations up to 90 days ahead, so you can reserve this ride now.",
     ]);
     const early = proposeSearch("ride", contextFor(hartley(), { now: new Date("2026-08-01T12:00:00Z") }));
-    expect(early[1].notes[1]).toBe("Both take reservations up to 90 days ahead. You can reserve this ride from Sun, Sep 20.");
+    expect(early[1].notes[1]).toBe("Both take reservations up to 90 days ahead. You can reserve this ride from Sun Sep 20.");
   });
 
   it("marks a landing as covered when a driver, a car or a booked ride has it", () => {
@@ -418,21 +418,21 @@ describe("food", () => {
       ["What", "Dinner delivered", undefined],
       ["Cuisine or restaurant", "Not set yet", undefined],
       ["Deliver to", "Lakeside House", "where you're staying"],
-      ["Deliver at", "Sat, Dec 19, 6:30 PM – 7:30 PM", "you land at 4:10 PM, so you should be in by about 6:30 PM"],
+      ["Deliver at", "Sat Dec 19, 6:30 PM – 7:30 PM", "you land at 4:10 PM, so you should be in by about 6:30 PM"],
       ["How many", "9 people", "9 of you: 7 adults, 2 children"],
       ["Dietary needs", "1 vegetarian, 1 nut allergy", "from people's replies"],
     ]);
-    expect(dinner.summary).toBe("Dinner delivered · Lakeside House · Sat, Dec 19, 6:30 PM – 7:30 PM · 9 people");
+    expect(dinner.summary).toBe("Dinner delivered · Lakeside House · Sat Dec 19, 6:30 PM – 7:30 PM · 9 people");
     expect(dinner.missing).toEqual([]);
   });
 
   it("notes each provider's ordering window", () => {
     expect(food[0].notes).toEqual([
-      "Uber Eats takes orders 7 days ahead. Ordering opens Sat, Dec 12.",
-      "DoorDash takes orders 4 days ahead. Ordering opens Tue, Dec 15.",
-      "Grubhub takes orders 4 days ahead. Ordering opens Tue, Dec 15.",
+      "Uber Eats takes orders 7 days ahead. Ordering opens Sat Dec 12.",
+      "DoorDash takes orders 4 days ahead. Ordering opens Tue Dec 15.",
+      "Grubhub takes orders 4 days ahead. Ordering opens Tue Dec 15.",
     ]);
-    expect(food[1].notes).toEqual(["Instacart takes orders 5 days ahead. Ordering opens Mon, Dec 14."]);
+    expect(food[1].notes).toEqual(["Instacart takes orders 5 days ahead. Ordering opens Mon Dec 14."]);
     const close = proposeSearch("meal", contextFor(hartley(), { now: new Date("2026-12-16T15:00:00Z") }));
     expect(close[0].notes).toEqual([
       "Uber Eats takes orders 7 days ahead, so you can order now.",
@@ -508,7 +508,7 @@ describe("food", () => {
     expect(orderWindowNote("instacart", undefined, "2026-11-27")).toBe("Instacart takes orders 5 days ahead.");
     // The day the window opens counts as open.
     expect(orderWindowNote("doordash", "2026-12-19", "2026-12-15")).toBe("DoorDash takes orders 4 days ahead, so you can order now.");
-    expect(orderWindowNote("doordash", "2026-12-19", "2026-12-14")).toBe("DoorDash takes orders 4 days ahead. Ordering opens Tue, Dec 15.");
+    expect(orderWindowNote("doordash", "2026-12-19", "2026-12-14")).toBe("DoorDash takes orders 4 days ahead. Ordering opens Tue Dec 15.");
   });
 });
 
@@ -539,7 +539,7 @@ describe("reviseProposal", () => {
   it("rebuilds the lines from the changed search and drops the reason for what the person changed", () => {
     const revised = reviseProposal(car, { pickupTime: "17:30" });
     expect(revised.query.pickupTime).toBe("17:30");
-    expect(fieldOf(revised, "pickup")).toEqual({ key: "pickup", label: "Pick-up time", value: "2026-12-19T17:30", display: "Sat, Dec 19, 5:30 PM" });
+    expect(fieldOf(revised, "pickup")).toEqual({ key: "pickup", label: "Pick-up time", value: "2026-12-19T17:30", display: "Sat Dec 19, 5:30 PM" });
     expect(fieldOf(revised, "return").because).toBe("2 hours 30 minutes before your 10:30 AM flight");
     expect(revised.summary).toContain("5:30 PM");
   });
@@ -562,7 +562,7 @@ describe("reviseProposal", () => {
     const [flight] = proposeSearch("flight", contextFor(hartley()));
     const oneWay = reviseProposal(flight, { tripType: "one_way" });
     expect(fieldOf(oneWay, "return")).toEqual({ key: "return", label: "Coming back", value: null, display: "One way, no flight back" });
-    expect(oneWay.summary).toBe("PDX to MCO · Sat, Dec 19, one way · 2 adults · Economy");
+    expect(oneWay.summary).toBe("PDX to MCO · Sat Dec 19, one way · 2 adults · Economy");
   });
 });
 

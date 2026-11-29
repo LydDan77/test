@@ -63,7 +63,7 @@ export function Checkbox({ label, sub, error, className, ...rest }: InputRest & 
   return (
     <div className={className}>
       {box}
-      <p id={errorId} className="flex items-start gap-2 text-15 text-ink">
+      <p id={errorId} role="alert" data-field-error="" className="flex items-start gap-2 text-15 text-ink">
         <CircleAlert className="mt-px size-5 flex-none" strokeWidth={2} aria-hidden="true" />
         <span>{error}</span>
       </p>

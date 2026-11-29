@@ -370,17 +370,36 @@ describe("a plan made close to its dates starts with nothing overdue", () => {
     const trip = { template: "trip" as const, origin: chicago, destination: lisbon, startDate: "2027-03-20", endDate: "2027-03-27" };
     const due = (today?: string) => Object.fromEntries(seededTasksFor(trip, today).map((task) => [task.ruleKey, task.dueDate]));
     expect(due()).toMatchObject({ "template:passport": "2027-01-19", "template:tell-bank": "2027-03-13" });
-    expect(due("2027-02-18")).toMatchObject({ "template:passport": "2027-02-18", "template:tell-bank": "2027-03-13", "template:offline-maps": "2027-03-19" });
+    // Two days' grace (decision 4, finding D6): a plan a minute old never says "Due today".
+    expect(due("2027-02-18")).toMatchObject({ "template:passport": "2027-02-20", "template:tell-bank": "2027-03-13", "template:offline-maps": "2027-03-19" });
     // Made months ahead, the usual dates stand.
     expect(due("2026-11-01")).toEqual(due());
     // A family plan made ten days out.
     const family = seededTasksFor({ template: "family_event", startDate: "2026-12-19", endDate: "2026-12-27" }, "2026-12-09");
     expect(family.map((task) => [task.title, task.dueDate])).toEqual([
-      ["Ask about dietary needs", "2026-12-09"],
+      ["Ask about dietary needs", "2026-12-11"],
       ["Arrange airport pickups", "2026-12-12"],
       ["Confirm who cooks what", "2026-12-12"],
       ["Hold the mail", "2026-12-16"],
     ]);
+  });
+
+  it("gives every starting to-do at least two days, and never dates a getting-ready one after the first day", () => {
+    // The reviewer's plan: work travel made on Sat Nov 28 for Dec 10 to 12. "Confirm approval"
+    // (two weeks before) would have been due Nov 26, and read "Due today" when clamped to today.
+    const work = { template: "work" as const, workMode: "travel" as const, startDate: "2026-12-10", endDate: "2026-12-12" };
+    const due = (plan: Parameters<typeof seededTasksFor>[0], today: string) => Object.fromEntries(seededTasksFor(plan, today).map((task) => [task.ruleKey, task.dueDate]));
+    expect(due(work, "2026-11-28")).toEqual({ "template:approval": "2026-11-30", "template:project-code": "2026-12-03", "template:submit-expenses": "2026-12-19" });
+    for (const today of ["2026-11-28", "2026-12-01", "2026-12-07"]) {
+      for (const date of Object.values(due(work, today))) expect(date! >= "2026-11-30" || date! > today).toBe(true);
+    }
+    // Made the day before it starts: by the first day, not two days into the trip.
+    expect(due(work, "2026-12-09")).toMatchObject({ "template:approval": "2026-12-10", "template:project-code": "2026-12-10" });
+    // Made on the first day itself: that day.
+    expect(due(work, "2026-12-10")).toMatchObject({ "template:approval": "2026-12-10", "template:submit-expenses": "2026-12-19" });
+    // Dates moved onto days that have already begun: the getting-ready to-dos keep their plain
+    // dates (things left drops them: their moment has passed), never a day during the trip.
+    expect(due(work, "2026-12-11")).toMatchObject({ "template:approval": "2026-11-26", "template:project-code": "2026-12-03" });
   });
 
   it("never sets a reply deadline that has already passed", () => {

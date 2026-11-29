@@ -34,7 +34,7 @@ describe("shipByPlanFromDetails", () => {
     const plan = shipByPlanFromDetails(stored)!;
     expect([plan.shipByDate, plan.targetDeliveryDate, plan.latestRiskyDate]).toEqual([stored.shipByDate, stored.targetDeliveryDate, stored.latestRiskyDate]);
     expect([plan.shipByDate, plan.targetDeliveryDate, plan.latestRiskyDate]).toEqual(["2026-12-10", "2026-12-21", "2026-12-15"]);
-    expect(plan.headline).toBe("Ship by Thu, Dec 10 so it arrives Mon, Dec 21");
+    expect(plan.headline).toBe("Ship by Thu Dec 10 so it arrives Mon Dec 21");
     expect(plan).toEqual(shipByPlan(question));
   });
 

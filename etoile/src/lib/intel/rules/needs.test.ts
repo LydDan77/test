@@ -106,17 +106,17 @@ describe("the next look", () => {
 
   it("is the next date something new will be looked at", () => {
     // 23 days out: the holiday road day comes into view at 30 days (already past), the forecast at 15 days.
-    expect(look(orlando(), "2026-11-26T18:00:00Z")).toMatchObject({ on: "2026-12-04", text: "Next look: the forecast for your dates, on Fri, Dec 4." });
+    expect(look(orlando(), "2026-11-26T18:00:00Z")).toMatchObject({ on: "2026-12-04", text: "Next look: the forecast for your dates, on Fri Dec 4." });
     expect(look(orlando(), "2026-12-05T18:00:00Z")).toMatchObject({ on: "2026-12-12" });
-    expect(look(orlando(), "2026-12-13T18:00:00Z")?.text).toBe("Next look: check-in and airport status for UA 1722, on Fri, Dec 18.");
+    expect(look(orlando(), "2026-12-13T18:00:00Z")?.text).toBe("Next look: check-in and airport status for UA 1722, on Fri Dec 18.");
   });
 
   it("includes the plan's own dates: an order window, a reply deadline", () => {
     const plan = makePlan({ destination: ORLANDO, startDate: "2027-03-20", endDate: "2027-03-24", replyDeadline: "2027-02-27" });
     const party = makeParty(plan.id, "Guests");
     const guest = makePerson(party, "Dana", { rsvpStatus: "invited" });
-    expect(look(makePlanData({ plan, parties: [party], people: [guest] }), "2027-01-10T18:00:00Z")).toMatchObject({ on: "2027-02-18", text: "Next look: holidays and closures where you are going, on Thu, Feb 18." });
-    expect(look(makePlanData({ plan, parties: [party], people: [guest] }), "2027-02-19T18:00:00Z")).toMatchObject({ on: "2027-02-24", text: "Next look: who has replied, on Wed, Feb 24." });
+    expect(look(makePlanData({ plan, parties: [party], people: [guest] }), "2027-01-10T18:00:00Z")).toMatchObject({ on: "2027-02-18", text: "Next look: holidays and closures where you are going, on Thu Feb 18." });
+    expect(look(makePlanData({ plan, parties: [party], people: [guest] }), "2027-02-19T18:00:00Z")).toMatchObject({ on: "2027-02-24", text: "Next look: who has replied, on Wed Feb 24." });
   });
 
   it("is null when nothing dated is ahead", () => {

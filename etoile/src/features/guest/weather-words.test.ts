@@ -17,7 +17,7 @@ describe("forecastWords", () => {
   it("says the usual high and low, names a rainy day, and packs for it", () => {
     const words = forecastWords([day("2026-12-19", 74, 55), day("2026-12-20", 76, 57), day("2026-12-21", 71, 52, "rain", 80)], "imperial");
     expect(words).toEqual({
-      line: "Highs around 74°, lows around 55°. Rain is likely on Mon, Dec 21.",
+      line: "Highs around 74°, lows around 55°. Rain is likely on Mon Dec 21.",
       pack: "Pack short sleeves for the day, a layer for the evenings and a rain jacket or an umbrella.",
     });
   });
@@ -34,7 +34,7 @@ describe("forecastWords", () => {
   });
 
   it("says snow when it is going to snow, and nothing when the days have no numbers", () => {
-    expect(forecastWords([day("2026-01-10", 28, 15, "snow", 80, 3)], "imperial")?.line).toContain("Snow is likely on Sat, Jan 10.");
+    expect(forecastWords([day("2026-01-10", 28, 15, "snow", 80, 3)], "imperial")?.line).toContain("Snow is likely on Sat Jan 10.");
     expect(forecastWords([{ ...day("2026-01-10", 0, 0), high: null, low: null }], "imperial")).toBeNull();
     expect(forecastWords([], "imperial")).toBeNull();
   });

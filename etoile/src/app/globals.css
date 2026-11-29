@@ -438,6 +438,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A flow's step line (<Steps>, ui/flow): the row is a container that knows the room its names
+   need (--steps-need). A name that is not the current step's gives up its room when the row has
+   less than that: no limit when it fits, no width at all when it does not. */
+@utility step-name-fit {
+  max-width: calc(clamp(0px, 100cqw - var(--steps-need, 0px), 1px) * 9999);
+}
+
 /* ================================================================== 3. the page */
 @layer base {
   html {
@@ -449,9 +456,9 @@
        near the foot is scrolled clear of it instead of staying underneath. */
     scroll-padding-bottom: calc(108px + env(safe-area-inset-bottom));
   }
-  /* Beside the rail nothing covers the foot, unless a flow has pinned its button there. */
+  /* Beside the rail nothing covers the foot, unless a flow or a tool has pinned its button there. */
   @media (min-width: 960px) {
-    html:not([data-bare]) {
+    html:not([data-bare], [data-aside]) {
       scroll-padding-bottom: 24px;
     }
   }
@@ -541,6 +548,22 @@ html:has([data-screen="bare"]) :is([data-shell-nav], [data-shell-skip]),
 html[data-bare] :is([data-shell-nav], [data-shell-skip]) {
   display: none;
 }
+/* On a phone the tab bar also steps aside for a list tool (<Standalone list />: Schedule,
+   Who's coming, Money) and, from the first frame, for any address under a trip. From 960 wide
+   those keep the rail: only a guided step (above) stands without it. */
+@media (max-width: 959px) {
+  html:has([data-screen="aside"]) :is([data-shell-nav], [data-shell-skip]),
+  html[data-aside] :is([data-shell-nav], [data-shell-skip]),
+  [data-shell-nav][data-under-trip] {
+    display: none;
+  }
+}
+/* The framework's own announcer of page changes reads the tab's name before the new page has
+   set it, so it names the page just left, or nothing. <PageFocus> (src/components/shell) puts
+   the keyboard on the new page's heading instead, which is read out once, by one name. */
+next-route-announcer {
+  display: none !important;
+}
 /* Your sky paints the whole page night, not only its 430px column (<Standalone night />). */
 html:has([data-screen-night]),
 html:has([data-screen-night]) body,
@@ -584,5 +607,15 @@ html[data-night] body {
     background: Highlight;
     color: HighlightText;
     outline: 1px solid Highlight;
+  }
+  /* …and every word inside it: a helper line keeps its own quiet colour otherwise, which the
+     highlight may swallow ("Handed to the carrier" under "On its way"). */
+  :where([aria-current="step"], [aria-current="page"], [aria-selected="true"], [aria-pressed="true"]) * {
+    color: HighlightText;
+  }
+  /* A flow's pinned button stands on a fade of the page's colour, which this mode removes: the
+     rows scrolling under it would show through around the button. Give it the page itself. */
+  [data-flow-action] {
+    background: Canvas;
   }
 }
