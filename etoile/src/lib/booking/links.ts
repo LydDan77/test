@@ -44,7 +44,7 @@ import type {
   StayQuery,
   TravelMode,
 } from "./types";
-import { addressText, localParts } from "./wording";
+import { addressText, localParts, placeLabel } from "./wording";
 
 type Builder<Q> = (query: Q, env: LinkEnv) => BuiltLink;
 
@@ -82,6 +82,12 @@ function peopleOf(ctx: BookingContext, ids: readonly string[]): Person[] {
   return ctx.data.people.filter((person) => ids.includes(person.id));
 }
 
+/** "Chicago Midway International Airport (MDW)" for a code, when the airport table knows it. */
+function airportLabelOf(ctx: BookingContext, iata: string): string | undefined {
+  const place = ctx.airport?.(iata);
+  return place ? placeLabel({ ...place, kind: "airport", iata }) : undefined;
+}
+
 /**
  * The search a booking row stands for: what the plan would propose, with everything the row
  * already says laid over it. Null for a kind with no hand-off (send ahead).
@@ -93,7 +99,9 @@ export function proposalForBooking(booking: Booking, ctx: BookingContext): Propo
       const proposals = proposeSearch("flight", ctx);
       const base = [...proposals].sort((a, b) => overlap(b.personIds, booking.personIds) - overlap(a.personIds, booking.personIds))[0];
       const covered = peopleOf(ctx, booking.personIds);
-      const count = covered.length > 0 ? headCount(covered) : null;
+      // The seats the plan's own search carries for people not named yet stay on the booking's.
+      const unnamed = Math.max(0, base.query.adults + base.query.children + base.query.infants - base.personIds.length);
+      const count = covered.length > 0 ? headCount(covered, base.personIds.length > 0 ? unnamed : 0) : null;
       const changes: Partial<FlightQuery> = defined({ tripType: details.tripType, cabin: details.cabin });
       // A saved search always carries counts (one adult by default). Only counts that say more
       // than that default are taken as the person's own choice.
@@ -105,6 +113,9 @@ export function proposalForBooking(booking: Booking, ctx: BookingContext): Propo
           defined({
             originIata: search.originIata,
             destinationIata: search.destinationIata,
+            // An airport she chose is written like the ones the plan found: by name, with its code.
+            originLabel: search.originIata ? airportLabelOf(ctx, search.originIata) : undefined,
+            destinationLabel: search.destinationIata ? airportLabelOf(ctx, search.destinationIata) : undefined,
             departDate: search.departDate,
             returnDate: search.returnDate,
             legs: search.legs,
@@ -132,7 +143,8 @@ export function proposalForBooking(booking: Booking, ctx: BookingContext): Propo
     case "lodging": {
       const base = proposeSearch("lodging", ctx)[0];
       const covered = peopleOf(ctx, booking.personIds);
-      const count = covered.length > 0 ? headCount(covered) : null;
+      const unnamed = Math.max(0, base.query.adults + base.query.children + base.query.infants - base.personIds.length);
+      const count = covered.length > 0 ? headCount(covered, base.personIds.length > 0 ? unnamed : 0) : null;
       const changes: Partial<StayQuery> = defined({
         lodgingType: details.lodgingType,
         place: details.place,

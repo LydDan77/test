@@ -23,8 +23,10 @@ import {
   mainArrival,
   mainDeparture,
   organizerParty,
+  plannedForWords,
   stayOf,
   TIMINGS,
+  unnamedPeople,
   type AirportRun,
 } from "./context";
 import { fieldsForQuery, summaryForQuery, type Reasons } from "./fields";
@@ -251,7 +253,7 @@ function proposeFlights(ctx: BookingContext): FlightProposal[] {
   if (groups.length === 0) {
     // Everyone drives, takes the train or is already there. Still answer, so a screen has
     // something true to show.
-    const count = headCount(comingPeople(data), plan.expectedPeople);
+    const count = headCount(comingPeople(data), unnamedPeople(data));
     return [
       build<FlightQuery>({
         key: "flight:nobody",
@@ -276,11 +278,16 @@ function proposeFlights(ctx: BookingContext): FlightProposal[] {
     ];
   }
   const several = groups.length > 1;
+  // The people she planned for and has not named yet fly with her: her own group's search
+  // carries their seats (finding P1). With no group of her own, the first one does.
+  const unnamed = unnamedPeople(data);
+  const hers = groups.find((group) => organizer !== undefined && group.parties.some((party) => party.id === organizer.partyId)) ?? groups[0];
   const proposals = groups.map((group) => {
     const open = group.people.filter((person) => !coveredBy(person));
     const everyoneCovered = group.people.length > 0 && open.length === 0;
     const flying = everyoneCovered ? group.people : open;
-    const count = headCount(flying, group.people.length === 0 ? plan.expectedPeople : 0);
+    const extra = group === hers && !everyoneCovered ? unnamed : 0;
+    const count = headCount(flying, extra);
     const names = listOf(group.parties.map((party) => inSentence(party.name)));
     const words = groupWords(group, organizer);
 
@@ -310,7 +317,16 @@ function proposeFlights(ctx: BookingContext): FlightProposal[] {
     const notes: string[] = [];
     if (!count.agesKnown) notes.push("Airlines ask each child's age. Add the ages under Who's coming and we'll fill them in.");
 
-    const whoBecause = flying.length === 0 ? "the number you gave when you made the plan" : several && names ? words.who : open.length < group.people.length && !everyoneCovered ? "everyone who isn't booked yet" : "everyone who's coming";
+    const whoBecause =
+      flying.length === 0
+        ? "the number you gave when you made the plan"
+        : extra > 0
+          ? plannedForWords(data)
+          : several && names
+            ? words.who
+            : open.length < group.people.length && !everyoneCovered
+              ? "everyone who isn't booked yet"
+              : "everyone who's coming";
     const covering = everyoneCovered ? [...new Set(group.people.map((person) => coveredBy(person)?.title).filter(Boolean))] : [];
 
     return build<FlightQuery>({
@@ -336,15 +352,18 @@ function proposeFlights(ctx: BookingContext): FlightProposal[] {
 
 // --- stay -----------------------------------------------------------------------------------------
 
-function roomsFor(ctx: BookingContext, type: LodgingType, people: Person[], fallbackAdults: number): { rooms: number; because?: string } {
+/** `unnamed`: the people planned for and not named yet, each an adult (see unnamedPeople). */
+function roomsFor(ctx: BookingContext, type: LodgingType, people: Person[], unnamed: number): { rooms: number; because?: string } {
   if (type === "rental" || type === "family_home") return { rooms: 1, because: "one place for everyone" };
   const adultsOf = (list: Person[]) => list.filter((person) => person.ageGroup === "adult").length;
-  if (people.length === 0) return { rooms: Math.max(1, Math.ceil(fallbackAdults / 2)), because: "two adults to a room" };
-  if (ctx.data.plan.template === "work") return { rooms: Math.max(1, adultsOf(people)), because: "a room each" };
+  if (ctx.data.plan.template === "work") return { rooms: Math.max(1, adultsOf(people) + unnamed), because: "a room each" };
   const byParty = new Map<string, Person[]>();
   for (const person of people) byParty.set(person.partyId, [...(byParty.get(person.partyId) ?? []), person]);
-  const rooms = [...byParty.values()].reduce((sum, list) => sum + Math.max(1, Math.ceil(adultsOf(list) / 2)), 0);
-  return { rooms, because: byParty.size > 1 ? "two adults to a room, household by household" : "two adults to a room" };
+  // With one household (or nobody named yet) the unnamed share its rooms; with several they are
+  // roomed two by two beside them.
+  if (byParty.size <= 1) return { rooms: Math.max(1, Math.ceil((adultsOf(people) + unnamed) / 2)), because: "two adults to a room" };
+  const rooms = [...byParty.values()].reduce((sum, list) => sum + Math.max(1, Math.ceil(adultsOf(list) / 2)), 0) + Math.ceil(unnamed / 2);
+  return { rooms, because: "two adults to a room, household by household" };
 }
 
 function proposeStay(ctx: BookingContext): StayProposal[] {
@@ -352,7 +371,8 @@ function proposeStay(ctx: BookingContext): StayProposal[] {
   const plan = data.plan;
   const runs = airportRuns(ctx);
   const coming = comingPeople(data);
-  const count = headCount(coming, plan.expectedPeople);
+  const unnamed = unnamedPeople(data);
+  const count = headCount(coming, unnamed);
   const stay = stayOf(data);
 
   const firstLanding = runs.find((run) => run.direction === "arrival");
@@ -373,7 +393,7 @@ function proposeStay(ctx: BookingContext): StayProposal[] {
       : count.total >= 5
         ? `${count.total} of you fit best under one roof`
         : "a hotel suits a small group";
-  const rooms = roomsFor(ctx, type, coming, count.adults);
+  const rooms = roomsFor(ctx, type, coming, unnamed);
 
   const query: StayQuery = {
     kind: "lodging",
@@ -409,7 +429,7 @@ function proposeStay(ctx: BookingContext): StayProposal[] {
         : lastLeaving
           ? "the day you fly home"
           : "the day the plan ends",
-      guests: coming.length > 0 ? "everyone who's coming" : "the number you gave when you made the plan",
+      guests: coming.length === 0 ? "the number you gave when you made the plan" : unnamed > 0 ? plannedForWords(data) : "everyone who's coming",
       type: typeBecause,
       rooms: rooms.because,
     },
@@ -467,8 +487,20 @@ function proposeCar(ctx: BookingContext): CarProposal[] {
   const onLanding = coming.filter((person) => meets.includes(person.id));
   const household = data.parties.length > 1 && !eachAlone ? coming.filter((person) => person.partyId === organizerParty(data)?.id) : [];
   const riders = onLanding.length > 0 ? onLanding : household.length > 0 ? household : coming;
-  const count = headCount(riders, plan.expectedPeople);
-  const ridersBecause = onLanding.length > 0 && onLanding.length < coming.length ? "everyone landing with you" : household.length > 0 && onLanding.length === 0 ? "your household" : coming.length > 0 ? "everyone who's coming" : "the number you gave when you made the plan";
+  // The people she planned for and has not named yet ride with her.
+  const withHer = riders.length === 0 || riders.some((person) => person.role === "organizer");
+  const unnamed = withHer ? unnamedPeople(data) : 0;
+  const count = headCount(riders, unnamed);
+  const ridersBecause =
+    coming.length === 0
+      ? "the number you gave when you made the plan"
+      : unnamed > 0
+        ? plannedForWords(data)
+        : onLanding.length > 0 && onLanding.length < coming.length
+          ? "everyone landing with you"
+          : household.length > 0 && onLanding.length === 0
+            ? "your household"
+            : "everyone who's coming";
 
   const query: CarQuery = {
     kind: "car",
@@ -586,7 +618,7 @@ function proposeRides(ctx: BookingContext): RideProposal[] {
 
   if (runs.length === 0) {
     const airport = destinationAirport(ctx, runs);
-    const count = headCount(coming, plan.expectedPeople);
+    const count = headCount(coming, unnamedPeople(data));
     const query: RideQuery = {
       kind: "ride",
       rideType: "rideshare",
@@ -619,9 +651,11 @@ function proposeRides(ctx: BookingContext): RideProposal[] {
   const proposals = runs.map((run) => {
     const landing = run.direction === "arrival";
     const people = coming.filter((person) => run.personIds.includes(person.id));
-    const count = headCount(people, 0);
-    const passengers = people.length > 0 ? people.length : run.personIds.length;
     const yours = !organizer || run.personIds.length === 0 || run.personIds.includes(organizer.id);
+    // The people she planned for and has not named yet land with her.
+    const unnamed = yours ? unnamedPeople(data) : 0;
+    const count = headCount(people, unnamed);
+    const passengers = (people.length > 0 ? people.length : run.personIds.length) + unnamed;
     const who = run.partyName ? inSentence(run.partyName) : undefined;
     const flight = run.flight ?? "the flight";
 
@@ -764,7 +798,8 @@ function proposeFood(ctx: BookingContext): FoodProposal[] {
   const stay = stayOf(data);
   const place = stay?.details.place;
   const coming = comingPeople(data);
-  const count = headCount(coming, plan.expectedPeople);
+  const unnamed = unnamedPeople(data);
+  const count = headCount(coming, unnamed);
   const window = arrivalEveningWindow(ctx, landing);
   const tz = place?.tz ?? plan.destination?.tz ?? plan.tz;
   const today = localDateOf(ctx.now, tz);
@@ -816,7 +851,7 @@ function proposeFood(ctx: BookingContext): FoodProposal[] {
       reasons: {
         deliverTo: "where you're staying",
         when: window.because,
-        headcount: coming.length === 0 ? "the number you gave when you made the plan" : count.children + count.infants > 0 ? groupText(count) : "everyone who's coming",
+        headcount: coming.length === 0 ? "the number you gave when you made the plan" : unnamed > 0 ? plannedForWords(data) : count.children + count.infants > 0 ? groupText(count) : "everyone who's coming",
         dietary: "from people's replies",
         note: "hotels hold deliveries at the front desk",
       },

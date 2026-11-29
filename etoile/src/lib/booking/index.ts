@@ -39,5 +39,5 @@ export { actByFor } from "./act-by";
 export type { ActByDates, ActByLevel, ActByOptions, ShipByLookup } from "./act-by";
 export { holidayDatesPhrase, holidayPeriodTouching, holidayPeriodsForYear, planHolidayPeriod } from "./holiday-periods";
 export type { HolidayPeriod } from "./holiday-periods";
-export { TIMINGS, airportRuns, headCount, headCountText, groupText, dietarySummary, comingPeople, flightJourneys, stayOf, stayPlace } from "./context";
+export { TIMINGS, airportRuns, headCount, headCountText, groupText, dietarySummary, comingPeople, flightJourneys, stayOf, stayPlace, unnamedPeople, plannedForWords } from "./context";
 export type { AirportRun, HeadCount } from "./context";

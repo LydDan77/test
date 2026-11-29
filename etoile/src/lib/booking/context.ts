@@ -59,15 +59,25 @@ export type HeadCount = {
 };
 
 /**
- * Counts by traveler type. With no people on the plan yet, `fallbackTotal` (the number given
- * when the plan was made) are all counted as adults.
+ * How many people the plan was made for beyond the ones on its list: she said "6, counting
+ * me" and has named only herself, so five are not named yet. They count for seats, beds and
+ * dinner all the same (finding P1).
  */
-export function headCount(people: readonly Person[], fallbackTotal = 0): HeadCount {
-  if (people.length === 0) {
-    const total = Math.max(0, fallbackTotal);
-    return { total, adults: total, children: 0, infants: 0, childAges: [], agesKnown: true, needChildSeat: 0 };
-  }
-  const adults = people.filter((p) => p.ageGroup === "adult").length;
+export function unnamedPeople(data: Pick<PlanData, "plan" | "people">): number {
+  return Math.max(0, (data.plan.expectedPeople ?? 0) - data.people.length);
+}
+
+/**
+ * Counts by traveler type. `unnamed` is how many more people there are than the ones given:
+ * the ones she planned for and has not named yet (unnamedPeople). Nothing is known about them,
+ * so each counts as an adult.
+ *
+ *   headCount(comingPeople(data), unnamedPeople(data))   // everyone the plan is for
+ *   headCount(peopleOnThisFlight)                        // only these
+ */
+export function headCount(people: readonly Person[], unnamed = 0): HeadCount {
+  const extra = Math.max(0, Math.floor(unnamed) || 0);
+  const adults = people.filter((p) => p.ageGroup === "adult").length + extra;
   const kids = people.filter((p) => p.ageGroup !== "adult");
   const children = kids.filter((p) => p.ageGroup === "child").length;
   const infants = kids.length - children;
@@ -78,7 +88,13 @@ export function headCount(people: readonly Person[], fallbackTotal = 0): HeadCou
   const needChildSeat = kids.filter(
     (p) => p.ageGroup === "infant" || (typeof p.childAge === "number" && p.childAge <= TIMINGS.childSeatMaxAge),
   ).length;
-  return { total: people.length, adults, children, infants, childAges, agesKnown, needChildSeat };
+  return { total: people.length + extra, adults, children, infants, childAges, agesKnown, needChildSeat };
+}
+
+/** "you planned for 6: 5 not named yet": why a count is larger than the list of names. */
+export function plannedForWords(data: Pick<PlanData, "plan" | "people">): string {
+  const unnamed = unnamedPeople(data);
+  return `you planned for ${data.plan.expectedPeople}: ${unnamed} not named yet`;
 }
 
 /** "7 adults, 2 children", "1 adult", "2 adults, 1 child, 1 infant". */
