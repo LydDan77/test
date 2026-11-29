@@ -109,17 +109,26 @@ test("a new plan: paste the stay's confirmation, plan groceries for arrival nigh
   await expect(page.getByRole("list", { name: "Step 2 of 3" })).toContainText("What you need");
   const look = page.getByRole("region", { name: "Here’s what we’ll look for" });
   await expect(look.getByText("4 nights")).toBeVisible();
-  await expect(look.getByText("Hotel rooms")).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Booking\.com:/ })).toHaveAttribute("href", new RegExp(`checkin=${start}&checkout=${end}`));
+  // The plan was made for six with one name on its list: the search and the sellers' links
+  // carry six, and the screen says why (finding P1).
+  await expect(look.getByText("6 people")).toBeVisible();
+  await expect(look.getByText("You planned for 6: 5 not named yet")).toBeVisible();
+  await expect(look.getByText("One house for everyone")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Vrbo:/ })).toHaveAttribute("href", new RegExp(`startDate=${start}&endDate=${end}&adults=6`));
+  await expect(page.getByRole("link", { name: /^Booking\.com:/ })).toHaveAttribute("href", new RegExp(`checkin=${start}&checkout=${end}&group_adults=6`));
+  // The card says what booking does, and promises no count.
+  await expect(page.getByRole("link", { name: "This lights the stay’s star." })).toBeVisible();
 
-  // What matters can be changed: one house for everyone puts whole homes first.
+  // What matters can be changed: hotel rooms puts the hotel sites first.
   await page.getByRole("button", { name: "Change what matters" }).click();
   const sheet = page.getByRole("dialog").filter({ hasText: "What kind of place?" });
-  await sheet.getByText("One house for everyone", { exact: true }).click();
-  await sheet.getByRole("button", { name: "Save this" }).click();
+  await sheet.getByRole("group").getByText("Hotel rooms", { exact: true }).click();
+  // The sheet's button says what it does, and a quiet word says it was saved.
+  await sheet.getByRole("button", { name: "Use this kind" }).click();
   await expect(sheet).toBeHidden();
-  await expect(look.getByText("One house for everyone")).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Vrbo:/ })).toHaveAttribute("href", new RegExp(`startDate=${start}&endDate=${end}`));
+  await expect(page.getByRole("status").filter({ hasText: "Saved. The search is up to date." })).toBeVisible();
+  await expect(look.getByText("Hotel rooms")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Booking\.com:/ })).toHaveAttribute("href", new RegExp(`checkin=${start}&checkout=${end}&group_adults=6`));
 
   // Already booked: paste the confirmation, check what was read, add how to get in, save.
   await page.getByRole("link", { name: "Paste confirmation" }).click();
@@ -145,7 +154,10 @@ test("a new plan: paste the stay's confirmation, plan groceries for arrival nigh
   await page.getByRole("button", { name: "Save the booking" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Your place to stay is booked." })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Your place to stay is booked." })).toBeVisible();
+  // The star is seen coming on, once, with the count said now that it is known; the way back
+  // tells the trip which star to bloom. No toast repeats the title.
+  await expect(page.getByRole("link", { name: /^The stay’s star is lit\. \d+ things left\.$/ })).toHaveAttribute("href", `${plan}?lit=stay`);
+  await expect(page.getByRole("status").filter({ hasText: "Your place to stay is booked." })).toHaveCount(0);
   await expect(page.getByRole("list", { name: /^Step/ })).toHaveCount(0);
   await expect(page.getByText(ADDRESS)).toBeVisible();
   await expect(page.getByText(`${written(start)}, 4:00 PM`)).toBeVisible();
@@ -156,7 +168,7 @@ test("a new plan: paste the stay's confirmation, plan groceries for arrival nigh
   // --- Food: the nights of the trip, arrival night first.
   await open(page, `${plan}/food`);
   await expect(page.getByRole("heading", { level: 1, name: "Which night are you planning?" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Step 1 of 3" })).toContainText("Which night");
+  await expect(page.getByRole("list", { name: "Step 1 of 3" })).toContainText("Night");
   const nights = page.getByRole("list", { name: "The nights of your trip" });
   await expect(nights.getByRole("listitem")).toHaveCount(4);
   await expect(nights.getByRole("listitem").first()).toContainText("Arrival night");
@@ -165,19 +177,25 @@ test("a new plan: paste the stay's confirmation, plan groceries for arrival nigh
 
   // The choices, and the stay's address offered as where deliveries go.
   await expect(page.getByRole("heading", { level: 1, name: "What’s for dinner on arrival night?" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Step 2 of 3" })).toContainText("Where from");
+  await expect(page.getByRole("list", { name: "Step 2 of 3" })).toContainText("From where");
   await expect(page.getByText(`Deliveries go to Lakefront Family House: ${ADDRESS}.`)).toBeVisible();
   for (const choice of ["A meal delivered", "Groceries delivered", "A table booked", "We’re cooking", "Someone’s bringing it"]) {
     await expect(page.getByRole("region", { name: "Where from" }).getByText(choice, { exact: true })).toBeVisible();
   }
 
-  // Groceries: planned in one tap, going to the stay, waiting for the order window.
-  await page.getByRole("button", { name: /^Groceries delivered/ }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Ready to order groceries for arrival night." })).toBeVisible();
+  // Groceries: looking at them adds nothing to the trip (finding F34). One screen says what
+  // would be planned, and one button plans it.
+  await page.getByRole("link", { name: /^Groceries delivered/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Plan groceries for arrival night?" })).toBeVisible();
+  await expect(page).toHaveURL(/\/food\?night=\d{4}-\d{2}-\d{2}&choose=groceries$/);
+  await expect(page.getByRole("region", { name: "Here’s what we’d plan" }).getByText("Lakefront Family House", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Plan the groceries" }).click();
+  // Going to the stay, waiting for the order window: it is planned, not "ready to order".
+  await expect(page.getByRole("heading", { level: 1, name: "Groceries for arrival night are planned." })).toBeVisible();
   await expect(page).toHaveURL(/\/food\?for=b-/);
   await expect(look.getByText("Lakefront Family House", { exact: true })).toBeVisible();
   await expect(look.getByText(ADDRESS)).toBeVisible();
-  await expect(look.getByText(/^Ordering\s+opens\s+\w{3},\s+\w{3}\s+\d+\.\s+We’ll\s+remind\s+you\s+in\s+Heads\s+up\.$/)).toBeVisible();
+  await expect(look.getByText(/^Ordering\s+opens\s+\w{3}\s+\w{3}\s+\d+\.\s+Heads\s+up\s+will\s+say\s+when\.$/)).toBeVisible();
   await expect(page.getByRole("link", { name: /^Instacart:/ })).toHaveAttribute("target", "_blank");
   // What no delivery site takes in a link is there to copy.
   await expect(page.getByRole("button", { name: `Copy deliver to: ${ADDRESS}` })).toBeVisible();
@@ -185,7 +203,7 @@ test("a new plan: paste the stay's confirmation, plan groceries for arrival nigh
   // Back on the nights it waits as planned, and says when it can be ordered.
   await page.getByRole("link", { name: /^Back to/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Arrival night is planned." })).toBeVisible();
-  await expect(page.getByText(/^Ordering\s+opens\s+\w{3},\s+\w{3}\s+\d+\.\s+It\s+waits\s+as\s+planned\s+until\s+then,\s+and\s+we’ll\s+remind\s+you\s+in\s+Heads\s+up\.$/)).toBeVisible();
+  await expect(page.getByText(/^Ordering\s+opens\s+\w{3}\s+\w{3}\s+\d+\.\s+It\s+waits\s+as\s+planned\s+until\s+then,\s+and\s+Heads\s+up\s+will\s+say\s+when\.$/)).toBeVisible();
   await expect(nights.getByRole("listitem").first()).toContainText("Groceries (planned)");
 
   // A table for the second night: a short form, a mistake said under its field, then saved.
@@ -208,7 +226,9 @@ test("a new plan: paste the stay's confirmation, plan groceries for arrival nigh
   await page.getByRole("link", { name: /^Table at Luigi’s Trattoria/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Table at Luigi’s Trattoria" })).toBeVisible();
   await expect(page.getByText("7:30 PM, 1930 in 24-hour time")).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "Change what’s recorded" })).toBeVisible();
+  // The plan was made for six: the table is for six, though only one name is on the list yet.
+  await expect(page.getByRole("region", { name: "What’s booked" }).getByText("6 people", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Change the details" })).toBeVisible();
 
   // The trip agrees: Stay says what is booked, and Food says a meal is set.
   await page.goto(plan);
@@ -241,23 +261,40 @@ test("the example plan: the Stay tile says what is booked, and its screen shows 
   await expect(booked.getByText("8 nights")).toBeVisible();
   await expect(booked.getByText("All 9 of you")).toBeVisible();
   await expect(booked.getByText("Private: only you see this.")).toBeVisible();
-  for (const row of ["house", "check-in", "check-out", "getting in"]) {
-    await expect(booked.getByRole("link", { name: `Change ${row}` })).toHaveAttribute("href", /step=save&booking=/);
-  }
+  // One way to change it, not a pill on every row that all open the same form (finding D20), and one way to its own screen.
+  await expect(booked.getByRole("link", { name: /^Change / })).toHaveCount(1);
+  await expect(booked.getByRole("link", { name: "Change what’s booked" })).toHaveAttribute("href", /step=save&booking=/);
+  await expect(booked.getByRole("link", { name: "Confirmation, calendar and more" })).toHaveAttribute("href", /\/stay\/[a-z0-9]+$/);
+  // A list she opens every day carries no card promising a star.
+  await expect(page.getByText(/star is lit|lights the stay/)).toHaveCount(0);
   // Who sleeps where, room by room.
   const sleeps = page.getByRole("list", { name: "Who sleeps where" });
   await expect(sleeps.getByRole("listitem")).toHaveCount(4);
   await expect(sleeps).toContainText("Lake room. Lakeside house, 8 nights");
 
   // Change opens what is recorded, already filled in.
-  await booked.getByRole("link", { name: "Change house" }).click();
+  await booked.getByRole("link", { name: "Change what’s booked" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Change this booking." })).toBeVisible();
   await expect(page.getByLabel("Name of the place")).toHaveValue("Lakeside house");
   await expect(page.getByLabel(/^Getting in/)).toHaveValue(/Front door code/);
   await page.getByLabel("Check-out time").fill("11:30");
+  // Who sleeps here is asked on the stay's own form, and can be changed there (finding F10):
+  // Ruth and Walt are staying somewhere else after all.
+  const sleepers = page.getByRole("group", { name: "Who’s sleeping here?" });
+  await expect(sleepers.getByRole("checkbox")).toHaveCount(9);
+  await sleepers.getByRole("checkbox", { name: "Ruth Hartley" }).uncheck({ force: true });
+  await sleepers.getByRole("checkbox", { name: "Walt Hartley" }).uncheck({ force: true });
   await page.getByRole("button", { name: "Save the changes" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your place to stay is booked." })).toBeVisible();
+  // A change to something already booked is said quietly: no star is shown coming on again.
+  await expect(page.getByRole("status").filter({ hasText: "Your changes are saved." })).toBeVisible();
+  await expect(page.getByText(/star is lit/)).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Lakeside house" }).getByText("11:30 AM", { exact: false })).toBeVisible();
+  // The stay's own row, "Who sleeps where" and what is left all agree about it.
+  await expect(booked.getByText("All 9 of you")).toHaveCount(0);
+  await expect(booked.getByText("Chris, Dana, June, Lydia, Rob and 2 more")).toBeVisible();
+  await expect(sleeps.getByRole("listitem").filter({ hasText: "Ruth and Walt" })).toContainText("Nowhere to stay yet");
+  await expect(page.getByText(/^Ruth and Walt have nowhere to stay on the nights of /)).toBeVisible();
 
   // Food on the same plan: arrival night is already looked after, and every night is listed.
   await page.goto(`${href}/food`);

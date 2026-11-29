@@ -14,7 +14,7 @@ import { planFlightEnds } from "@/lib/people";
 import { airportPlace, airportPlaceByIata, hasScheduledService, nearestAirports, searchAirports } from "@/lib/places";
 import { calendarDayDifference, compareDates, zonedToUtc } from "@/lib/time";
 import type { AfterSave, AskSpec, FieldSpec, FlowContext, FlowModel, FlowTarget, FormSpec, FormValues, KindSpec, RowSpec } from "../types";
-import { bookedPrice, codeFields, datesNeedACheck, dayText, fieldsByKey, firstNamesOf, formatMoney, likelyPayer, localParts, paidByField, peopleChoices, placeValue, priceField, priceValues, readCode, readDate, readPaidBy, readPeople, readPlace, readPrice, upperFirst } from "./shared";
+import { bookedPrice, codeFields, costHint, datesNeedACheck, dayText, fieldsByKey, firstNamesOf, formatMoney, likelyPayer, localParts, paidByField, peopleChoices, placeValue, priceField, priceValues, readCode, readDate, readPaidBy, readPeople, readPlace, readPrice, upperFirst } from "./shared";
 
 const CABIN_WORDS: Record<Cabin, { title: string; sub?: string }> = {
   economy: { title: "Economy" },
@@ -88,7 +88,7 @@ function rows(target: FlowTarget, ctx: FlowContext): RowSpec[] {
       becauseIcon: "home",
       change: {
         title: they ? "Which airport are they leaving from?" : "Which airport are you leaving from?",
-        fields: [{ type: "airport", name: "from", label: "Airport", placeholder: "MSP" }],
+        fields: [{ type: "airport", name: "from", label: "Airport", placeholder: "City or code" }],
         values: { from: placeValue(query.originIata ? airportPlaceByIata(query.originIata) : null) },
       },
     },
@@ -101,7 +101,7 @@ function rows(target: FlowTarget, ctx: FlowContext): RowSpec[] {
       becauseIcon: "map-pin",
       change: {
         title: they ? "Which airport are they flying into?" : "Which airport are you flying into?",
-        fields: [{ type: "airport", name: "to", label: "Airport", placeholder: "MCO" }],
+        fields: [{ type: "airport", name: "to", label: "Airport", placeholder: "City or code" }],
         values: { to: placeValue(query.destinationIata ? airportPlaceByIata(query.destinationIata) : null) },
       },
     },
@@ -235,16 +235,24 @@ function ask(target: FlowTarget, ctx: FlowContext): AskSpec | null {
 
 // --- the save form ------------------------------------------------------------------------------
 
-const LEG_FIELDS: readonly FieldSpec[] = [
-  { type: "text", name: "flight", label: "Flight number", placeholder: "AS 1054", upper: true },
-  // One to a row: side by side on a phone the airport's name was cut to "Duluth Ir" (finding F23).
-  { type: "airport", name: "from", label: "From", placeholder: "SEA" },
-  { type: "airport", name: "to", label: "To", placeholder: "MCO" },
-  { type: "date", name: "departDate", label: "Leaves", half: true },
-  { type: "time", name: "departTime", label: "Leaves at", half: true },
-  { type: "date", name: "arriveDate", label: "Lands", half: true },
-  { type: "time", name: "arriveTime", label: "Lands at", half: true },
-];
+/**
+ * One flight's fields. An empty airport box says what to type, never an airport code that reads
+ * as an answer already given ("MCO" on a trip to Duluth: finding F18). The example is the
+ * trip's own place when it has one.
+ */
+function legFields(place: string | null): readonly FieldSpec[] {
+  const hint = place ? `City or code, like ${place}` : "City or code";
+  return [
+    { type: "text", name: "flight", label: "Flight number", placeholder: "AS 1054", upper: true },
+    // One to a row: side by side on a phone the airport's name was cut to "Duluth Ir" (finding F23).
+    { type: "airport", name: "from", label: "From", placeholder: "City or code" },
+    { type: "airport", name: "to", label: "To", placeholder: hint },
+    { type: "date", name: "departDate", label: "Leaves", half: true },
+    { type: "time", name: "departTime", label: "Leaves at", half: true },
+    { type: "date", name: "arriveDate", label: "Lands", half: true },
+    { type: "time", name: "arriveTime", label: "Lands at", half: true },
+  ];
+}
 
 type Leg = { flight?: string; from?: PlaceRef | null; to?: PlaceRef | null; departDate?: string; departTime?: string; arriveDate?: string; arriveTime?: string };
 
@@ -291,8 +299,8 @@ function form(target: FlowTarget | null, booking: Booking | null, ctx: FlowConte
     fields: [
       ...codeFields("Confirmation code", "KXWQPL"),
       ...(people.length > 0 ? [{ type: "people" as const, name: "people", label: "Who’s on this booking?", people }] : []),
-      { type: "repeat", name: "legs", itemLabel: "Flight", addLabel: "Add another flight", min: 1, max: MAX_LEGS, fields: LEG_FIELDS },
-      priceField(view.plan.currency),
+      { type: "repeat", name: "legs", itemLabel: "Flight", addLabel: "Add another flight", min: 1, max: MAX_LEGS, fields: legFields(ctx.view.plan.destination?.name ?? null) },
+      priceField(view.plan.currency, costHint(view, { id: settled?.id, kind: "flight", personIds: who })),
       ...(paidBy ? [paidBy] : []),
     ],
     values: {

@@ -3,7 +3,8 @@
 
 import type { Person } from "@/db/schema";
 import { CONFIRMATION_CURRENCIES, type Proposal, type ProposalField } from "@/lib/booking";
-import { formatMoney, minorUnitDigits, parseMoneyInput, placeRefSchema, type Money, type PlaceRef } from "@/lib/domain";
+import { formatMoney, minorUnitDigits, parseMoneyInput, placeRefSchema, type BookingKind, type Money, type PlaceRef } from "@/lib/domain";
+import { bookingCostSplit, bookingSharers } from "@/lib/money";
 import { compareDates, formatDate, isLocalDate, utcToZoned, zonedToUtc, type InstantInput } from "@/lib/time";
 import type { BookingView, FieldSpec, FormValues } from "../types";
 
@@ -129,8 +130,36 @@ export function readCode(values: FormValues, errors: Record<string, string>, wha
   return null;
 }
 
-export function priceField(currency: string): FieldSpec {
-  return { type: "money", name: "price", label: "What did it cost?", optional: true, currency, hint: "We’ll add it under Money." };
+export function priceField(currency: string, hint = "We’ll add it under Money."): FieldSpec {
+  return { type: "money", name: "price", label: "What did it cost?", optional: true, currency, hint };
+}
+
+/**
+ * Under "What did it cost?": where the cost goes and who shares it, in one line, said before
+ * she saves (finding F11). The rule is Money's own (bookingCostSplit, the one the save uses):
+ * the people it is for, by household or each alike as this kind of plan shares; nothing to
+ * split when it is only for the payer's own household. It is read for the people the form
+ * starts with, and the split can be changed under Money afterwards.
+ */
+export function costHint(view: Pick<BookingView, "data" | "now">, booking: { id?: string | null; kind: BookingKind; personIds: readonly string[] }): string {
+  const plain = "We’ll add it under Money.";
+  // A cost that names nobody is her own, except a stay's, which is shared by whoever sleeps there (as the save reads it).
+  if (booking.personIds.length === 0 && booking.kind !== "lodging") return plain;
+  const row = { id: booking.id ?? "new", kind: booking.kind, personIds: [...booking.personIds] };
+  const payerId = likelyPayer(view, booking.personIds) || null;
+  const split = bookingCostSplit(view.data, row, view.now, payerId);
+  const sharers = bookingSharers(view.data, row, view.now);
+  if (split.method !== "by_party" && split.method !== "equal") {
+    // Nothing is split: either this kind of plan never does, or it is only the payer's own household.
+    const payer = view.data.people.find((person) => person.id === payerId);
+    const ownOnly = payer !== undefined && sharers.length > 0 && sharers.every((id) => view.data.people.find((person) => person.id === id)?.partyId === payer.partyId);
+    return ownOnly && view.data.parties.length > 1 ? `${plain} It’s only for ${payer.role === "organizer" ? "your" : "their"} own household, so nobody owes anybody.` : plain;
+  }
+  if (split.method === "by_party") {
+    const households = new Set(sharers.map((id) => view.data.people.find((person) => person.id === id)?.partyId)).size;
+    return `We’ll add it under Money, shared by the ${households} households it’s for. You can change the split there.`;
+  }
+  return `We’ll add it under Money, shared equally by the ${sharers.length} people it’s for. You can change the split there.`;
 }
 
 /**

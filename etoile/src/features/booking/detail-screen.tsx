@@ -38,7 +38,7 @@ import type { RowSpec } from "./types";
 
 export function BookingDetailPage({ kind, params }: { kind: SearchKind; params: Promise<{ planId: string; bookingId: string }> }) {
   return (
-    <Suspense fallback={<BookingToolLoading />}>
+    <Suspense fallback={<BookingToolLoading layout="list" />}>
       <BookingDetailScreen kind={kind} params={params} />
     </Suspense>
   );
@@ -81,6 +81,7 @@ async function BookingDetailScreen({ kind, params }: { kind: SearchKind; params:
 
   return (
     <FlowScaffold
+      layout="list"
       tool={spec.toolName}
       trip={view.plan.title}
       mark={mark}

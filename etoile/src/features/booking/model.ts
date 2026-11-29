@@ -105,7 +105,7 @@ export function findBooked(model: FlowModel, bookingId: string | null | undefine
 export function toolHref(
   planId: string,
   tool: string,
-  query: { for?: TargetKey | null; step?: "who" | "save" | null; /** A booking on record to change (with step "save"). */ booking?: string | null; handoff?: string | null; booked?: string | null; type?: "1" | null } = {},
+  query: { for?: TargetKey | null; step?: "who" | "save" | null; /** A booking on record to change (with step "save"). */ booking?: string | null; handoff?: string | null; booked?: string | null; /** A booking already on record whose details were just changed: said quietly, no star is played again. */ changed?: string | null; type?: "1" | null } = {},
 ): string {
   const params = new URLSearchParams();
   if (query.step) params.set("step", query.step);
@@ -113,6 +113,7 @@ export function toolHref(
   if (query.booking) params.set("booking", query.booking);
   if (query.handoff) params.set("handoff", query.handoff);
   if (query.booked) params.set("booked", query.booked);
+  if (query.changed) params.set("changed", query.changed);
   if (query.type) params.set("type", query.type);
   const text = params.toString();
   return `/plans/${planId}/${tool}${text ? `?${text}` : ""}`;

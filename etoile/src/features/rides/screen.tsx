@@ -4,7 +4,7 @@ import { ArrowRight, CalendarClock, Car, CarTaxiFront, CircleHelp, ClipboardPast
 import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { AfterCard, afterCardLine } from "@/components/sky";
+import { AfterCard } from "@/components/sky";
 import { FinePrint, MoreFold } from "@/components/ui/asides";
 import { Button, MoreButton } from "@/components/ui/button";
 import { Card, ItemCard } from "@/components/ui/card";
@@ -17,6 +17,7 @@ import { Status } from "@/components/ui/status";
 import { Time } from "@/components/ui/time";
 import { toolMeta } from "@/components/ui/tools";
 import { BookingToolLoading } from "@/features/booking";
+import { BookedWord } from "@/features/booking/booked-word";
 import { flowContext, kindSpec } from "@/features/booking/kinds";
 import { peopleChoices } from "@/features/booking/kinds/shared";
 import { findBooked, findTarget, flowModel } from "@/features/booking/model";
@@ -39,7 +40,7 @@ import { OrphanAnswers, RideChoices, RideFields, RideForm, RideSubmit, SettleRid
 import { driverChoices, findSubject, likelyDriver, ridersText, ridesModel, stayPlaceOf, type RideHow, type RideSubject, type RidesModel } from "./model";
 import { airportWords, chooseQuestion, dayWords, detailOf, flightsLine, headline, orphanWords, statusOf, tellLines, togetherLine, type Clock, type TellLine } from "./words";
 
-// Rides: "Who lands when · Choose rides · Tell everyone". One screen at a time:
+// Rides: "Who lands · Rides · Tell them" (short names: the step line stays on one row at ordinary text size). One screen at a time:
 //
 //   /plans/<id>/rides                        who lands when (while a landing has no ride chosen),
 //                                            otherwise every ride in words, each with Change
@@ -54,7 +55,7 @@ import { airportWords, chooseQuestion, dayWords, detailOf, flightsLine, headline
 // the arrivals board says who lands when and how each is met, the ride proposals say when to
 // be there and where, and ./model lines the two up.
 
-const STEPS = ["Who lands when", "Choose rides", "Tell everyone"] as const;
+const STEPS = ["Who lands", "Rides", "Tell them"] as const;
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 type RidesPlanView = PlanView<"people" | "booking">;
@@ -140,7 +141,7 @@ async function RidesScreen({ params, searchParams }: { params: Promise<{ planId:
     return first(query.how) === "pickup" ? <PickupScreen frame={frame} subject={subject} /> : <ChooseScreen frame={frame} subject={subject} />;
   }
   if (step === "tell") return <TellScreen frame={frame} justChosen={first(query.chosen) === "1"} />;
-  return <ListScreen frame={frame} justBooked={first(query.booked) !== undefined} />;
+  return <ListScreen frame={frame} justBooked={first(query.booked) !== undefined} justChanged={first(query.changed) !== undefined} />;
 }
 
 // --- shared small parts ----------------------------------------------------------------------------
@@ -159,7 +160,7 @@ function After({ frame, fresh = false }: { frame: Frame; fresh?: boolean }) {
   const place = skyPlace(view.plan.destination ?? user.home, { date: view.plan.startDate ?? undefined });
   const name = view.tools.find((tool) => tool.tool === "rides")?.label ?? view.words.tools.rides;
   const count = view.thingsLeft.count === 0 ? "Nothing left to do." : `${view.thingsLeft.headline}.`;
-  const line = afterCardLine({ tool: name }, fresh) ?? "";
+  // The card's link is named by its own words: a label would take their place for a screen reader.
   return (
     <AfterCard
       place={place}
@@ -167,7 +168,6 @@ function After({ frame, fresh = false }: { frame: Frame; fresh?: boolean }) {
       seed={seedFromId(view.plan.id)}
       stars={view.figure.stars}
       href={fresh ? hubLit(frame) : frame.hub}
-      label={`${line} ${fresh ? `${count} ` : ""}Opens ${view.plan.title}.`}
       tool={name}
       fresh={fresh ? "rides" : null}
     >
@@ -294,10 +294,10 @@ function ArrivalStop({ frame, subject }: { frame: Frame; subject: RideSubject })
   );
 }
 
-function ListScreen({ frame, justBooked }: { frame: Frame; /** A booking was saved a moment ago: say so once, if it settled the rides. */ justBooked: boolean }) {
+function ListScreen({ frame, justBooked, justChanged = false }: { frame: Frame; /** A booking was saved a moment ago: say so once, if it settled the rides. */ justBooked: boolean; /** A ride on record was changed a moment ago: said quietly. */ justChanged?: boolean }) {
   const { model } = frame;
   if (!model.hasArrivals && model.departures.length === 0 && model.others.length === 0) return <EmptyScreen frame={frame} />;
-  return model.openCount > 0 ? <WhoLandsScreen frame={frame} /> : <SettledScreen frame={frame} justBooked={justBooked} />;
+  return model.openCount > 0 ? <WhoLandsScreen frame={frame} /> : <SettledScreen frame={frame} justBooked={justBooked} justChanged={justChanged} />;
 }
 
 /** Step 1: who lands when, earliest first, and which of them still have no ride. */
@@ -420,7 +420,7 @@ function RideRow({ frame, subject }: { frame: Frame; subject: RideSubject }) {
   );
 }
 
-function SettledScreen({ frame, justBooked }: { frame: Frame; justBooked: boolean }) {
+function SettledScreen({ frame, justBooked, justChanged = false }: { frame: Frame; justBooked: boolean; justChanged?: boolean }) {
   const { view, model, hrefs, clock } = frame;
   const left = view.thingsLeft;
   const reserve = model.toReserve[0] ?? null;
@@ -526,6 +526,7 @@ function SettledScreen({ frame, justBooked }: { frame: Frame; justBooked: boolea
         ) : undefined
       }
     >
+      {justChanged && !fresh ? <BookedWord text="Your changes are saved." href={hrefs.list} /> : null}
       <Orphans frame={frame} />
       {model.hasArrivals ? (
         <Section gap="tight" aria-labelledby="h-there">
@@ -691,7 +692,7 @@ function ChooseScreen({ frame, subject }: { frame: Frame; subject: RideSubject }
           <div className="flex flex-col gap-2.5">
             {subject.rows.map((row) => (
               <Button key={row.key} kind="soft" block href={hrefs.choose(row.key)} iconEnd={ArrowRight}>
-                {row.firstNames.length > 0 ? `Only ${row.firstNames.length > 3 ? row.partyName : row.firstNames.join(" and ")}` : row.who}
+                {row.firstNames.length > 0 ? `Only ${row.firstNames.length > 3 ? row.partyName : row.firstNames.length > 2 ? `${row.firstNames.slice(0, -1).join(", ")} and ${row.firstNames[row.firstNames.length - 1]}` : row.firstNames.join(" and ")}` : row.who}
               </Button>
             ))}
           </div>
@@ -722,7 +723,9 @@ function PickupScreen({ frame, subject }: { frame: Frame; subject: RideSubject }
     : landing
       ? firstMoment
         ? subject.moments.length > 1
-          ? `They land at ${clock(firstMoment.at.at, firstMoment.at.tz)} and ${clock(lastMoment.at.at, lastMoment.at.tz)} at ${airport}. ${togetherLine(subject) ?? ""}`.trim()
+          ? firstMoment.at.at === lastMoment.at.at
+            ? `${subject.yours ? "You all land" : "They all land"} at ${clock(firstMoment.at.at, firstMoment.at.tz)} at ${airport}, so one trip meets everyone.`
+            : `They land at ${clock(firstMoment.at.at, firstMoment.at.tz)} and ${clock(lastMoment.at.at, lastMoment.at.tz)} at ${airport}. ${togetherLine(subject) ?? ""}`.trim()
           : `${subject.yours ? "You land" : "They land"} at ${clock(firstMoment.at.at, firstMoment.at.tz)} at ${airport}.`
         : "Pick the driver and when to be there."
       : firstMoment

@@ -377,6 +377,36 @@ describe("saving a stay", () => {
     expect(new Set(back.nights.map((night) => night.placeName))).toEqual(new Set(["Lakefront Family House"]));
   });
 
+  it("takes someone unticked out of the stay's own rooms too, so nothing goes on saying they sleep here (finding F10)", async () => {
+    const spec = kindSpec("lodging")!;
+    const target = await stayTarget();
+    await expect(saveBooking(null, form({ planId, target: target.key, ...stayForm() }))).rejects.toThrow(/^REDIRECT \/plans\/.+\/stay\?booked=[a-z0-9]+$/);
+    const [house] = await stays();
+    // Rooms were given out (as the example plan's house has them): a room names its people.
+    const rooms = [
+      { label: "Lake room", personIds: [peopleIds[0], peopleIds[1]] },
+      { label: "Bunk room", personIds: [peopleIds[2]] },
+      { label: "Loft", personIds: [peopleIds[3]] },
+    ];
+    await t.db.update(schema.bookings).set({ details: { ...house.details, rooms } as Booking["details"] }).where(eq(schema.bookings.id, house.id));
+
+    // Ben is unticked on the house's own form. The stay was booked already: this is a change,
+    // and the screen is told so (it says "saved" quietly; no star is shown coming on again).
+    const staying = [peopleIds[0], peopleIds[1], peopleIds[3]];
+    await expect(saveBooking(null, form({ planId, target: "", booking: house.id, ...stayForm({ who: staying }) }))).rejects.toThrow(`REDIRECT /plans/${planId}/stay?changed=${house.id}`);
+
+    const [saved] = await stays();
+    expect([...saved.personIds].sort()).toEqual([...staying].sort());
+    expect(saved.details.kind === "lodging" && saved.details.rooms).toEqual([
+      { label: "Lake room", personIds: [peopleIds[0], peopleIds[1]] },
+      { label: "Loft", personIds: [peopleIds[3]] },
+    ]);
+    const after = await view();
+    const ben = after.people.sleeping.people.find((person) => person.personId === peopleIds[2])!;
+    expect(ben.nights.every((night) => night.bookingId !== house.id)).toBe(true);
+    expect(spec.bookedRows(saved, flowContext(after, lydia)).find((row) => row.key === "who")?.value).toBe("Ada, Lydia and Rob");
+  });
+
   it("keeps people in a stay on other nights: a hotel the night before is not a second bed for the same night", async () => {
     const target = await stayTarget();
     await expect(saveBooking(null, form({ planId, target: target.key, ...stayForm({ checkInDate: addDays(start, 1) }) }))).rejects.toThrow(/^REDIRECT/);

@@ -142,6 +142,8 @@ export function statusOf(view: Pick<RidesView, "data">, subject: RideSubject, cl
       return subject.rental ? { kind: "done", words: "Riding in the rental car" } : { kind: "going", words: "Riding in the rental car, once it’s booked" };
     case "undecided":
       if (subject.over) return { kind: "none", words: "No ride was arranged" };
+      // Whoever was driving has said no: say so, where the ride is (decision 9).
+      if (subject.driverGone) return { kind: "wait", words: `${subject.driverGone} can’t make it, so nobody is driving yet` };
       if (subject.direction === "other") return { kind: "wait", words: "Not chosen yet: drive, or book a car" };
       if (subject.ride) return { kind: "wait", words: "Pickup planned, nobody is driving yet" };
       if (subject.rows.some((row) => row.ride.state === "needs_ride")) return { kind: "wait", words: subject.yours ? "No ride chosen yet" : "Needs a ride" };
@@ -216,7 +218,10 @@ export function chooseQuestion(view: Pick<RidesView, "data">, subject: RideSubje
     const lands = !first
       ? ""
       : subject.moments.length > 1
-        ? `They land at ${clock(first.at.at, first.at.tz)} and ${clock(last.at.at, last.at.tz)} on ${dayOf(first.at)}. ${togetherLine(subject) ?? ""}`
+        ? first.at.at === last.at.at
+          ? // Two households on one flight: one time, said once.
+            `${subject.yours ? "You all land" : "They all land"} at ${clock(first.at.at, first.at.tz)} on ${dayOf(first.at)}, so one trip meets everyone.`
+          : `They land at ${clock(first.at.at, first.at.tz)} and ${clock(last.at.at, last.at.tz)} on ${dayOf(first.at)}. ${togetherLine(subject) ?? ""}`
         : `${subject.alone ? "You land" : subject.personIds.length === 1 ? "Landing" : subject.yours ? "You land" : "They land"} at ${clock(first.at.at, first.at.tz)} on ${dayOf(first.at)}.`;
     return { title: `How will ${who} get from ${airport}?`, lead: lands.trim() || "Choose one. You can change it later." };
   }

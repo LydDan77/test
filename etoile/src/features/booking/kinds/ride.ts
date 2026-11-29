@@ -11,7 +11,7 @@ import { providerName, type RideQuery } from "@/lib/booking";
 import { addressText, placeLabel } from "@/lib/booking/wording";
 import type { PlaceRef, RideDetails, RideType } from "@/lib/domain";
 import type { FlowContext, FlowTarget, FormSpec, FormValues, KindSpec, RowSpec } from "../types";
-import { bookedPrice, datesNeedACheck, dayText, fieldsByKey, formatMoney, localParts, peopleChoices, placeValue, priceField, priceValues, readPeople, readPlace, readPrice, readWhen, upperFirst } from "./shared";
+import { bookedPrice, costHint, datesNeedACheck, dayText, fieldsByKey, formatMoney, localParts, peopleChoices, placeValue, priceField, priceValues, readPeople, readPlace, readPrice, readWhen, upperFirst } from "./shared";
 
 const NOT_SET = "Not set yet";
 
@@ -163,7 +163,7 @@ function form(target: FlowTarget | null, booking: Booking | null, ctx: FlowConte
       { type: "date", name: "pickupDate", label: "Pick-up day", half: true },
       { type: "time", name: "pickupTime", label: "Pick-up time", half: true, hint: cityOf(place) ? `${cityOf(place)} time` : undefined },
       { type: "text", name: "code", label: "Confirmation or trip number", optional: true, placeholder: "K7QX2M", upper: true, hint: "If the app or the email shows one." },
-      priceField(view.plan.currency),
+      priceField(view.plan.currency, costHint(view, { id: settled?.id, kind: "ride", personIds: query?.passengerIds.length ? query.passengerIds : details?.passengerIds.length ? details.passengerIds : ((booking ?? target?.booking)?.personIds ?? target?.search.personIds ?? []) })),
     ],
     values: {
       via: viaOf(target, booking),
@@ -184,7 +184,7 @@ function titleOf(via: string, from: PlaceRef | undefined, to: PlaceRef | undefin
 export const rideSpec: KindSpec<"ride"> = {
   kind: "ride",
   toolName: "Rides",
-  firstStep: "Who lands when",
+  firstStep: "Who lands",
   star: "the rides’ star",
 
   noun: () => ({ word: "ride", plural: false }),

@@ -10,6 +10,7 @@ import { clockText } from "@/lib/calendar";
 import type { LodgingType, MealType, PlaceRef } from "@/lib/domain";
 import { leaveBy } from "@/lib/itinerary/travel-day";
 import { checkOutDayFor, firstNightFor, flightPassengerIds, inSmallHours, rentalCarFor } from "@/lib/people/shared";
+import { sleepingPlan } from "@/lib/people/sleeping";
 import { firstNameOf } from "@/lib/people/text";
 import { distanceKm } from "@/lib/places/distance";
 import { addDays, compareDates, diffDays, formatDate, localDateOf, offsetMinutes, utcToZoned, zonedToUtc } from "@/lib/time";
@@ -391,10 +392,20 @@ function proposeStay(ctx: BookingContext): StayProposal[] {
   const { data } = ctx;
   const plan = data.plan;
   const runs = airportRuns(ctx);
-  const coming = comingPeople(data);
+  // Whoever lives nearby sleeps at home: no bed is looked for them (the sleeping plan's own
+  // rule, so "Beds for" and "Who sleeps where" count the same people).
+  const locals = new Set(
+    sleepingPlan(data, ctx.now)
+      .people.filter((person) => person.need === "lives_here")
+      .map((person) => person.personId),
+  );
+  const coming = comingPeople(data).filter((person) => !locals.has(person.id));
+  const atHome = comingPeople(data).filter((person) => locals.has(person.id));
   const unnamed = unnamedPeople(data);
   const count = headCount(coming, unnamed);
   const stay = stayOf(data);
+  // "everyone but Rob and June, who live nearby": the count is not "all of you" when some sleep at home.
+  const sleepers = atHome.length > 0 ? `everyone but ${listOf(atHome.map((person) => firstNameOf(person.name)))}, who ${atHome.length === 1 ? "lives" : "live"} nearby` : everyoneWords(count.total);
 
   const firstLanding = runs.find((run) => run.direction === "arrival");
   const lastLeaving = [...runs].reverse().find((run) => run.direction === "departure");
@@ -450,7 +461,7 @@ function proposeStay(ctx: BookingContext): StayProposal[] {
         : lastLeaving
           ? "the day you fly home"
           : LAST_DAY,
-      guests: coming.length === 0 ? "the number you gave when you made the plan" : unnamed > 0 ? plannedForWords(data) : everyoneWords(count.total),
+      guests: coming.length === 0 ? "the number you gave when you made the plan" : unnamed > 0 ? plannedForWords(data) : sleepers,
       type: typeBecause,
       rooms: rooms.because,
     },

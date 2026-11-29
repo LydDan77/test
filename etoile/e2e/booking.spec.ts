@@ -162,8 +162,10 @@ test("books the car: change a time, open the seller, come back, paste the confir
   // The plan's own first day (the example's dates move with the calendar).
   const start = await sheet.getByLabel("Day", { exact: true }).inputValue();
   await sheet.getByLabel("Time", { exact: true }).fill("18:30");
-  await sheet.getByRole("button", { name: "Save this" }).click();
+  // The sheet's button says what it does, and a quiet word says it was saved.
+  await sheet.getByRole("button", { name: "Use this pick-up" }).click();
   await expect(sheet).toBeHidden();
+  await expect(page.getByRole("status").filter({ hasText: "Saved. The search is up to date." })).toBeVisible();
   await expect(page.getByText(/6:30 PM/).first()).toBeVisible();
   await expect(expedia).toHaveAttribute("href", /time1=0630PM/);
   await expect(page.getByRole("button", { name: "Copy pick-up time: 6:30 PM" })).toBeVisible();

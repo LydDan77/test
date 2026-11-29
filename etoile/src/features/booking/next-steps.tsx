@@ -42,13 +42,15 @@ function StepButtons({ planId, step, onDone }: { planId: string; step: StepCard;
     return result;
   }, null);
   const failed = taken && !taken.ok ? taken : waved && !waved.ok ? waved : null;
+  // Two cards can carry the same button: each one's name says which it is ("Remind me: check in for UA 1722").
+  const about = step.sentence.replace(/[.!?]+$/, "").replace(/^[A-Z](?=[a-z’' ])/, (first) => first.toLowerCase());
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
         <form action={take}>
           <input type="hidden" name="planId" value={planId} />
           <input type="hidden" name="ruleKey" value={step.ruleKey} />
-          <Button type="submit" kind="soft" icon={step.stays ? BellPlus : undefined} iconEnd={step.stays ? undefined : ArrowRight} busy={taking} busyLabel="One moment…">
+          <Button type="submit" kind="soft" icon={step.stays ? BellPlus : undefined} iconEnd={step.stays ? undefined : ArrowRight} busy={taking} busyLabel="One moment…" aria-label={`${step.actionLabel}: ${about}`}>
             {step.actionLabel}
           </Button>
         </form>
@@ -56,7 +58,7 @@ function StepButtons({ planId, step, onDone }: { planId: string; step: StepCard;
           <form action={wave}>
             <input type="hidden" name="planId" value={planId} />
             <input type="hidden" name="ruleKey" value={step.ruleKey} />
-            <Button type="submit" kind="outline" busy={waving} busyLabel="One moment…">
+            <Button type="submit" kind="outline" busy={waving} busyLabel="One moment…" aria-label={`${step.notNeeded}: ${about}`}>
               {step.notNeeded}
             </Button>
           </form>

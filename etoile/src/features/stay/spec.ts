@@ -14,7 +14,7 @@
 // what a shared page holds (src/lib/guest/public-data.ts leaves it out for every visitor).
 
 import type { Booking } from "@/db/schema";
-import { bookedPrice, fieldsByKey, dayText, codeFields, datesNeedACheck, firstNamesOf, formatMoney, peopleChoices, priceField, priceValues, readCode, readDate, readPeople, readPlace, readPrice, upperFirst } from "@/features/booking/kinds/shared";
+import { bookedPrice, fieldsByKey, dayText, codeFields, costHint, datesNeedACheck, firstNamesOf, formatMoney, peopleChoices, priceField, priceValues, readCode, readDate, readPeople, readPlace, readPrice, upperFirst } from "@/features/booking/kinds/shared";
 import type { BookingView, FieldSpec, FlowContext, FlowTarget, FormSpec, FormValues, KindSpec, Moment, RowSpec } from "@/features/booking/types";
 import type { StayQuery } from "@/lib/booking";
 import { addressText, placeLabel, placeSearchText } from "@/lib/booking/wording";
@@ -244,7 +244,7 @@ function form(target: FlowTarget | null, booking: Booking | null, ctx: FlowConte
     { type: "time", name: "checkInTime", label: family ? "Around" : "Check-in time", half: true, hint: city ? `${city} time` : undefined },
     { type: "date", name: "checkOutDate", label: family ? "Leaving" : "Check-out day", half: true },
     { type: "time", name: "checkOutTime", label: family ? "Around" : "Check-out time", half: true },
-    ...(family ? [] : [priceField(view.plan.currency)]),
+    ...(family ? [] : [priceField(view.plan.currency, costHint(view, { id: settled?.id, kind: "lodging", personIds: who }))]),
     ...(type === "room_block"
       ? ([
           { type: "text", name: "blockCode", label: "Block code", optional: true, placeholder: "KICKOFF26", upper: true, hint: "What people give the hotel to get the rate. It shows on the page you share." },

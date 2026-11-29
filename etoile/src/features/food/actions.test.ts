@@ -280,6 +280,29 @@ describe("saveMeal", () => {
   });
 });
 
+describe("someone who was bringing dinner says they can't make it (decision 9, hand-over H-1)", () => {
+  it("opens the night again and says why; her next choice for the night takes its place", async () => {
+    const night = addDays(start, 2);
+    await expect(saveMeal(null, form({ planId, night, sort: "bringing", who: peopleIds[2], whoName: "", what: "Lasagna", time: "" }))).rejects.toThrow(/^REDIRECT/);
+    const sortedBefore = foodNights(await view()).nights.find((entry) => entry.date === night)!;
+    expect(sortedBefore).toMatchObject({ sorted: true, line: "Ruth is bringing lasagna" });
+    expect(sortedBefore.items[0]).toMatchObject({ settled: true, declined: null });
+
+    await t.db.update(schema.people).set({ rsvpStatus: "no" }).where(eq(schema.people.id, peopleIds[2]));
+    const open = foodNights(await view()).nights.find((entry) => entry.date === night)!;
+    expect(open).toMatchObject({ sorted: false, line: "Ruth can’t make it now, so dinner is open again" });
+    expect(open.items[0]).toMatchObject({ settled: false, declined: "Ruth", title: "Ruth was bringing lasagna", statusLabel: "Ruth can’t make it now" });
+    // Nothing was rewritten when she said no.
+    expect((await meals())[0]).toMatchObject({ status: "booked", title: "Ruth is bringing lasagna" });
+
+    // "We're cooking" for that night: one answer for the night, not two.
+    await expect(planMeal(null, form({ planId, night, sort: "cooking" }))).rejects.toThrow(/^REDIRECT/);
+    const rows = await meals();
+    expect(rows.map((row) => row.title)).toEqual(["We’re cooking"]);
+    expect(foodNights(await view()).nights.find((entry) => entry.date === night)).toMatchObject({ sorted: true, line: "We’re cooking" });
+  });
+});
+
 describe("an order on the shared flow", () => {
   it("changes when it arrives and what to look for, and the seller's link follows", async () => {
     await expect(planMeal(null, form({ planId, night: start, sort: "delivered" }))).rejects.toThrow(/^REDIRECT/);

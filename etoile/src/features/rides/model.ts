@@ -22,6 +22,7 @@ import type { ArrivalRow, MissingTravel } from "@/lib/people";
 import { carPeopleIds, isExpected, isSettled } from "@/lib/people/shared";
 import { firstNameOf, listOf } from "@/lib/people/text";
 import { airportByIata } from "@/lib/places";
+import { declinedDriverOf } from "@/lib/readiness";
 import { zonedToUtc } from "@/lib/time";
 
 /** The view Rides works from: any plan view that was asked for "people" and "booking". */
@@ -106,6 +107,11 @@ export type RideSubject = {
    * she can take the pickup off or keep it (finding F5). Null for every other ride.
    */
   orphan: { why: string } | null;
+  /**
+   * The driver on record, by first name, when they have since said they can't make it
+   * (decision 9). Nothing is rewritten: the ride is open again, and the screen says why.
+   */
+  driverGone: string | null;
   /**
    * True when the time on record no longer fits the flight it meets: a pickup before they land
    * (or long after), a drive to the airport after the flight has gone. The flight was changed
@@ -326,6 +332,7 @@ function subjectOfRows(view: RidesView, direction: "arrival" | "departure", unso
     canHoldAnswer: rows.every((row) => row.arrivalId !== null),
     title: null,
     orphan: null,
+    driverGone: ride ? goneDriver(view, ride) : null,
     timeOff,
   };
 }
@@ -353,16 +360,24 @@ function isPlaceholder(booking: Booking): boolean {
   return !details.pickupAt && !details.fromPlace && !details.toPlace && !details.rideType && !details.driverPersonId && details.passengerIds.length === 0 && details.arrivalIds.length === 0;
 }
 
+/** The first name of a ride's driver, when they have said they can't make it. Otherwise null. */
+function goneDriver(view: Pick<RidesView, "data">, ride: Booking): string | null {
+  const gone = declinedDriverOf(ride, new Map(view.data.people.map((person) => [person.id, person])));
+  return gone ? firstNameOf(gone.name) : null;
+}
+
 /** A ride that meets no flight on the board: dinner out, a day trip. */
 function subjectOfRide(view: RidesView, ride: Booking, now: Date): RideSubject {
   const details = rideDetailsOf(ride);
   const personIds = unique([...(details?.passengerIds ?? []), ...ride.personIds]).filter((id) => view.data.people.some((person) => person.id === id));
   const organizer = view.data.people.find((person) => person.role === "organizer");
   const yours = organizer ? personIds.includes(organizer.id) || personIds.length === 0 : true;
-  const driver = details?.driverPersonId ? view.data.people.find((person) => person.id === details.driverPersonId) : undefined;
+  // A driver who has since said no is not driving: the ride is open again.
+  const driverGone = goneDriver(view, ride);
+  const driver = !driverGone && details?.driverPersonId ? view.data.people.find((person) => person.id === details.driverPersonId) : undefined;
   const pickupAt = details?.pickupAt ?? null;
   const personal = details?.rideType === "personal_pickup";
-  const how: RideHow = driver ? "pickup" : personal || !details?.rideType ? "undecided" : "car";
+  const how: RideHow = driver ? "pickup" : personal || !details?.rideType || driverGone ? "undecided" : "car";
   const over = pickupAt !== null && Date.parse(pickupAt.at) < now.getTime();
   // Arranged to meet a landing, and no landing on the board is met by it any more.
   const arrivalIds = details?.arrivalIds ?? [];
@@ -411,6 +426,7 @@ function subjectOfRide(view: RidesView, ride: Booking, now: Date): RideSubject {
     canHoldAnswer: true,
     title: ride.title,
     orphan,
+    driverGone,
     timeOff: false,
   };
 }

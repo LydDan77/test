@@ -29,9 +29,10 @@ import { seedExamplePlan } from "@/features/plans/seed";
 import { loadPlanView } from "@/features/plans/view";
 import type { SessionUser } from "@/lib/auth";
 import { enterpriseCar, tapEuros } from "@/lib/booking/fixtures/confirmations";
-import { addDays } from "@/lib/time";
+import { addDays, localDateOf } from "@/lib/time";
 import { answerAsk, cancelBooking, dismissNextStep, readConfirmation, removeBooking, saveBooking, setKindNeeded } from "./actions";
 import { flowContext, kindSpec } from "./kinds";
+import { costHint } from "./kinds/shared";
 import { flowModel } from "./model";
 
 const HOME = { kind: "home" as const, name: "Minneapolis", region: "Minnesota", countryCode: "US", lat: 44.97997, lon: -93.26384, tz: "America/Chicago" };
@@ -400,6 +401,69 @@ describe("Flights' first step is one question (finding D4, decision 12)", () => 
     // The trip still has the way home to add, and that is what the screen is told to say.
     expect(loaded.tools.find((tool) => tool.tool === "flights")?.thing).not.toBeNull();
     expect(spec.bookedLine(saved, ctx)).toMatch(/· Dana, one way$/);
+  });
+});
+
+describe("the day a booking's cost is dated (hand-over H-7, finding T28)", () => {
+  it("is today where she is, not by the calendar of the place she is going", async () => {
+    const plan = await planRow();
+    const today = (tz: string) => localDateOf(new Date(), tz);
+    // A home far enough from Orlando that the two calendars disagree right now.
+    const far = ["Pacific/Kiritimati", "Pacific/Pago_Pago"].find((tz) => today(tz) !== today(plan.tz))!;
+    const away = { ...lydia, home: { ...HOME, tz: far } };
+    await t.db.update(schema.users).set({ home: away.home }).where(eq(schema.users.id, lydia.id));
+    session.user = away;
+    try {
+      await expect(saveBooking(null, form({ ...carForm(plan.startDate!), target: "new" }))).rejects.toThrow(/REDIRECT/);
+      const car = (await bookingsOf("car")).find((row) => row.confirmationCode === "K7QX2M")!;
+      const [cost] = (await expensesOf()).filter((row) => row.bookingId === car.id);
+      expect(cost.date).toBe(today(far));
+      expect(cost.date).not.toBe(today(plan.tz));
+    } finally {
+      await t.db.update(schema.users).set({ home: HOME }).where(eq(schema.users.id, lydia.id));
+    }
+  });
+});
+
+describe("who shares a cost is said before it is saved (hand-over H-8, finding F11)", () => {
+  it("names the households a flight for another household is shared by, or says nobody owes anybody", async () => {
+    const v = await view();
+    const people = v.data.people;
+    const organizer = people.find((person) => person.role === "organizer")!;
+    const own = people.filter((person) => person.partyId === organizer.partyId).map((person) => person.id);
+    const others = people.filter((person) => person.partyId !== organizer.partyId);
+    const twoHouseholds = [...own, others[0].id];
+
+    // Only her own household: nothing to share.
+    expect(costHint(v, { kind: "flight", personIds: own })).toBe("We’ll add it under Money. It’s only for your own household, so nobody owes anybody.");
+    // Hers and another household: shared by the two.
+    expect(costHint(v, { kind: "car", personIds: twoHouseholds })).toBe("We’ll add it under Money, shared by the 2 households it’s for. You can change the split there.");
+    // Nobody named on a car or a ride: it is her own cost, and no split is promised.
+    expect(costHint(v, { kind: "ride", personIds: [] })).toBe("We’ll add it under Money.");
+    // The form shows it under the price, and the save does what the line said: the example's
+    // car is for her own five, so it is not split.
+    const spec = kindSpec("car")!;
+    const target = flowModel(v, "car").open[0];
+    const formSpec = spec.record.form(target, null, flowContext(v, lydia));
+    const price = formSpec.fields.find((field) => field.type === "money" && field.name === "price");
+    expect(price && "hint" in price ? price.hint : "").toBe("We’ll add it under Money. It’s only for your own household, so nobody owes anybody.");
+    await expect(saveBooking(null, form({ ...carForm(v.plan.startDate!), target: target.key }))).rejects.toThrow(/REDIRECT/);
+    const car = (await bookingsOf("car")).find((row) => row.confirmationCode === "K7QX2M")!;
+    expect((await expensesOf()).find((row) => row.bookingId === car.id)?.split).toMatchObject({ method: "none" });
+  });
+});
+
+describe("the Car search says where its answers came from (finding A21)", () => {
+  it("says \"from your flights\" only when a flight timed it, and \"from your dates\" when there are none", async () => {
+    const spec = kindSpec("car")!;
+    const withFlights = await view();
+    expect(spec.question(flowModel(withFlights, "car").open[0], flowContext(withFlights, lydia)).lead).toMatch(/^We filled this in from your flights\./);
+
+    // No flights on the plan at all: the car is timed by the trip's own days.
+    await t.db.delete(schema.arrivals).where(eq(schema.arrivals.planId, planId));
+    await t.db.delete(schema.bookings).where(and(eq(schema.bookings.planId, planId), eq(schema.bookings.kind, "flight")));
+    const without = await view();
+    expect(spec.question(flowModel(without, "car").open[0], flowContext(without, lydia)).lead).toMatch(/^We filled this in from your dates\./);
   });
 });
 

@@ -5,7 +5,7 @@ import type { Route } from "next";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { StandaloneScreen } from "@/components/shell/page";
-import { AfterCard, afterCardLine } from "@/components/sky";
+import { AfterCard } from "@/components/sky";
 import { Button, MoreButton } from "@/components/ui/button";
 import { Assure, FlowScaffold, PasteCard } from "@/components/ui/flow";
 import { ChoiceRow, LookList, LookRow } from "@/components/ui/rows";
@@ -22,6 +22,7 @@ import { requestNow } from "@/lib/request";
 import { firstNightAt, skyPlace } from "@/lib/sky";
 import { TOOL_FOR_KIND } from "@/lib/templates";
 import { AskButton, AskFields, AskFlow } from "./ask-step";
+import { BookedWord } from "./booked-word";
 import { KindNeededButton } from "./kind-needed";
 import { iconFor } from "./icons";
 import { flowContext, kindSpec } from "./kinds";
@@ -96,9 +97,9 @@ export function BookingToolPage({ kind, params, searchParams, include, extra }: 
 }
 
 /** Paper first: the bar, the question and the rows at their real sizes. No shimmer, no spinner. */
-export function BookingToolLoading() {
+export function BookingToolLoading({ layout = "step" }: { /** "list" for a booking's own screen, so the rail is there from the first frame. */ layout?: "step" | "list" }) {
   return (
-    <StandaloneScreen>
+    <StandaloneScreen layout={layout}>
       <Loading label="Loading">
         <div aria-hidden="true" className="flex min-h-16 items-center justify-between gap-2 py-2">
           <Skeleton className="size-11 rounded-full" />
@@ -239,8 +240,9 @@ async function BookingToolScreen({ kind, params, searchParams, include, extra }:
   if (target) return <SearchScreen frame={frame} target={target} />;
   if (frame.extra.root) return <>{frame.extra.root(frame, Object.fromEntries(Object.entries(query).map(([name, value]) => [name, first(value)])))}</>;
   if (step !== "who" && model.open.length === 1 && model.booked.length === 0) return <SearchScreen frame={frame} target={model.open[0]} />;
-  if (model.open.length === 0) return <SettledScreen frame={frame} justBooked={first(query.booked) ?? null} />;
-  return <ChooseScreen frame={frame} justBooked={first(query.booked) ?? null} />;
+  const changed = first(query.changed) ?? null;
+  if (model.open.length === 0) return <SettledScreen frame={frame} justBooked={first(query.booked) ?? null} justChanged={changed} />;
+  return <ChooseScreen frame={frame} justBooked={first(query.booked) ?? null} justChanged={changed} />;
 }
 
 /** The flow bar of a tool: its name, the trip's, the square of night, and close. */
@@ -273,7 +275,7 @@ export function ToolAfter({ frame, fresh = false }: { frame: ToolFrame; fresh?: 
   const name = view.tools.find((entry) => entry.tool === tool)?.label ?? spec.toolName;
   const left = view.thingsLeft;
   const count = left.count === 0 ? "Nothing left to do." : `${left.headline}.`;
-  const line = afterCardLine({ tool: name }, fresh) ?? "";
+  // The card's link is named by its own words: a label would take their place for a screen reader.
   return (
     <AfterCard
       place={place}
@@ -281,7 +283,6 @@ export function ToolAfter({ frame, fresh = false }: { frame: ToolFrame; fresh?: 
       seed={seedFromId(view.plan.id)}
       stars={view.figure.stars}
       href={fresh ? hubLit(frame) : frame.hub}
-      label={`${line} ${fresh ? `${count} ` : ""}Opens ${view.plan.title}.`}
       tool={name}
       fresh={fresh ? tool : null}
     >
@@ -495,7 +496,10 @@ function SearchScreen({ frame, target }: { frame: Frame; target: FlowTarget }) {
 
 // --- several things to book: the list ---------------------------------------------------------------
 
-function ChooseScreen({ frame, justBooked }: { frame: Frame; /** The booking saved a moment ago: the screen opens by saying so. */ justBooked: string | null }) {
+/** Said once, with a tick, after a booking on record was changed: nothing was lit, so no star is played. */
+const CHANGES_SAVED = "Your changes are saved.";
+
+function ChooseScreen({ frame, justBooked, justChanged = null }: { frame: Frame; /** The booking saved a moment ago: the screen opens by saying so. */ justBooked: string | null; /** A booking on record whose details were changed a moment ago. */ justChanged?: string | null }) {
   const { spec, ctx, model, planId, kind } = frame;
   const tool = TOOL_FOR_KIND[kind];
   const Icon = toolMeta(tool).icon;
@@ -507,6 +511,7 @@ function ChooseScreen({ frame, justBooked }: { frame: Frame; /** The booking sav
   const notNeeded = NOT_NEEDED[kind];
   return (
     <FlowScaffold {...barOf(frame)} backHref={frame.hub} steps={frame.steps} step={1} title={title} lead={words.lead}>
+      {justChanged && findBooked(model, justChanged) ? <BookedWord text={CHANGES_SAVED} href={frame.root} /> : null}
       <Section gap="tight" aria-labelledby="h-open">
         <SectionHead id="h-open" title="Still to book" note={`${model.open.length}`} />
         <div className="flex flex-col gap-2.5">
@@ -602,7 +607,7 @@ function NotNeededScreen({ frame }: { frame: Frame }) {
   );
 }
 
-function SettledScreen({ frame, justBooked }: { frame: Frame; justBooked: string | null }) {
+function SettledScreen({ frame, justBooked, justChanged = null }: { frame: Frame; justBooked: string | null; /** A booking on record whose details were changed a moment ago. */ justChanged?: string | null }) {
   const { spec, ctx, view, model, planId, kind } = frame;
   const tool = TOOL_FOR_KIND[kind];
   const only = model.booked.length === 1 ? model.booked[0] : null;
@@ -670,6 +675,7 @@ function SettledScreen({ frame, justBooked }: { frame: Frame; justBooked: string
         ) : undefined
       }
     >
+      {justChanged && findBooked(model, justChanged) ? <BookedWord text={CHANGES_SAVED} href={frame.root} /> : null}
       {only ? (
         <Section gap="tight" aria-labelledby="h-booked">
           <SectionHead id="h-booked" title={only.title} />

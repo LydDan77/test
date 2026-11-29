@@ -11,7 +11,7 @@ import { VEHICLE_CLASSES, type CarDetails, type PlaceRef, type VehicleClass } fr
 import { placeLabel } from "@/lib/booking/wording";
 import { sunTimes, zonedToUtc } from "@/lib/time";
 import type { FlowContext, FlowTarget, FormSpec, FormValues, KindSpec, RowSpec } from "../types";
-import { bookedPrice, codeFields, datesNeedACheck, dayText, fieldsByKey, formatMoney, localParts, placeValue, priceField, priceValues, readCode, readPeople, readPlace, readPrice, readWhen, upperFirst } from "./shared";
+import { bookedPrice, codeFields, costHint, datesNeedACheck, dayText, fieldsByKey, formatMoney, localParts, placeValue, priceField, priceValues, readCode, readPeople, readPlace, readPrice, readWhen, upperFirst } from "./shared";
 
 const CLASS_WORDS: Record<VehicleClass, string> = {
   economy: "An economy car",
@@ -137,7 +137,7 @@ function form(target: FlowTarget | null, booking: Booking | null, ctx: FlowConte
       { type: "time", name: "pickupTime", label: "Pick-up time", half: true, hint: cityOf(place) ? `${cityOf(place)} time` : undefined },
       { type: "date", name: "returnDate", label: "Drop-off day", half: true },
       { type: "time", name: "returnTime", label: "Drop-off time", half: true },
-      priceField(view.plan.currency),
+      priceField(view.plan.currency, costHint(view, { id: settled?.id, kind: "car", personIds: (booking ?? target?.booking)?.personIds.length ? (booking ?? target?.booking)!.personIds : (target?.search.personIds ?? []) })),
       ...(drivers.length > 1 ? [{ type: "select" as const, name: "driver", label: "Who’s driving?", optional: true, options: drivers, placeholder: "Not sure yet" }] : []),
     ],
     values: {

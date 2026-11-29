@@ -22,7 +22,7 @@ import { orderOpensOn } from "@/lib/booking";
 import { MealChoices, MealForm, PlanMealButton, type MealChoice } from "./choices";
 import { dietLine, foodNights, homeForm, nightWords, stayPlaceOf, windowFor, type DeliverySort, type MealSort, type Night, type NightItem } from "./meals";
 
-// Food's own screens: "Which night · Where from · Save it".
+// Food's own screens: "Night · From where · Save it".
 //
 //   /plans/<id>/food                          the nights of the trip, with what is settled for each
 //   …?night=2026-12-19                        "What's for dinner on arrival night?": the ways to feed it
@@ -58,7 +58,7 @@ function foodRoot(frame: ToolFrame, query: Record<string, string | undefined>) {
     }
     return <NightScreen frame={frame} night={found} />;
   }
-  return <NightsScreen frame={frame} justBooked={query.booked ?? null} />;
+  return <NightsScreen frame={frame} justBooked={query.booked ?? null} justChanged={query.changed ?? null} />;
 }
 
 /** The flow bar on Food's own screens: the lit star once the trip's Food tile says everything is settled. */
@@ -72,7 +72,8 @@ const nightHref = (frame: ToolFrame, date: string, choose?: string) => `${frame.
 
 /** Where one thing on a night goes: its own screen once it is settled, its search while it is still to order. */
 function itemHref(frame: ToolFrame, item: NightItem): Route {
-  return (item.settled ? `${frame.root}/${item.bookingId}` : toolHref(frame.planId, "food", { for: bookingTarget(item.bookingId) })) as Route;
+  // What someone was bringing before they said no is on record, with its own screen to change it or take it off.
+  return (item.settled || item.declined ? `${frame.root}/${item.bookingId}` : toolHref(frame.planId, "food", { for: bookingTarget(item.bookingId) })) as Route;
 }
 
 const ITEM_ICONS: Record<MealSort, LucideIcon> = { delivered: Bike, groceries: ShoppingBasket, catering: Store, table: Utensils, cooking: ChefHat, bringing: Gift };
@@ -82,7 +83,9 @@ const SETTLED_WORDS: Record<MealSort, string> = { delivered: "Ordered", grocerie
 function NightStatus({ night }: { night: Night }) {
   if (night.items.length === 0) return <Status kind="wait">Nothing planned yet</Status>;
   const allSettled = night.items.every((item) => item.settled);
-  return <Status kind={allSettled ? "done" : "going"}>{night.line}</Status>;
+  // Whoever was bringing dinner has said no, and nothing else is settled: the night waits for her again.
+  const fellThrough = !night.sorted && night.items.some((item) => item.declined);
+  return <Status kind={allSettled ? "done" : fellThrough ? "wait" : "going"}>{night.line}</Status>;
 }
 
 /**
@@ -101,7 +104,7 @@ function timeOf(item: NightItem, frame: ToolFrame): string | null {
 
 // --- which night -------------------------------------------------------------------------------------
 
-function NightsScreen({ frame, justBooked }: { frame: ToolFrame; justBooked: string | null }) {
+function NightsScreen({ frame, justBooked, justChanged = null }: { frame: ToolFrame; justBooked: string | null; /** A meal on record whose details were changed a moment ago: said quietly. */ justChanged?: string | null }) {
   const { view, planId, spec, ctx } = frame;
   const food = foodNights(view);
   const bar = foodBar(frame);
@@ -125,7 +128,8 @@ function NightsScreen({ frame, justBooked }: { frame: ToolFrame; justBooked: str
   }
 
   const arrival = food.nights.find((night) => night.isArrival) ?? food.nights[0];
-  const open = arrival.items.find((item) => !item.settled) ?? null;
+  // An order still to place. (What someone was bringing before they said no is not one: that night is planned afresh.)
+  const open = arrival.items.find((item) => !item.settled && !item.declined) ?? null;
   // What was just settled, said once.
   const saved = justBooked ? (view.data.bookings.find((row) => row.id === justBooked && row.kind === "meal") ?? null) : null;
   const said = saved ? (spec.onRecord?.(saved, ctx)?.said ?? "Dinner is sorted.") : null;
@@ -189,7 +193,9 @@ function NightsScreen({ frame, justBooked }: { frame: ToolFrame; justBooked: str
   // time a star is shown is when this save lit Food's own.
   return (
     <FlowScaffold {...bar} backHref={hub} closeHref={hub} steps={head.steps ? frame.steps : undefined} step={1} title={head.title} lead={head.lead} after={fresh ? <ToolAfter frame={frame} fresh /> : undefined} action={head.action}>
-      {said && !fresh ? <BookedWord text={said} href={frame.root} /> : null}
+      {/* The quiet word, unless the headline already says it ("Wednesday night is sorted."): no toast repeats the title. */}
+      {said && !fresh && !(savedNight !== null && !head.steps) ? <BookedWord text={said} href={frame.root} /> : null}
+      {!said && justChanged && view.data.bookings.some((row) => row.id === justChanged && row.kind === "meal") ? <BookedWord text="Your changes are saved." href={frame.root} /> : null}
 
       <Section gap="tight" aria-labelledby="h-nights">
         <SectionHead id="h-nights" title="The nights of your trip" note={`${food.sorted} of ${food.nights.length} sorted`} />
@@ -258,7 +264,11 @@ function NightScreen({ frame, night }: { frame: ToolFrame; night: Night }) {
                 href={itemHref(frame, item)}
                 icon={ITEM_ICONS[item.sort]}
                 title={item.title}
-                sub={[item.settled ? SETTLED_WORDS[item.sort] : item.statusLabel, timeOf(item, frame), item.settled ? null : item.opensOn ? `Ordering opens ${formatDate(item.opensOn, { weekday: true })}` : item.actBy].filter(Boolean).join(" · ")}
+                sub={
+                  item.declined
+                    ? `${item.statusLabel}. Choose again below, or open it to change who’s bringing it.`
+                    : [item.settled ? SETTLED_WORDS[item.sort] : item.statusLabel, timeOf(item, frame), item.settled ? null : item.opensOn ? `Ordering opens ${formatDate(item.opensOn, { weekday: true })}` : item.actBy].filter(Boolean).join(" · ")
+                }
               />
             ))}
           </div>
@@ -266,7 +276,7 @@ function NightScreen({ frame, night }: { frame: ToolFrame; night: Night }) {
       ) : null}
 
       <Section gap="tight" aria-labelledby="h-where">
-        <SectionHead id="h-where" title={night.items.length > 0 ? "Add something else" : "Where from"} />
+        <SectionHead id="h-where" title={night.items.length === 0 ? "Where from" : night.items.every((item) => item.declined) ? "Choose again" : "Add something else"} />
         <MealChoices planId={planId} night={night.date} choices={choices} />
       </Section>
 

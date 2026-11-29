@@ -12,7 +12,7 @@
 // the shared save step like any booking, which is why this spec knows their forms too.
 
 import type { Booking } from "@/db/schema";
-import { bookedPrice, codeFields, dayText, datesNeedACheck, fieldsByKey, formatMoney, localParts, peopleChoices, priceValues, readCode, readDate, readPeople, readPrice, upperFirst } from "@/features/booking/kinds/shared";
+import { bookedPrice, codeFields, costHint, dayText, datesNeedACheck, fieldsByKey, formatMoney, localParts, peopleChoices, priceValues, readCode, readDate, readPeople, readPrice, upperFirst } from "@/features/booking/kinds/shared";
 import type { FlowContext, FlowTarget, FormSpec, FormValues, KindSpec, Moment, RowSpec } from "@/features/booking/types";
 import { hasAddress, oneLine, placeAt } from "@/features/stay/address";
 import { providerName, type FoodQuery } from "@/lib/booking";
@@ -156,7 +156,15 @@ function deliveryForm(target: FlowTarget | null, booking: Booking | null, ctx: F
       { type: "text", name: "vendor", label: type === "groceries" ? "Store" : type === "catering" ? "Caterer" : "Restaurant", optional: true, placeholder: type === "groceries" ? "Publix" : type === "catering" ? "Blue Door Sandwich Co." : "Luigi’s Trattoria" },
       { type: "date", name: "date", label: "Delivery day", half: true },
       { type: "time", name: "start", label: "Arrives from", half: true, hint: city ? `${city} time` : undefined },
-      { type: "money", name: "price", label: "What did it come to?", optional: true, currency: view.plan.currency, hint: "We’ll add it under Money." },
+      {
+        type: "money",
+        name: "price",
+        label: "What did it come to?",
+        optional: true,
+        currency: view.plan.currency,
+        // Who shares it, said before it is saved: the people the order feeds (the rule the save uses).
+        hint: costHint(view, { id: settled?.id, kind: "meal", personIds: (booking ?? target?.booking)?.personIds.length ? (booking ?? target?.booking)!.personIds : (target?.search.personIds ?? view.data.people.map((person) => person.id)) }),
+      },
     ],
     values: {
       code: settled?.confirmationCode ?? details?.orderNumber ?? "",
@@ -176,8 +184,8 @@ function deliveryForm(target: FlowTarget | null, booking: Booking | null, ctx: F
 export const foodSpec: KindSpec<"meal"> = {
   kind: "meal",
   toolName: "Food",
-  firstStep: "Which night",
-  searchStep: "Where from",
+  firstStep: "Night",
+  searchStep: "From where",
   star: "the food’s star",
 
   noun: ({ search, booking }) => thing(mealDetails(booking)?.mealType ?? (search?.kind === "meal" ? search.query.mealType : undefined)),

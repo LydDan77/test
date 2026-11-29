@@ -12,6 +12,7 @@ import { Section, SectionHead, SectionSub } from "@/components/ui/section";
 import { Sheet } from "@/components/ui/sheet";
 import { Answer } from "@/components/ui/sheet-paper";
 import { Status } from "@/components/ui/status";
+import { useToast } from "@/components/ui/toast";
 import { answerHandoff, changeSearch, openSeller, type ChangeResult } from "./actions";
 import { Fields } from "./fields";
 import { iconFor } from "./icons";
@@ -82,14 +83,48 @@ function listOr(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
 }
 
-/** One row's Change sheet: its fields, and Save. It closes itself once the change is saved. */
+/**
+ * What a Change sheet's button says: what pressing it does ("Use this pick-up"), never a bare
+ * "Save". By kind and row, then by row; "Save this change" for a row this list does not know.
+ */
+const USE_WORDS: Record<string, string> = {
+  "flight:from": "Use this airport",
+  "flight:to": "Use this airport",
+  "ride:from": "Use this pick-up",
+  "ride:to": "Use this drop-off",
+  "ride:pickup": "Use this time",
+  "meal:for": "Use this number",
+  pickup: "Use this pick-up",
+  return: "Use this drop-off",
+  car: "Use this size",
+  dates: "Use these dates",
+  travelers: "Use these people",
+  riders: "Use these people",
+  beds: "Use these people",
+  cabin: "Use this cabin",
+  where: "Use this place",
+  nights: "Use these nights",
+  kind: "Use this kind",
+  deliverTo: "Use this address",
+  when: "Use this time",
+  note: "Use this note",
+};
+export const changeButtonWords = (kind: string, rowKey: string): string => USE_WORDS[`${kind}:${rowKey}`] ?? USE_WORDS[rowKey] ?? "Save this change";
+
+/** One row's Change sheet: its fields, and its button. It closes itself once the change is saved, and a quiet word says so. */
 function ChangeForm({ planId, kind, target, row, onDone }: { planId: string; kind: string; target: string; row: RowSpec; onDone: () => void }) {
   const [state, formAction, pending] = useActionState<ChangeResult | null, FormData>(changeSearch, null);
+  const toast = useToast();
   const failed = state && !state.ok ? state : null;
   const done = state?.ok === true;
+  const said = useRef(false);
   useEffect(() => {
-    if (done) onDone();
-  }, [done, onDone]);
+    if (!done || said.current) return;
+    said.current = true;
+    // The sheet closes and the rows change quietly behind it: say that it was saved.
+    toast("Saved. The search is up to date.", { mark: "tick" });
+    onDone();
+  }, [done, onDone, toast]);
   if (!row.change) return null;
   // What she typed comes back after a mistake; the form is drawn again with it.
   const values = failed?.values ? { ...row.change.values, ...failed.values } : row.change.values;
@@ -106,7 +141,7 @@ function ChangeForm({ planId, kind, target, row, onDone }: { planId: string; kin
         </p>
       ) : null}
       <Button kind="primary" size="main" type="submit" busy={pending} busyLabel="Saving…">
-        Save this
+        {changeButtonWords(kind, row.key)}
       </Button>
     </form>
   );

@@ -20,6 +20,7 @@ import type { BookingDraft, BookingView, DraftResult, FieldSpec, FlowContext, Fo
 import { TIMINGS, type FoodProposal } from "@/lib/booking";
 import type { MealDetails, MealType, PlaceRef } from "@/lib/domain";
 import type { DietaryRollup } from "@/lib/people";
+import { declinedBringerOf } from "@/lib/readiness";
 import { addDays, compareDates, formatDate, isLocalDate, localDateOf, weekdayName, zonedToUtc, type LocalDate } from "@/lib/time";
 
 // --- what a meal booking is ----------------------------------------------------------------------
@@ -104,8 +105,13 @@ export type NightItem = {
   title: string;
   /** "Groceries". */
   short: string;
-  /** Ordered, booked or simply sorted. */
+  /** Ordered, booked or simply sorted. Not so once whoever was bringing it has said no. */
   settled: boolean;
+  /**
+   * Whoever was bringing it, by first name, when they have since said they can't make it
+   * (decision 9). The booking is not rewritten: the night is open again and the screen says why.
+   */
+  declined: string | null;
   /** "Booked", "Planned", "Still looking". */
   statusLabel: string;
   /** For one that is still to order: "Order window opens Dec 14", "Order by Dec 20". Null when there is nothing to say. */
@@ -198,15 +204,20 @@ export function foodNights(view: BookingView): FoodNights {
     if (!date) continue;
     const sort = sortOf(booking);
     const vendor = details?.vendorName ?? booking.vendorName;
-    const settled = isSettled(booking);
+    const gone = declinedBringerOf(booking, view.data.people);
+    const declined = gone ? firstName(gone.name) : null;
+    const settled = isSettled(booking) && !gone;
     const opens = entry.actBy.opensOn;
+    // "Dan is bringing lasagna" is no longer true once Dan has said no.
+    const was = gone ? booking.title.replace(/ is bringing /, " was bringing ") : null;
     const item: NightItem = {
       bookingId: booking.id,
       sort,
-      title: settled && !isDelivery(sort) ? booking.title : mealTitle(sort, settled ? vendor : null),
-      short: settled && !isDelivery(sort) ? booking.title : shortTitle(sort, settled ? vendor : null),
+      title: was ?? (settled && !isDelivery(sort) ? booking.title : mealTitle(sort, settled ? vendor : null)),
+      short: was ?? (settled && !isDelivery(sort) ? booking.title : shortTitle(sort, settled ? vendor : null)),
       settled,
-      statusLabel: entry.statusLabel,
+      declined,
+      statusLabel: declined ? `${declined} can’t make it now` : entry.statusLabel,
       actBy: settled ? null : entry.actBy.line,
       opensOn: !settled && opens && compareDates(opens, view.today) > 0 ? opens : null,
       waiting: !settled && Boolean(opens) && compareDates(opens as string, view.today) > 0,
@@ -224,6 +235,7 @@ export function foodNights(view: BookingView): FoodNights {
 
   const nights = [...dates].sort(compareDates).map((date): Night => {
     const items = (byDate.get(date) ?? []).sort((a, b) => (a.at ? Date.parse(a.at.at) : 0) - (b.at ? Date.parse(b.at.at) : 0));
+    const sorted = items.some((item) => item.settled);
     const [weekday, day] = [weekdayName(date), formatDate(date)];
     return {
       date,
@@ -235,8 +247,10 @@ export function foodNights(view: BookingView): FoodNights {
       items,
       // Groceries alone still leave "what's for dinner" open only in the strictest reading: a
       // settled thing of any sort means the night was looked after.
-      sorted: items.some((item) => item.settled),
-      line: items.map((item) => (item.settled ? item.short : `${item.short} (planned)`)).join(" · "),
+      sorted,
+      line: items
+        .map((item) => (item.settled ? item.short : item.declined ? (sorted ? item.short : `${item.declined} can’t make it now, so dinner is open again`) : `${item.short} (planned)`))
+        .join(" · "),
     };
   });
   return { nights, arrival, sorted: nights.filter((night) => night.sorted).length };
@@ -328,7 +342,8 @@ export function homeForm(sort: HomeSort, view: BookingView, from: { night: Local
   const when = details?.windowStart ? localParts(details.windowStart.at, details.windowStart.tz) : null;
   const usual = windowFor(view, from.night, sort);
   const city = cityOf(view);
-  const count = details?.headcount ?? peopleChoices(view).length;
+  // A plan made for six with one name on its list is a table for six (finding P1).
+  const count = details?.headcount ?? Math.max(peopleChoices(view).length, view.plan.people);
   const dayField: FieldSpec[] = booking ? [{ type: "date", name: "date", label: "Day", half: true }] : [];
   const timeField: FieldSpec = { type: "time", name: "time", label: sort === "table" ? "Time of the table" : "Dinner time", half: Boolean(booking), hint: city ? `${city} time` : undefined };
   const base = { date: when?.date ?? usual.date, time: when?.time ?? usual.start };
@@ -383,7 +398,7 @@ export function homeDraft(sort: HomeSort, values: FormValues, view: BookingView,
 
   let vendor: string | null = null;
   let code: string | null = null;
-  let headcount = existing?.headcount ?? (peopleChoices(view).length || view.plan.people || undefined);
+  let headcount = existing?.headcount ?? (Math.max(peopleChoices(view).length, view.plan.people) || undefined);
   let what = "";
   if (sort === "table") {
     vendor = (values.name ?? "").replace(/\s+/g, " ").trim();

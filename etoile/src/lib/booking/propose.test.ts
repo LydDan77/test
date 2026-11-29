@@ -179,13 +179,17 @@ describe("stay", () => {
   it("proposes a whole home for a big family, on the days the flights give", () => {
     const data = hartley({ bookings: [SEATTLE_FLIGHTS] });
     const [stay] = proposeSearch("lodging", contextFor(data));
-    expect(stay.query).toMatchObject({ lodgingType: "rental", checkInDate: "2026-12-19", checkOutDate: "2026-12-27", adults: 7, children: 2, infants: 0, childAges: [9, 5], rooms: 1 });
+    // Rob and June live in Orlando (their arrival says "local"): they sleep at home, and no bed
+    // is looked for them (hand-over H-4). The reason says so, instead of "all 9 of you".
+    expect(stay.query).toMatchObject({ lodgingType: "rental", checkInDate: "2026-12-19", checkOutDate: "2026-12-27", adults: 5, children: 2, infants: 0, childAges: [9, 5], rooms: 1 });
+    expect(stay.personIds).not.toContain("p-rob");
+    expect(stay.personIds).not.toContain("p-june");
     expect(stay.query.place?.name).toBe("Orlando");
-    expect(stay.summary).toBe("Orlando, FL · Sat Dec 19 to Sun Dec 27 · 7 adults, 2 children · A whole home");
+    expect(stay.summary).toBe("Orlando, FL · Sat Dec 19 to Sun Dec 27 · 5 adults, 2 children · A whole home");
     expect(fieldOf(stay, "checkIn")).toMatchObject({ display: "Sat Dec 19", because: "the night you arrive" });
     expect(fieldOf(stay, "checkOut").because).toBe("the day you fly home");
-    expect(fieldOf(stay, "guests")).toMatchObject({ display: "7 adults, 2 children", because: "all 9 of you" });
-    expect(fieldOf(stay, "type")).toMatchObject({ display: "A whole home", because: "9 of you fit best under one roof" });
+    expect(fieldOf(stay, "guests")).toMatchObject({ display: "5 adults, 2 children", because: "everyone but Rob and June, who live nearby" });
+    expect(fieldOf(stay, "type")).toMatchObject({ display: "A whole home", because: "7 of you fit best under one roof" });
     expect(fieldOf(stay, "rooms")).toMatchObject({ label: "Homes", display: "1 home", because: "one place for everyone" });
     expect(stay.status).toBe("open");
   });

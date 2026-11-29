@@ -458,6 +458,47 @@ describe("addRide and removeRide", () => {
   });
 });
 
+describe("a driver who has since said they can't make it (decision 9, hand-over H-1)", () => {
+  const day = () => localDateOf(new Date(Date.now() + 5 * 86_400_000), ET);
+
+  it("opens the ride again and says why, without rewriting anything", async () => {
+    const rob = await person("Rob");
+    const lydiaRow = await person("Lydia");
+    let to = "";
+    try {
+      await addRide(null, form({ planId, what: "Dinner out", to: "Dockside Pizza, Windermere", from: "", date: day(), time: "18:00", people: [lydiaRow.id, rob.id] }));
+    } catch (error) {
+      to = (error as Error).message;
+    }
+    const key = decodeURIComponent(to.split("ride=")[1]);
+    await expect(choosePickup(null, form({ planId, ride: key, driver: rob.id, door: "", date: day(), time: "18:10" }))).rejects.toEqual(redirected(/\/rides$/));
+    const before = await load();
+    expect(statusOf(before.view, findSubject(before.view, before.model, key)!, before.clock)).toEqual({ kind: "done", words: "Rob is driving at 6:10 PM" });
+
+    await t.db.update(schema.people).set({ rsvpStatus: "no" }).where(eq(schema.people.id, rob.id));
+    const { view, model, clock } = await load();
+    const subject = findSubject(view, model, key)!;
+    expect(subject).toMatchObject({ how: "undecided", settled: false, open: true, driver: null, driverGone: "Rob" });
+    expect(statusOf(view, subject, clock)).toEqual({ kind: "wait", words: "Rob can’t make it, so nobody is driving yet" });
+    // He is not offered as the driver again, and the row itself still names him: nothing was rewritten.
+    expect(driverChoices(view, subject).map((driver) => driver.firstName)).not.toContain("Rob");
+    const row = (await rides()).find((ride) => ride.title === "Dinner out")!;
+    expect(row.details).toMatchObject({ driverPersonId: rob.id });
+  });
+
+  it("says the same for an airport pickup he was driving", async () => {
+    const rob = await person("Rob");
+    const first = await load();
+    const landing = first.model.arrivals.find((subject) => subject.how === "undecided" && subject.ride)!;
+    await expect(choosePickup(null, form({ planId, ride: landing.key, driver: rob.id, door: "", date: landingDay(landing), time: "19:15" }))).rejects.toBeTruthy();
+    await t.db.update(schema.people).set({ rsvpStatus: "no" }).where(eq(schema.people.id, rob.id));
+    const { view, model, clock } = await load();
+    const again = model.arrivals.find((subject) => subject.ride?.id === landing.ride!.id)!;
+    expect(again).toMatchObject({ how: "undecided", driverGone: "Rob" });
+    expect(statusOf(view, again, clock).words).toBe("Rob can’t make it, so nobody is driving yet");
+  });
+});
+
 describe("a new plan, which starts out waiting for a ride to be arranged", () => {
   const MCO = { kind: "airport" as const, name: "Orlando International Airport", locality: "Orlando", countryCode: "US", lat: 28.4322, lon: -81.3083, tz: ET, iata: "MCO" };
   const ORLANDO = { kind: "city" as const, name: "Orlando", region: "Florida", countryCode: "US", lat: 28.53834, lon: -81.37924, tz: ET };

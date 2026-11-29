@@ -322,7 +322,7 @@ describe("handoffLinks for a booking row", () => {
   it("uses a stay's own place, dates and people", () => {
     const links = handoffLinks(LAKESIDE_STAY, ctx);
     expect(providers(links)).toEqual(["vrbo", "airbnb", "booking", "hotels", "expedia"]);
-    expect(links[1].url).toBe("https://www.airbnb.com/s/Orlando--FL/homes?checkin=2026-12-19&checkout=2026-12-27&adults=7&children=2&infants=0&pets=0");
+    expect(links[1].url).toBe("https://www.airbnb.com/s/Orlando--FL/homes?checkin=2026-12-19&checkout=2026-12-27&adults=5&children=2&infants=0&pets=0");
   });
 
   it("finds the ride that meets a booking's landing", () => {

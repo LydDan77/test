@@ -341,7 +341,7 @@ export type SaveResult = ActionResult<{ bookingId: string }>;
 const EXPENSE_CATEGORY: Record<SearchKind, ExpenseCategory> = { flight: "airfare", lodging: "lodging", car: "car_rental", ride: "rideshare_taxi", meal: "meals" };
 
 /** The cost of a booking under Money: shared the way this kind of plan shares, among the people it covers. */
-async function recordPrice(tx: DbTx, plan: Plan, kind: SearchKind, booking: Booking, draft: BookingDraft, view: BookingView): Promise<string | null> {
+async function recordPrice(tx: DbTx, user: SessionUser, plan: Plan, kind: SearchKind, booking: Booking, draft: BookingDraft, view: BookingView): Promise<string | null> {
   // The cost goes when the price is taken off the booking: Money never keeps one the booking no longer has.
   if (!draft.price) {
     if (booking.expenseId) await tx.delete(schema.expenses).where(and(eq(schema.expenses.id, booking.expenseId), eq(schema.expenses.planId, plan.id)));
@@ -369,7 +369,8 @@ async function recordPrice(tx: DbTx, plan: Plan, kind: SearchKind, booking: Book
     .insert(schema.expenses)
     .values({
       planId: plan.id,
-      date: localDateOf(new Date(), plan.tz),
+      // The day she paid is today where she is, not by the calendar of the place she is going (finding T28; Money dates its own costs the same way).
+      date: localDateOf(new Date(), user.home.tz),
       ...fields,
       category: EXPENSE_CATEGORY[kind],
       paidByPersonId: payerId,
@@ -412,6 +413,19 @@ async function settleBeds(tx: DbTx, plan: Plan, saved: Booking, spec: KindSpec, 
       .update(schema.bookings)
       .set({ personIds: before.filter((id) => !sleepers.includes(id)), details: { ...other.details, rooms } })
       .where(and(eq(schema.bookings.id, other.id), eq(schema.bookings.planId, plan.id)));
+  }
+  // The stay's own rooms: someone unticked has no bed in one of them any more. (A room names
+  // its people, and the sleeping plan reads the rooms: left alone, the room would go on
+  // saying they sleep here, whatever the form said.) A room this empties is let go.
+  if (sleepers.length > 0 && saved.details.rooms.some((room) => room.personIds.some((id) => !sleepers.includes(id)))) {
+    const rooms = saved.details.rooms
+      .map((room) => ({ before: room.personIds.length, room: { ...room, personIds: room.personIds.filter((id) => sleepers.includes(id)) } }))
+      .filter(({ before, room }) => room.personIds.length > 0 || before === 0)
+      .map(({ room }) => room);
+    await tx
+      .update(schema.bookings)
+      .set({ details: { ...saved.details, rooms } })
+      .where(and(eq(schema.bookings.id, saved.id), eq(schema.bookings.planId, plan.id)));
   }
   // Their own page names this stay; someone unticked no longer points at it.
   if (sleepers.length > 0) await tx.update(schema.people).set({ lodgingBookingId: saved.id }).where(and(eq(schema.people.planId, plan.id), inArray(schema.people.id, sleepers)));
@@ -478,7 +492,7 @@ async function linkArrivals(tx: DbTx, plan: Plan, booking: Booking, spec: KindSp
 export async function saveBooking(_prev: SaveResult | null, formData: FormData): Promise<SaveResult> {
   const loaded = await load(formText(formData, "planId"), formText(formData, "kind"));
   if (!loaded) return fail(NOT_HERE_YET);
-  const { plan, spec, model, ctx, view } = loaded;
+  const { user, plan, spec, model, ctx, view } = loaded;
   const values = formValues(formData, ["planId", "kind", "target", "booking", "handoff"]);
 
   const targetKey = formText(formData, "target");
@@ -532,7 +546,7 @@ export async function saveBooking(_prev: SaveResult | null, formData: FormData):
         : await tx.insert(schema.bookings).values({ planId: plan.id, kind: spec.kind, ...fields }).returning();
       if (!saved) throw new Error("The booking to save is gone");
 
-      const expenseId = await recordPrice(tx, plan, spec.kind, saved, draft, view);
+      const expenseId = await recordPrice(tx, user, plan, spec.kind, saved, draft, view);
       if (expenseId !== saved.expenseId) await tx.update(schema.bookings).set({ expenseId }).where(and(eq(schema.bookings.id, saved.id), eq(schema.bookings.planId, plan.id)));
 
       // Every visit for this booking is answered now: this one with yes, any other with "not this one".
@@ -559,7 +573,10 @@ export async function saveBooking(_prev: SaveResult | null, formData: FormData):
     return fail("We couldn’t save your booking just now.", { values });
   }
 
-  redirect((toolHref(plan.id, TOOL_FOR_KIND[spec.kind], { booked: bookingId })) as Route);
+  // A booking that was already on record was changed, not booked: its star was lit before, so
+  // the screen says "saved" quietly instead of showing a star coming on again.
+  const wasSettled = editing !== null && (editing.status === "booked" || editing.status === "done");
+  redirect((toolHref(plan.id, TOOL_FOR_KIND[spec.kind], wasSettled ? { changed: bookingId } : { booked: bookingId })) as Route);
 }
 
 // --- a household that books its own ----------------------------------------------------------------

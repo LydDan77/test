@@ -14,7 +14,7 @@
 // are drawn from: the night must be one of the plan's own, and a person named by id must be
 // one of the plan's people.
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -53,6 +53,17 @@ function untouched(view: BookingView): Booking | null {
   return view.data.bookings.find(isUntouched) ?? null;
 }
 
+/**
+ * What someone was bringing for this night before they said they can't make it (decision 9):
+ * the new choice for the night takes its place, so the night is not asked about twice.
+ */
+async function replaceFallenThrough(view: BookingView, planId: string, night: LocalDate): Promise<void> {
+  const gone = (foodNights(view).nights.find((entry) => entry.date === night)?.items ?? []).filter((item) => item.declined).map((item) => item.bookingId);
+  if (gone.length === 0) return;
+  const db = await getDb();
+  await db.delete(schema.bookings).where(and(eq(schema.bookings.planId, planId), eq(schema.bookings.kind, "meal"), inArray(schema.bookings.id, gone)));
+}
+
 async function load(formData: FormData) {
   // 1. Who is asking. 2. The plan, only if it is theirs: anything else ends in the not-found page.
   const user = await requireUser();
@@ -84,6 +95,7 @@ export async function planMeal(_prev: MealResult | null, formData: FormData): Pr
     const read = homeDraft("cooking", {}, view, { night });
     if (!read.ok) return fail(Object.values(read.fieldErrors)[0] ?? "We couldn’t set that up.");
     const bookingId = await writeHome(plan.id, read.draft, spare, false);
+    await replaceFallenThrough(view, plan.id, night);
     redirect(toolHref(plan.id, "food", { booked: bookingId }) as Route);
   }
 
@@ -126,6 +138,7 @@ export async function planMeal(_prev: MealResult | null, formData: FormData): Pr
     ? await db.update(schema.bookings).set(values).where(and(eq(schema.bookings.id, spare.id), eq(schema.bookings.planId, plan.id))).returning({ id: schema.bookings.id })
     : await db.insert(schema.bookings).values({ planId: plan.id, kind: "meal", ...values }).returning({ id: schema.bookings.id });
   if (!row) return fail("We couldn’t set that up. Go back and try again.");
+  await replaceFallenThrough(view, plan.id, night);
   redirect(toolHref(plan.id, "food", { for: bookingTarget(row.id) }) as Route);
 }
 
@@ -191,6 +204,7 @@ export async function saveMeal(_prev: MealResult | null, formData: FormData): Pr
   let bookingId: string;
   try {
     bookingId = await writeHome(plan.id, read.draft, untouched(view), sort === "bringing");
+    await replaceFallenThrough(view, plan.id, where.night);
   } catch (error) {
     console.error("[food] a night could not be saved:", error instanceof Error ? error.message : error);
     return fail("We couldn’t save that just now. Nothing was lost: try again.", { values });
