@@ -68,14 +68,21 @@ async function copyLinkFor(page: Page, who: string | RegExp): Promise<string> {
 }
 
 /** Opens an address as someone who is not signed in, in a browser of their own, and says how it answered. */
-async function openSignedOut(browser: Browser, url: string): Promise<{ status: number; path: string; errors: string[] }> {
+// `gone` is what a visitor is told, not the status line: the page's shell is sent before the
+// link is looked up, so a link that no longer works answers 200 and then says so on the screen.
+async function openSignedOut(browser: Browser, url: string): Promise<{ status: number; path: string; errors: string[]; gone: boolean }> {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const visitor = await context.newPage();
   const errors: string[] = [];
   visitor.on("pageerror", (error) => errors.push(error.message));
   const response = await visitor.goto(url);
   await visitor.waitForLoadState("load");
-  const result = { status: response?.status() ?? 0, path: new URL(visitor.url()).pathname, errors };
+  const status = response?.status() ?? 0;
+  // Either screen ends in a heading: the invitation's, or "This page isn’t available."
+  const heading = visitor.getByRole("heading", { level: 1 }).first();
+  if (status < 400) await expect(heading).toBeVisible({ timeout: 30_000 });
+  const gone = status === 404 || /isn’t available/.test(status < 400 ? await heading.innerText() : "");
+  const result = { status, path: new URL(visitor.url()).pathname, errors, gone };
   await context.close();
   return result;
 }
@@ -177,7 +184,7 @@ test("a new plan: add two households by pasting names, send a link, record a rep
   const fresh = await openSignedOut(browser, secondLink);
   expect(fresh.status).toBeLessThan(500);
   // A draft page answers "not there" to every link; whatever the new link gets, the old one gets no more than that.
-  if (first.status === 200) expect(old.status).toBe(404);
+  if (!first.gone) expect(old.gone, "the old link must stop working").toBe(true);
 
   // Remove a person, behind a sheet that says what goes with them.
   await page.getByRole("link", { name: /Walt Vance/ }).click();
@@ -244,8 +251,9 @@ test("the example plan: 9 people, 7 coming, 2 without a reply, arrivals in order
   await expect(page.getByRole("blockquote", { name: /The words to send/ })).not.toContainText(before);
   const after = await copyLinkFor(page, /^Copy the message for/);
   expect(after).not.toBe(before);
-  expect((await openSignedOut(browser, before)).status).toBe(404);
-  expect((await openSignedOut(browser, after)).status).toBe(opened.status);
+  expect(opened.gone, "the example's page is up, so the household's link opens it").toBe(false);
+  expect((await openSignedOut(browser, before)).gone, "the old link must stop working").toBe(true);
+  expect((await openSignedOut(browser, after)).gone).toBe(false);
 
   expect(complaints).toEqual([]);
 });

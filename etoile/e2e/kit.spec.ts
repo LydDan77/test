@@ -9,6 +9,9 @@ import { signUpFreshAccount } from "./support/account";
 // its drawn height on a wide screen, the weight of a kept trip's name, and the client
 // behaviours (the sheet, a place field, the stepper, a busy button, copy, the toast, the theme).
 
+// The galleries exist only in development: a production build answers 404 for /dev.
+test.skip(process.env.E2E_MODE !== "dev", "the galleries under /dev are not served in production");
+
 /** Fails the test if the page logs a hydration mismatch. */
 function watchHydration(page: Page): string[] {
   const seen: string[] = [];
