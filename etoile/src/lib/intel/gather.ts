@@ -27,6 +27,7 @@ import { buildBriefing } from "./briefing";
 import type { Briefing, BriefingStateInput, PlaceSignal, PlanSignals } from "./briefing-types";
 import { getAirportStatus, getForecast, getNews, getPublicHolidaysBetween, getTravelAdvisory, getTypicalWeather, getWeatherAlerts } from "./providers";
 import { planFacts, signalNeeds, type PlaceNeed, type SignalNeeds } from "./rules";
+import { chosenNewsSourceIds } from "./sources";
 import type {
   AirportStatusSignal,
   ForecastSignal,
@@ -149,11 +150,12 @@ export async function gatherSignals(user: GatherUser, plans: readonly PlanData[]
     airportStatus = guarded(() => getAirportStatus([...airports.values()], { now }), limit);
   }
 
-  // The headlines are one list for everybody.
+  // The headlines are one list for all of a person's plans, read from the sources they have
+  // left on (You, "Heads up reads"; chosenNewsSourceIds reads the choice from their marks).
   let news: Promise<SourceResult<NewsSignal>> | null = null;
   if (needs.some((entry) => entry.needs.news)) {
     asked.push("news");
-    news = guarded(() => getNews({ now }), limit);
+    news = guarded(() => getNews({ now, sourceIds: chosenNewsSourceIds(options.states) }), limit);
   }
 
   // Advisories all come from one feed. The first question fetches it; the rest read the cache,

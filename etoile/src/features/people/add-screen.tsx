@@ -1,10 +1,9 @@
 import { ArrowRight } from "lucide-react";
-import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Section, SectionHead } from "@/components/ui/section";
 import { AddPeopleForm } from "./add-people-form";
 import type { PeopleScreen } from "./load";
-import { HouseholdCards, PeopleAfter, PeopleFlow, inSentence } from "./parts";
+import { GoneScreen, HouseholdCards, PeopleFlow, peopleAfter, inSentence } from "./parts";
 
 // Add people (step 1 of "Add people · Send the page"): "Who are you inviting?", a household at
 // a time. Under the form, who is on the list so far, and the way on to sending the page.
@@ -15,7 +14,7 @@ export function AddPeopleScreen({ screen, partyId }: { screen: PeopleScreen; par
   const { view, model } = screen;
   const { routes } = model;
   const party = partyId ? model.households.find((household) => household.partyId === partyId) : undefined;
-  if (partyId && !party) notFound();
+  if (partyId && !party) return <GoneScreen screen={screen} />;
   const others = model.households.filter((household) => household.people.some((person) => !person.you));
   const count = model.people.length;
 
@@ -26,7 +25,7 @@ export function AddPeopleScreen({ screen, partyId }: { screen: PeopleScreen; par
       step={1}
       title={party ? `Who else is in ${inSentence(party.name)}?` : "Who are you inviting?"}
       lead={party ? "Add their names. Everything else can wait." : `One ${view.words.party} at a time. Names are enough; everything else can wait.`}
-      after={party ? undefined : <PeopleAfter screen={screen} />}
+      after={party ? undefined : peopleAfter(screen)}
     >
       <Section gap="tight" aria-label={party ? `Add to ${party.name}` : "Add people"}>
         <AddPeopleForm planId={view.plan.id} party={party ? { id: party.partyId, name: party.name } : undefined} words={{ party: view.words.party }} family={view.plan.template === "family_event"} />

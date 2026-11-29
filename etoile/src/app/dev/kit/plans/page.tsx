@@ -1,3 +1,4 @@
+import { ListChecks, Package } from "lucide-react";
 import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -31,11 +32,11 @@ export default function KitPlansPage() {
       <Group id="asides" title="Asides" note="Small things said beside a screen’s main content. Built from parts that are drawn: the “More” pill, a field’s mistake line, the 13px “as of” line.">
         <Specimen label="MoreFold, closed" note="The rest of a long list, folded behind one quiet pill. A native <details>: it opens before the page’s scripts arrive, by keyboard, and says whether it is open.">
           <Stack>
-            <ItemCard title="Arrange airport pickups." sub="Due Dec 12." kicker="To do" action={<Button>Mark done</Button>} />
+            <ItemCard icon={ListChecks} title="Arrange airport pickups." sub="Due Dec 12." kicker="To do" action={<Button>Mark done</Button>} />
             <MoreFold more="See the other 2" fewer="Show fewer">
               <Stack className="mt-3">
-                <ItemCard title="Confirm who cooks what." sub="Due Dec 12." kicker="To do" action={<Button>Mark done</Button>} />
-                <ItemCard title="1 box is on its way." sub="It should arrive Dec 21." kicker="Send ahead" action={<Button>Track it</Button>} />
+                <ItemCard icon={ListChecks} title="Confirm who cooks what." sub="Due Dec 12." kicker="To do" action={<Button>Mark done</Button>} />
+                <ItemCard icon={Package} title="1 box is on its way." sub="It should arrive Dec 21." kicker="Send ahead" action={<Button>Track it</Button>} />
               </Stack>
             </MoreFold>
           </Stack>
@@ -85,11 +86,11 @@ export default function KitPlansPage() {
 function MoreFoldOpen() {
   return (
     <Stack>
-      <ItemCard title="Arrange airport pickups." sub="Due Dec 12." kicker="To do" action={<Button>Mark done</Button>} />
+      <ItemCard icon={ListChecks} title="Arrange airport pickups." sub="Due Dec 12." kicker="To do" action={<Button>Mark done</Button>} />
       <MoreFold more="See the other 2" fewer="Show fewer" open>
         <Stack className="mt-3">
-          <ItemCard title="Confirm who cooks what." sub="Due Dec 12." kicker="To do" action={<Button>Mark done</Button>} />
-          <ItemCard title="1 box is on its way." sub="It should arrive Dec 21." kicker="Send ahead" action={<Button>Track it</Button>} />
+          <ItemCard icon={ListChecks} title="Confirm who cooks what." sub="Due Dec 12." kicker="To do" action={<Button>Mark done</Button>} />
+          <ItemCard icon={Package} title="1 box is on its way." sub="It should arrive Dec 21." kicker="Send ahead" action={<Button>Track it</Button>} />
         </Stack>
       </MoreFold>
     </Stack>

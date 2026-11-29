@@ -82,7 +82,7 @@ export function flowModel<K extends SearchKind>(view: BookingView, kind: K): Flo
 
   const tool = TOOL_FOR_KIND[kind];
   const leftHere = view.thingsLeft.items.filter((item) => item.kind === tool).length;
-  return { kind, tool, open, booked, lastOne: open.length <= 1 && leftHere <= 1 };
+  return { kind, tool, open, booked, left: leftHere, lastOne: open.length <= 1 && leftHere === 1 };
 }
 
 /** The open thing a key names, or null. "new" names nothing: it is a booking recorded from scratch. */

@@ -4,9 +4,10 @@ import { Check, Copy, Share } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Problem } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
+import { MessageBlock } from "@/components/ui/people-parts";
 import { markInvited } from "./actions";
 
-// "Share" and "Copy" for a household's message. The app sends nothing itself: Share opens the
+// A household's message with "Share" and "Copy". The app sends nothing itself: Share opens the
 // phone's own share sheet (so the words land in the chat she already uses), Copy puts them on
 // the clipboard. Either way the household then counts as having been sent its link, which is
 // what turns "Invite your guests" into "Dana and Chris have not replied" everywhere else.
@@ -40,11 +41,13 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function SendButtons({
+export function MessageToSend({
   planId,
   partyId,
   title,
-  text,
+  invite,
+  nudge,
+  kind,
   who,
   stacked = false,
 }: {
@@ -53,13 +56,22 @@ export function SendButtons({
   partyId: string;
   /** The plan's name, for the share sheet's heading. */
   title: string;
-  /** The whole message, link included. */
-  text: string;
+  /** The first message, link included. */
+  invite: string;
+  /** The shorter one for a household that already has its link. */
+  nudge: string;
+  /** Which of the two fits the household as this screen opened. */
+  kind: "invite" | "nudge";
   /** Who it is for, for a screen reader: "Dana and Chris". */
   who: string;
   /** The household's own screen: a filled Share with Copy under it, both full width. */
   stacked?: boolean;
 }) {
+  // The wording she was shown is the wording that stays while she is here: sending the
+  // invitation marks the household as sent, and the words must not turn into a nudge under
+  // her thumb. (The link inside them is always the current one.)
+  const [wording] = useState(kind);
+  const text = wording === "nudge" ? nudge : invite;
   const [said, setSaid] = useState<"idle" | "copied" | "shared" | "failed">("idle");
   const [, startTransition] = useTransition();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -99,26 +111,31 @@ export function SendButtons({
 
   const copied = said === "copied";
   return (
-    <>
-      <div className={stacked ? "flex w-full flex-col gap-2.5" : "flex flex-wrap gap-2.5"}>
-        <Button kind={stacked ? "primary" : "soft"} size={stacked ? "main" : "mid"} icon={Share} onClick={share} aria-label={`Share the message for ${who}`}>
-          Share
-        </Button>
-        <Button kind={stacked ? "soft" : "outline"} size={stacked ? "main" : "mid"} icon={copied ? Check : Copy} onClick={copy} aria-label={`Copy the message for ${who}`}>
-          {/* both labels share one cell, so the button keeps its width when the word changes */}
-          <span className="grid">
-            <span className={copied ? "invisible col-start-1 row-start-1" : "col-start-1 row-start-1"}>Copy</span>
-            <span className={copied ? "col-start-1 row-start-1" : "invisible col-start-1 row-start-1"} aria-hidden={!copied || undefined}>
-              Copied
+    <MessageBlock
+      label={`The words to send ${who}`}
+      actions={
+        <div className={stacked ? "flex w-full flex-col gap-2.5" : "flex flex-wrap gap-2.5"}>
+          <Button kind={stacked ? "primary" : "soft"} size={stacked ? "main" : "mid"} icon={Share} onClick={share} aria-label={`Share the message for ${who}`}>
+            Share
+          </Button>
+          <Button kind={stacked ? "soft" : "outline"} size={stacked ? "main" : "mid"} icon={copied ? Check : Copy} onClick={copy} aria-label={`Copy the message for ${who}`}>
+            {/* both labels share one cell, so the button keeps its width when the word changes */}
+            <span className="grid">
+              <span className={copied ? "invisible col-start-1 row-start-1" : "col-start-1 row-start-1"}>Copy</span>
+              <span className={copied ? "col-start-1 row-start-1" : "invisible col-start-1 row-start-1"} aria-hidden={!copied || undefined}>
+                Copied
+              </span>
             </span>
+          </Button>
+          {/* Heard as well as seen. Never a toast: nothing was lit. */}
+          <span role="status" className="sr-only">
+            {copied ? `Copied. Paste it into a message to ${who}.` : said === "shared" ? `Shared with ${who}.` : ""}
           </span>
-        </Button>
-      </div>
-      {/* Heard as well as seen. Never a toast: nothing was lit. */}
-      <span role="status" className="sr-only">
-        {copied ? `Copied. Paste it into a message to ${who}.` : said === "shared" ? `Shared with ${who}.` : ""}
-      </span>
-      {said === "failed" ? <Problem>We couldn’t copy that. Select the words above and copy them yourself.</Problem> : null}
-    </>
+          {said === "failed" ? <Problem className="mt-0 w-full">We couldn’t copy that. Select the words above and copy them yourself.</Problem> : null}
+        </div>
+      }
+    >
+      {text}
+    </MessageBlock>
   );
 }

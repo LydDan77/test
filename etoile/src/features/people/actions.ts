@@ -364,7 +364,8 @@ export type ReplyResult = ActionResult<{ changed: number }>;
 /**
  * Records a reply on someone's behalf: they told her in the family chat, not on the page.
  *
- * Fields: planId; `personId` for one person or `partyId` for everyone in a household;
+ * Fields: planId; `personId` for one person or `partyId` for everyone in a household (the
+ * organizer herself is left as she is: her reply is changed by name);
  * `reply`: "yes" | "no" | "maybe" | "none" ("none" puts them back to no reply yet).
  */
 export async function recordReply(_prev: ReplyResult | null, formData: FormData): Promise<ReplyResult> {
@@ -388,10 +389,11 @@ export async function recordReply(_prev: ReplyResult | null, formData: FormData)
     const party = await findPartyInPlan(plan.id, partyIdSent);
     if (!party) return fail(GONE_PARTY(words.party));
     const members = await db
-      .select({ id: schema.people.id })
+      .select({ id: schema.people.id, role: schema.people.role })
       .from(schema.people)
       .where(and(eq(schema.people.planId, plan.id), eq(schema.people.partyId, party.id)));
-    ids = members.map((member) => member.id);
+    // "A reply for them" is for the people she is asking: her own reply is hers to change, by name.
+    ids = members.filter((member) => member.role !== "organizer").map((member) => member.id);
     if (ids.length === 0) return fail(`Nobody is in that ${words.party} yet.`);
   }
 

@@ -114,8 +114,10 @@ test("a new plan: add two households by pasting names, send a link, record a rep
   await expect(title(page)).toHaveText("Send each household its link.");
   await expect(page.getByRole("blockquote", { name: "The words to send Ruth and Walt" })).toContainText("Hi Ruth and Walt, here’s our page for");
   const firstLink = await copyLinkFor(page, "Ruth and Walt");
-  // Copying it counts as sending it.
-  await expect(page.getByRole("heading", { name: "Sent, no reply yet" })).toBeVisible();
+  // Copying it counts as sending it: the card says so, and keeps the words she copied.
+  await expect(page.getByRole("link", { name: /^Vance household Sent\. No reply yet\./ })).toBeVisible();
+  await expect(page.getByText("1 still to send")).toBeVisible();
+  await expect(page.getByRole("blockquote", { name: "The words to send Ruth and Walt" })).toContainText("Hi Ruth and Walt, here’s our page for");
 
   // Someone who is not signed in opens it: the plan's page, or its not-ready notice. Never an error, never the sign-in page.
   const first = await openSignedOut(browser, firstLink);
@@ -154,8 +156,8 @@ test("a new plan: add two households by pasting names, send a link, record a rep
   await page.getByRole("radio", { name: "Yes" }).check({ force: true });
   await page.getByRole("button", { name: "Save how they arrive" }).click();
   await page.waitForURL(`**${plan}/people#arrivals`);
-  const rows = await arrivals(page).getByRole("link").filter({ hasText: /\(2\)/ }).allTextContents();
-  expect(rows.map((row) => (row.includes("Dana and Chris") ? "Dana and Chris" : "Vance household"))).toEqual(["Dana and Chris", "Vance household"]);
+  // (toHaveText waits for the list to settle and checks the order.)
+  await expect(arrivals(page).getByRole("link").filter({ hasText: /\(2\)/ })).toHaveText([/Dana and Chris \(2\)/, /Vance household \(2\)/]);
   await expect(arrivals(page).getByRole("link", { name: /Dana and Chris/ })).toContainText("DL 1482");
   await expect(arrivals(page).getByRole("link", { name: /Dana and Chris/ })).toContainText("Needs a ride");
 
@@ -168,6 +170,7 @@ test("a new plan: add two households by pasting names, send a link, record a rep
   await renew.getByRole("button", { name: /Get a new link/ }).click();
   await expect(renew).toBeHidden();
   await expect(page.getByText("The old one has stopped working")).toBeVisible();
+  await expect(page.getByRole("blockquote", { name: /The words to send/ })).not.toContainText(firstLink);
   const secondLink = await copyLinkFor(page, "Ruth and Walt");
   expect(secondLink).not.toBe(firstLink);
   const old = await openSignedOut(browser, firstLink);
@@ -212,15 +215,13 @@ test("the example plan: 9 people, 7 coming, 2 without a reply, arrivals in order
   // How everyone arrives: from the flights on record, earliest first, each with its ride.
   const board = arrivals(page);
   await expect(board.getByText("9 arriving")).toBeVisible();
-  const rows = await board.getByRole("link").filter({ hasText: /\(\d\)/ }).allTextContents();
-  expect(rows).toHaveLength(3);
-  expect(rows[0]).toContain("The Minneapolis Hartleys (5)");
-  expect(rows[0]).toContain("DL 1482 from MSP");
-  expect(rows[1]).toContain("Dana and Chris (2)");
-  expect(rows[1]).toContain("changing at DEN");
-  expect(rows[2]).toContain("The Seattle Hartleys (2)");
-  expect(rows[2]).toContain("AS 1054 from SEA");
-  await expect(board.getByRole("link", { name: "Rides", exact: true })).toHaveAttribute("href", `${plan}/rides`);
+  await expect(board.getByRole("link").filter({ hasText: /\(\d\)/ })).toHaveText([
+    /The Minneapolis Hartleys \(5\).*DL 1482 from MSP/,
+    /Dana and Chris \(2\).*changing at DEN/,
+    /The Seattle Hartleys \(2\).*AS 1054 from SEA/,
+  ]);
+  await expect(board.getByRole("link", { name: "Sort out the rides" })).toHaveAttribute("href", `${plan}/rides`);
+  await expect(board.getByRole("button", { name: "Share who lands when" })).toBeVisible();
   await expect(page.getByRole("region", { name: "The way home" }).getByRole("link").filter({ hasText: /\(\d\)/ })).toHaveCount(3);
 
   // The nudge, written for her to copy or share. Nothing says the app sends anything.
@@ -240,10 +241,44 @@ test("the example plan: 9 people, 7 coming, 2 without a reply, arrivals in order
   await page.getByRole("button", { name: "Get a new link" }).click();
   await page.getByRole("dialog", { name: /Get a new link for/ }).getByRole("button", { name: /Get a new link/ }).click();
   await expect(page.getByText("The old one has stopped working")).toBeVisible();
+  await expect(page.getByRole("blockquote", { name: /The words to send/ })).not.toContainText(before);
   const after = await copyLinkFor(page, /^Copy the message for/);
   expect(after).not.toBe(before);
   expect((await openSignedOut(browser, before)).status).toBe(404);
   expect((await openSignedOut(browser, after)).status).toBe(opened.status);
+
+  expect(complaints).toEqual([]);
+});
+
+test("a plan for one says so, and on the day a household is marked as landed", async ({ page, context, baseURL }) => {
+  test.setTimeout(120_000);
+  const complaints = watchConsole(page);
+  await signUpFreshAccount(page, "Lydia Hartley");
+
+  // A new plan with nobody else on it: one tap says it is only her, and nothing is asked for.
+  const plan = await makeNewPlan(page);
+  await page.goto(`${plan}/people`);
+  await expect(title(page)).toHaveText("It’s just you so far.");
+  await page.getByRole("button", { name: "It’s just me" }).click();
+  await expect(title(page)).toHaveText("It’s just you.");
+  await expect(page.getByRole("button", { name: "It’s just me" })).toHaveCount(0);
+  await expect(arrivals(page).getByRole("heading", { level: 2 })).toHaveText("How you’re getting there");
+
+  // The example's travel day, 23 days on: the board says where everyone is, and she marks one household as landed.
+  const example = await examplePlan(page);
+  const travelDay = new Date(Date.now() + 23 * DAY_MS).toISOString();
+  await context.addCookies([{ name: "etoile_now", value: travelDay, url: baseURL! }]);
+  await page.goto(`${example}/people`);
+  const board = arrivals(page);
+  await expect(board.getByRole("list", { name: "Where everyone is" })).toBeVisible();
+  await expect(board.getByText(/^\d of 9 (is|are) here\./)).toBeVisible();
+  await expect(board.getByText("Today", { exact: true })).toBeVisible();
+  await board.getByRole("link", { name: /The Seattle Hartleys \(2\)/ }).click();
+  await expect(title(page)).toHaveText("How are Ruth and Walt getting there?");
+  await page.getByRole("button", { name: "Landed" }).click();
+  await expect(page.getByRole("button", { name: "Landed" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("link", { name: "Back to how everyone arrives" }).click();
+  await expect(arrivals(page).getByRole("link", { name: /The Seattle Hartleys \(2\)/ })).toContainText(/Landed \d{1,2}:\d{2}\s[AP]M/);
 
   expect(complaints).toEqual([]);
 });

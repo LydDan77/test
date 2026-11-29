@@ -163,11 +163,13 @@ export function peopleModel(view: PeopleView): PeopleModel {
 
   const people = households.flatMap((household) => household.people);
   const guests = people.filter((person) => !person.you);
-  const sentence = comingSentence(people, view.words);
+  const justOne = view.plan.people <= 1;
+  const sentence = comingSentence(people, view.words, { justOne });
 
   const toInvite = guests.filter((person) => person.reply === "not_invited");
   const toNudge = guests.filter((person) => person.reply === "invited");
-  const missing = view.people.board.arrivals.missing;
+  // Her own way there is the Flights tool's to ask about; here it is other people's that needs her.
+  const missing = view.people.board.arrivals.missing.filter((entry) => !entry.personIds.every((id) => people.find((person) => person.personId === id)?.you));
   const over = view.plan.status === "past" || view.plan.status === "archived";
   // "Things left" decides whether replies are still being asked for (once the trip has begun
   // nobody is chased for one), so this button never disagrees with the trip's own list.
@@ -179,7 +181,7 @@ export function peopleModel(view: PeopleView): PeopleModel {
       sentence.title = `${said} of ${people.length} said yes.`;
       sentence.lead = "This one is over. The list stays here as it was.";
     }
-  } else if (guests.length === 0) action = { label: "Add people", href: routes.add(), icon: "add" };
+  } else if (guests.length === 0) action = justOne ? null : { label: "Add people", href: routes.add(), icon: "add" };
   else if (asking && toInvite.length > 0) action = { label: "Send the page", href: routes.send, icon: "send" };
   else if (asking && toNudge.length > 0) {
     const who = toNudge.length <= 2 ? listNames(firstNamesOf(toNudge)) : `${toNudge.length} people`;
@@ -197,14 +199,19 @@ export function peopleModel(view: PeopleView): PeopleModel {
 export type HouseholdMessage = {
   /** The household's whole link. */
   url: string;
-  /** The message, ending with the link on its own line. */
-  text: string;
+  /** The first message, ending with the link on its own line: "Here's our page for …". */
+  invite: string;
+  /** The shorter one for a household that has its link and has not replied. */
+  nudge: string;
+  /** Which of the two fits the household as it stands. */
   kind: "invite" | "nudge";
+  /** The one that fits. */
+  text: string;
 };
 
 /**
- * The message for one household, written out: the invitation the first time, a nudge once they
- * have the link and have not replied. `origin` is this site's address ("https://etoile.app").
+ * The messages for one household, written out: the invitation, and a nudge for once they have
+ * the link and have not replied. `origin` is this site's address ("https://etoile.app").
  * Null when the plan has no page to link to.
  */
 export function householdMessage(view: PeopleView, household: HouseholdModel, origin: string): HouseholdMessage | null {
@@ -214,7 +221,10 @@ export function householdMessage(view: PeopleView, household: HouseholdModel, or
   const replyBy = deadline && deadline >= view.today ? deadline : null;
   const names = household.people.filter((person) => !person.you).map((person) => person.name);
   const input = { template: view.plan.template, title: view.plan.title, names: names.length ? names : household.people.map((person) => person.name), url, replyBy };
-  return household.send === "nudge" ? { url, text: nudgeMessage(input), kind: "nudge" } : { url, text: inviteMessage(input), kind: "invite" };
+  const invite = inviteMessage(input);
+  const nudge = nudgeMessage(input);
+  const kind = household.send === "nudge" ? "nudge" : "invite";
+  return { url, invite, nudge, kind, text: kind === "nudge" ? nudge : invite };
 }
 
 // --- arrivals --------------------------------------------------------------------------------------

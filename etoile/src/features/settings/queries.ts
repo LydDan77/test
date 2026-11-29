@@ -1,8 +1,9 @@
 import "server-only";
 
-import { asc, eq } from "drizzle-orm";
+import { asc, count, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { BRAND } from "@/lib/brand";
+import { chosenNewsSourceIds, offeredNewsSources, type NewsSource } from "@/lib/intel/sources";
 
 // "Export everything as a file": all of one person's data, as plain JSON.
 
@@ -98,4 +99,34 @@ export async function exportUserData(userId: string, now?: Date): Promise<UserDa
     })),
     headsUp,
   };
+}
+
+// --- for the You screen ---------------------------------------------------------------------------
+
+/** How much the account holds, for the sheet that asks before deleting it. */
+export type AccountContents = { plans: number; pages: number; clocks: number };
+
+/** Counts what goes with the account: its plans, the pages made to share, its clocks. Three small queries. */
+export async function loadAccountContents(userId: string): Promise<AccountContents> {
+  const db = await getDb();
+  const [[plans], [pages], [clocks]] = await Promise.all([
+    db.select({ n: count() }).from(schema.plans).where(eq(schema.plans.ownerId, userId)),
+    db.select({ n: count() }).from(schema.sites).innerJoin(schema.plans, eq(schema.plans.id, schema.sites.planId)).where(eq(schema.plans.ownerId, userId)),
+    db.select({ n: count() }).from(schema.clocks).where(eq(schema.clocks.userId, userId)),
+  ]);
+  return { plans: Number(plans?.n ?? 0), pages: Number(pages?.n ?? 0), clocks: Number(clocks?.n ?? 0) };
+}
+
+/** One news source Heads up can read, and whether this person has it on. */
+export type NewsChoice = { source: Pick<NewsSource, "id" | "name" | "kind" | "homepage">; on: boolean };
+
+/**
+ * The news sources a person can turn off and on, each with where it stands for them. On is the
+ * default. The choice lives with their Heads up marks (see setNewsSource in ./actions).
+ */
+export async function loadNewsChoices(userId: string): Promise<NewsChoice[]> {
+  const db = await getDb();
+  const states = await db.select({ itemKey: schema.briefingStates.itemKey, state: schema.briefingStates.state }).from(schema.briefingStates).where(eq(schema.briefingStates.userId, userId));
+  const on = new Set(chosenNewsSourceIds(states));
+  return offeredNewsSources().map(({ id, name, kind, homepage }) => ({ source: { id, name, kind, homepage }, on: on.has(id) }));
 }

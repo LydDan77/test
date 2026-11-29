@@ -836,7 +836,12 @@ function meals(ctx: Ctx): Evaluation {
   const state = orders.length === 0 ? "Nothing planned yet" : `${placed} of ${count(orders.length, "order")} placed`;
   let tile: Tile;
   if (orders.length === 0) tile = { state: "Needs you", note: null, tone: "needs_you" };
-  else if (placed > 0) tile = { state: `${count(placed, "delivery", "deliveries")} set`, note: open ? `${open} more planned` : null, tone: open > waitingCount ? "needs_you" : open ? "waiting" : "done" };
+  // A night settled without a delivery (a table, someone cooking, a guest bringing it: a meal
+  // with no kind of order) is a meal, not a delivery.
+  else if (placed > 0) {
+    const allDelivered = orders.filter(isSettled).every((booking) => detailsOf(booking, "meal")?.mealType !== undefined);
+    tile = { state: `${allDelivered ? count(placed, "delivery", "deliveries") : count(placed, "meal")} set`, note: open ? `${open} more planned` : null, tone: open > waitingCount ? "needs_you" : open ? "waiting" : "done" };
+  }
   else if (orders.some((booking) => booking.status === "looking")) tile = { state: "Still looking", note: null, tone: "needs_you" };
   else if (orders.some((booking) => booking.status === "planned")) tile = { state: `${count(open, "delivery", "deliveries")} planned`, note: null, tone: open > waitingCount ? "needs_you" : "waiting" };
   else tile = { state: "Needs you", note: null, tone: "needs_you" };

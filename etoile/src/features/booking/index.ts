@@ -48,6 +48,19 @@
 //      moments(), place()            its times that stand alone, and somewhere to get directions to
 //      afterSave()                   rows to write besides the booking (a flight's arrivals)
 //
+//    And, each optional, for a kind the usual words do not fit (see ./types.ts; Stay and Food
+//    use them, from src/features/stay/spec.ts and src/features/food/spec.ts):
+//      searchStep                    the middle step's name when it is not "Search" (Food's "Where from")
+//      notes(), bookBy()             which of the plan's notes to show, and the when-to-book sentence
+//      sellersLine(), asked          the sentence under the sellers; the question on coming back ("Did you order it?")
+//      pasteOut()                    the way out under the sellers, when there is no confirmation to paste
+//      onRecord()                    how a booking on record is spoken of ("Dinner is sorted."), and whether it has a code
+//
+//    A tool's page can also ask for more of the plan and add to the shared screens:
+//      <BookingToolPage … include={["people"]} extra={{ settled: (frame) => … }} />
+//    and a tool with first screens of its own (Food's nights) hands them over as `extra.root`,
+//    drawn from the same frame with toolBar(), <ToolAfter> and toolNextSteps() (./tool-screen.tsx).
+//
 //    Nothing else changes: the screens, the sheets, the hand-off, the question on return, the
 //    save, the next steps and every action below work for any kind that has a spec.
 //
@@ -67,6 +80,17 @@
 //
 // Addresses (all under /plans/<planId>/<tool>): see the top of ./tool-screen.tsx; build them
 // with toolHref().
+//
+// THREE THINGS THAT WILL BITE
+//   - <FlowScaffold>, <Assure>, <PasteCard> and the rest of ui/flow can only be drawn by the
+//     server (the module reaches the top bar, which reads the session). A client part that
+//     needs one takes it as a slot: see `underRows` and `paste` on <SearchStep>, and the four
+//     faces of <SaveFlow>.
+//   - A spec runs on the server and its icons cross to client parts by name (IconName in
+//     ./types.ts, ./icons.ts). Add a name there before using a new icon.
+//   - The booking logic writes "household" and straight apostrophes. Its sentences reach a
+//     screen through inPlanWords() and curly() (./words.ts), so a trip says "group" and a work
+//     plan "team". Values to copy are never touched.
 
 export { BookingToolPage, BookingToolLoading } from "./tool-screen";
 export { BookingDetailPage } from "./detail-screen";

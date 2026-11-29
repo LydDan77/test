@@ -114,8 +114,12 @@ export function NewLinkControl({ planId, partyId, who }: { planId: string; party
         setError(result.error);
         return;
       }
-      setDone(true);
-      setOpen(false);
+      // In the same transition as the refreshed screen, so "that's a new link" is never said
+      // while the old one is still showing.
+      startTransition(() => {
+        setDone(true);
+        setOpen(false);
+      });
     });
   }
 

@@ -25,17 +25,21 @@ import { isUniqueViolation } from "@/db/errors";
 import { createTestDb, type TestDb } from "@/db/testing";
 import type { PlaceRef } from "@/lib/domain";
 import { newId } from "@/lib/ids";
-import { addClock, relabelClock, removeClock, reorderClocks, setClockPinned } from "./actions";
-import { listClocks } from "./queries";
+import { addClock, relabelClock, removeClock, reorderClocks, setClockPinned, setClockReason } from "./actions";
+import { listClockTrips, listClocks, loadClockReading } from "./queries";
 import {
   CLOCK_DISMISSED_ON,
+  CLOCK_NOTE_MAX,
   MAX_MANUAL_CLOCKS,
   clockName,
+  clockNote,
+  clockReason,
   isClockVisible,
   isMatchedPlace,
   isSameClockPlace,
   planClockExpiry,
   planWantsClock,
+  tripForClock,
 } from "./rules";
 import { syncPlanClocks } from "./sync";
 
@@ -382,6 +386,134 @@ describe("clocks that follow plans", () => {
   });
 });
 
+describe("why a place is on her clocks", () => {
+  const listed = async (now = NOW) => (await listClocks(lydia, { now })).map((clock) => [clock.name, clock.reason, clock.note]);
+
+  it("reads the reason off the clock: home, someone there, a trip, or just kept", () => {
+    expect(clockReason({ isHome: true, source: "manual", pinned: false, place: minneapolis })).toBe("home");
+    expect(clockReason({ isHome: false, source: "manual", pinned: false, place: london })).toBe("keep");
+    expect(clockReason({ isHome: false, source: "manual", pinned: false, place: { ...london, notes: "Megan" } })).toBe("people");
+    expect(clockReason({ isHome: false, source: "plan", pinned: false, place: orlando })).toBe("trip");
+    // A plan's clock she pinned is one she keeps.
+    expect(clockReason({ isHome: false, source: "plan", pinned: true, place: orlando })).toBe("keep");
+    expect(clockNote({ place: { notes: "  Megan · until June " } })).toBe("Megan · until June");
+    expect(clockNote({ place: { notes: "   " } })).toBeNull();
+    expect(clockNote({ place: {} })).toBeNull();
+  });
+
+  it("finds the trip a place could be there for: the plan that brought it, else one headed there that is not over", () => {
+    const christmas = { id: "p1", title: "Christmas", destination: orlando, startDate: "2026-12-19", endDate: "2026-12-27", archivedAt: null };
+    const lisbonTrip = { id: "p2", title: "Lisbon", destination: lisbon, startDate: "2027-03-01", endDate: "2027-03-05", archivedAt: null };
+    const plans = [christmas, lisbonTrip];
+    expect(tripForClock({ source: "plan", planId: "p1", place: orlando }, plans, TODAY)).toBe(christmas);
+    expect(tripForClock({ source: "manual", planId: null, place: { name: "lisbon", tz: "Europe/Lisbon" } }, plans, TODAY)).toBe(lisbonTrip);
+    expect(tripForClock({ source: "manual", planId: null, place: london }, plans, TODAY)).toBeNull();
+    // Over for more than a week, or put away: no longer a reason to add a clock.
+    expect(tripForClock({ source: "manual", planId: null, place: orlando }, plans, "2027-01-04")).toBeNull();
+    expect(tripForClock({ source: "manual", planId: null, place: orlando }, [{ ...christmas, archivedAt: NOW }], TODAY)).toBeNull();
+    // Its own plan is still its plan, even then.
+    expect(tripForClock({ source: "plan", planId: "p1", place: orlando }, plans, "2027-01-04")).toBe(christmas);
+  });
+
+  it("says who is there in her own words, and the clock stays until she removes it", async () => {
+    const id = await added(london);
+    expect(await listed()).toEqual([["Minneapolis", "home", null], ["London", "keep", null]]);
+
+    expect(await setClockReason(null, form({ clockId: id, reason: "people", who: "  Megan · until June " }))).toEqual({ ok: true, clockId: id });
+    expect(refresh).toHaveBeenCalled();
+    expect(await listed()).toEqual([["Minneapolis", "home", null], ["London", "people", "Megan · until June"]]);
+    // The place is still the place: only its note changed.
+    const [row] = (await rows(lydia)).filter((clock) => clock.id === id);
+    expect(row.place).toEqual({ ...london, notes: "Megan · until June" });
+    expect(row).toMatchObject({ source: "manual", planId: null, pinned: false, expiresOn: null });
+
+    // "Just keep it" takes the words away again and keeps the clock.
+    expect(await setClockReason(null, form({ clockId: id, reason: "keep" }))).toMatchObject({ ok: true });
+    expect(await listed()).toEqual([["Minneapolis", "home", null], ["London", "keep", null]]);
+    expect((await rows(lydia)).find((clock) => clock.id === id)!.place).toEqual(london);
+  });
+
+  it("refuses no name, too many words, an answer that is not one of the three, and the home clock", async () => {
+    const id = await added(london);
+    const home = (await rows(lydia)).find((clock) => clock.isHome)!;
+    const before = await rows(lydia);
+    refresh.mockClear();
+
+    const empty = await setClockReason(null, form({ clockId: id, reason: "people", who: "   " }));
+    expect(empty).toMatchObject({ ok: false, error: "Say who is there", fieldErrors: { who: ["Say who is there"] } });
+    const long = await setClockReason(null, form({ clockId: id, reason: "people", who: "x".repeat(CLOCK_NOTE_MAX + 1) }));
+    expect(long).toMatchObject({ ok: false, fieldErrors: { who: ["Use fewer words: a name or two is enough"] }, values: { who: "x".repeat(CLOCK_NOTE_MAX + 1) } });
+    expect(await setClockReason(null, form({ clockId: id, reason: "forever" }))).toMatchObject({ ok: false, error: "Choose one of the three answers." });
+    expect(await setClockReason(null, form({ clockId: id }))).toMatchObject({ ok: false });
+    expect(await setClockReason(null, form({ clockId: home.id, reason: "people", who: "Me" }))).toMatchObject({ ok: false, error: expect.stringMatching(/because it is home/) });
+    expect(await setClockReason(null, form({ clockId: newId(), reason: "keep" }))).toMatchObject({ ok: false, error: "That clock is no longer there." });
+    expect(await setClockReason(null, form({ clockId: "not an id", reason: "keep" }))).toMatchObject({ ok: false });
+    // A place with no trip cannot be there for a trip.
+    expect(await setClockReason(null, form({ clockId: id, reason: "trip" }))).toMatchObject({ ok: false, error: expect.stringMatching(/^No trip of yours goes to London yet/) });
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(await rows(lydia)).toEqual(before);
+  });
+
+  it("keeps a plan's clock for good when she says someone is there, or that she just keeps it", async () => {
+    const plan = await addPlan(lydia, "Christmas");
+    await syncPlanClocks(lydia, { now: NOW });
+    const planClock = (await rows(lydia)).find((clock) => clock.source === "plan")!;
+    expect(await listed()).toEqual([["Minneapolis", "home", null], ["Orlando", "trip", null]]);
+
+    expect(await setClockReason(null, form({ clockId: planClock.id, reason: "people", who: "Grandma" }))).toMatchObject({ ok: true });
+    expect((await rows(lydia)).find((clock) => clock.id === planClock.id)).toMatchObject({ source: "manual", planId: null, pinned: false, expiresOn: null });
+    expect(await listed()).toEqual([["Minneapolis", "home", null], ["Orlando", "people", "Grandma"]]);
+
+    // The plan does not bring a second Orlando, and long after the trip the clock is still there.
+    expect(await syncPlanClocks(lydia, { now: NOW })).toEqual({ added: 0, updated: 0, removed: 0 });
+    const later = new Date("2027-03-01T18:00:00Z");
+    await syncPlanClocks(lydia, { now: later });
+    expect(await listed(later)).toEqual([["Minneapolis", "home", null], ["Orlando", "people", "Grandma"]]);
+
+    // "A trip of mine" ties it to the trip again: no words, and it leaves a week after.
+    expect(await setClockReason(null, form({ clockId: planClock.id, reason: "trip" }))).toMatchObject({ ok: true });
+    expect((await rows(lydia)).find((clock) => clock.id === planClock.id)).toMatchObject({ source: "plan", planId: plan.id, pinned: false, expiresOn: "2027-01-03", place: orlando });
+    expect(await listed()).toEqual([["Minneapolis", "home", null], ["Orlando", "trip", null]]);
+    expect(await syncPlanClocks(lydia, { now: NOW })).toEqual({ added: 0, updated: 0, removed: 0 });
+    expect(await names(lydia, new Date("2027-01-04T18:00:00Z"))).toEqual(["Minneapolis"]);
+
+    // And "Just keep it" on a plan's clock makes it hers.
+    expect(await setClockReason(null, form({ clockId: planClock.id, reason: "keep" }))).toMatchObject({ ok: true });
+    expect(await listed(later)).toEqual([["Minneapolis", "home", null], ["Orlando", "keep", null]]);
+  });
+
+  it("ties a place she added herself to the trip headed there, in place of a clock of that trip she removed", async () => {
+    const plan = await addPlan(lydia, "Christmas");
+    await syncPlanClocks(lydia, { now: NOW });
+    const first = (await rows(lydia)).find((clock) => clock.source === "plan")!;
+    // She removes the trip's clock, then adds Orlando by hand.
+    expect(await removeClock(null, form({ clockId: first.id }))).toEqual({ ok: true });
+    const mine = await added({ ...orlando, region: undefined });
+    expect(await listed()).toEqual([["Minneapolis", "home", null], ["Orlando", "keep", null]]);
+
+    expect(await setClockReason(null, form({ clockId: mine, reason: "trip" }))).toMatchObject({ ok: true });
+    const after = (await rows(lydia)).filter((clock) => !clock.isHome);
+    // One clock for the plan: the removed one made way, and this one took the plan's own place.
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ id: mine, source: "plan", planId: plan.id, expiresOn: "2027-01-03", place: orlando });
+    expect(await syncPlanClocks(lydia, { now: NOW })).toEqual({ added: 0, updated: 0, removed: 0 });
+  });
+
+  it("lists her trips that are not put away, soonest first, for the sheet's second answer", async () => {
+    await addPlan(lydia, "Later", { startDate: "2027-03-01", endDate: "2027-03-05", destination: lisbon, tz: lisbon.tz });
+    await addPlan(lydia, "Christmas");
+    await addPlan(lydia, "Put away", { archivedAt: NOW });
+    await addPlan(mallory, "Hers");
+    expect((await listClockTrips(lydia)).map((plan) => plan.title)).toEqual(["Christmas", "Later"]);
+  });
+
+  it("asks for no weather when she turned it off, or the place has no coordinates", async () => {
+    expect(await loadClockReading({ units: "imperial", clockShowsWeather: false }, london, { now: NOW })).toBeNull();
+    expect(await loadClockReading({ units: "imperial", clockShowsWeather: true }, minneapolis, { now: NOW })).toBeNull();
+  });
+});
+
 describe("whose clocks", () => {
   it("lists, changes and syncs only the signed-in person's own", async () => {
     const mine = await added(london, "Mine");
@@ -402,6 +534,9 @@ describe("whose clocks", () => {
     expect(await relabelClock(null, form({ clockId: mine, label: "Hers now" }))).toMatchObject({ ok: false });
     expect(await relabelClock(null, form({ clockId: lydiasHome.id, label: "Hers now" }))).toMatchObject({ ok: false });
     expect(await setClockPinned(null, form({ clockId: planClock.id, pinned: "1" }))).toMatchObject({ ok: false });
+    expect(await setClockReason(null, form({ clockId: mine, reason: "people", who: "Hers now" }))).toMatchObject({ ok: false, error: "That clock is no longer there." });
+    expect(await setClockReason(null, form({ clockId: planClock.id, reason: "keep" }))).toMatchObject({ ok: false });
+    expect(await setClockReason(null, form({ clockId: planClock.id, reason: "trip" }))).toMatchObject({ ok: false });
     expect(await reorderClocks(null, form({ order: `${planClock.id},${mine}` }))).toMatchObject({ ok: false });
     expect(refresh).not.toHaveBeenCalled();
     expect(await rows(lydia)).toEqual(before);
@@ -418,5 +553,6 @@ describe("whose clocks", () => {
     await expect(addClock(null, form({ place: JSON.stringify(london) }))).rejects.toThrow("REDIRECT /sign-in");
     await expect(removeClock(null, form({ clockId: newId() }))).rejects.toThrow("REDIRECT /sign-in");
     await expect(reorderClocks(null, form({ order: newId() }))).rejects.toThrow("REDIRECT /sign-in");
+    await expect(setClockReason(null, form({ clockId: newId(), reason: "keep" }))).rejects.toThrow("REDIRECT /sign-in");
   });
 });

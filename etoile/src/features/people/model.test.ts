@@ -163,6 +163,7 @@ describe("what changes the list", () => {
     let model = peopleModel(view);
     const household = model.households.find((entry) => entry.partyId === party.id)!;
     expect(household).toMatchObject({ solo: true, send: "invite", sendLine: "Not sent yet", href: `/plans/${planId}/people/${megan.id}` });
+    expect(householdMessage(view, household, ORIGIN)).toMatchObject({ kind: "invite", nudge: expect.stringContaining("a quick nudge") });
     expect(householdMessage(view, household, ORIGIN)?.text).toContain("Hi Megan, here’s our page for Hartley Family Christmas.");
     expect(model.sentence.lead).toMatch(/Megan hasn’t been sent the page yet\.$/);
     expect(model.action).toMatchObject({ label: "Send the page", icon: "send" });

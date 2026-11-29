@@ -38,8 +38,10 @@ import { hashPassword } from "@/lib/auth/password";
 import { SESSION_COOKIE, hashSessionToken } from "@/lib/auth/session";
 import type { PlaceRef } from "@/lib/domain";
 import { newToken } from "@/lib/ids";
-import { deleteAccount, exportMyData, updateHome, updateSettings } from "./actions";
-import { exportUserData } from "./queries";
+import { chosenNewsSourceIds, newsSourceChoiceKey, offeredNewsSources } from "@/lib/intel/sources";
+import { deleteAccount, exportMyData, setNewsSource, updateHome, updatePhone, updateSettings } from "./actions";
+import { exportUserData, loadAccountContents, loadNewsChoices } from "./queries";
+import { accountLosing, phoneProblem, userPhone } from "./words";
 
 const chicago: PlaceRef = { kind: "home", name: "Chicago", tz: "America/Chicago" };
 const minneapolis: PlaceRef = { kind: "city", name: "Minneapolis", region: "Minnesota", countryCode: "US", lat: 44.97997, lon: -93.26384, tz: "America/Chicago" };
@@ -222,6 +224,122 @@ describe("updateHome", () => {
   });
 });
 
+describe("updatePhone", () => {
+  it("keeps her number with her home place, as she wrote it, and takes it away again", async () => {
+    expect(userPhone(lydia)).toBeNull();
+    expect(await updatePhone(null, form({ phone: "  (612)  555-0142 " }))).toEqual({ ok: true });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    const after = await account(lydia);
+    expect(after.home).toEqual({ ...chicago, phone: "(612) 555-0142" });
+    expect(userPhone(after)).toBe("(612) 555-0142");
+
+    // Changing it replaces it; sending nothing removes it and leaves home as it was.
+    session.user = after;
+    expect(await updatePhone(null, form({ phone: "+44 20 7946 0958" }))).toEqual({ ok: true });
+    expect(userPhone(await account(lydia))).toBe("+44 20 7946 0958");
+    session.user = await account(lydia);
+    expect(await updatePhone(null, form({ phone: "" }))).toEqual({ ok: true });
+    expect((await account(lydia)).home).toEqual(chicago);
+  });
+
+  it("goes with her when home moves", async () => {
+    await updatePhone(null, form({ phone: "612 555 0142" }));
+    session.user = await account(lydia);
+    expect(await updateHome(null, form({ place: JSON.stringify(orlando) }))).toMatchObject({ ok: true });
+    const after = await account(lydia);
+    expect(after.home).toEqual({ ...orlando, kind: "home", phone: "612 555 0142" });
+    // The home clock carries it as well: it is the same place.
+    expect((await clocksOf(lydia)).find((clock) => clock.isHome)!.place).toEqual(after.home);
+  });
+
+  it("refuses what is not a phone number, says what to do, and hands back what was typed", async () => {
+    for (const phone of ["call me", "12345", "1".repeat(16), "612 555 0142 or 612 555 0143 or the office, whichever"]) {
+      const result = await updatePhone(null, form({ phone }));
+      expect(result).toMatchObject({ ok: false, values: { phone } });
+      expect(!result.ok && result.fieldErrors?.phone?.[0]).toBe(!result.ok && result.error);
+    }
+    expect(refresh).not.toHaveBeenCalled();
+    expect((await account(lydia)).home).toEqual(chicago);
+    expect(phoneProblem("612 555 0142")).toBeNull();
+    expect(phoneProblem("612.555.0142 x12")).toBeNull();
+    expect(phoneProblem("+1 (612) 555-0142")).toBeNull();
+  });
+
+  it("changes nobody else's number, and needs someone signed in", async () => {
+    await updatePhone(null, form({ phone: "612 555 0142" }));
+    expect(userPhone(await account(mallory))).toBeNull();
+    session.user = null;
+    await expect(updatePhone(null, form({ phone: "612 555 0142" }))).rejects.toThrow("REDIRECT /sign-in");
+  });
+});
+
+describe("setNewsSource", () => {
+  const choices = async (user: TestUser) => Object.fromEntries((await loadNewsChoices(user.id)).map((choice) => [choice.source.id, choice.on]));
+  const marks = (user: TestUser) => t.db.select().from(schema.briefingStates).where(eq(schema.briefingStates.userId, user.id));
+
+  it("starts with every offered source on, which is the sources that are on by default", async () => {
+    expect(offeredNewsSources().map((source) => source.id)).toEqual(["bbc-news", "skift", "cdc-travel-notices"]);
+    expect(await choices(lydia)).toEqual({ "bbc-news": true, skift: true, "cdc-travel-notices": true });
+    expect(chosenNewsSourceIds([])).toEqual(["bbc-news", "skift", "cdc-travel-notices"]);
+    expect(chosenNewsSourceIds(undefined)).toEqual(["bbc-news", "skift", "cdc-travel-notices"]);
+  });
+
+  it("turns a source off and on again, for her alone, where Heads up reads it", async () => {
+    expect(await setNewsSource(null, form({ source: "skift", on: "0" }))).toEqual({ ok: true });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(await choices(lydia)).toEqual({ "bbc-news": true, skift: false, "cdc-travel-notices": true });
+    expect(await choices(mallory)).toEqual({ "bbc-news": true, skift: true, "cdc-travel-notices": true });
+    // What the Heads up loaders hand to getNews(): her marks, read back.
+    expect(chosenNewsSourceIds(await marks(lydia))).toEqual(["bbc-news", "cdc-travel-notices"]);
+    expect(chosenNewsSourceIds(await marks(mallory))).toEqual(["bbc-news", "skift", "cdc-travel-notices"]);
+
+    // Twice off is still one row; on removes it.
+    expect(await setNewsSource(null, form({ source: "skift", on: "0" }))).toEqual({ ok: true });
+    expect(await marks(lydia)).toHaveLength(1);
+    expect(await setNewsSource(null, form({ source: "skift", on: "1" }))).toEqual({ ok: true });
+    expect(await marks(lydia)).toEqual([]);
+    expect(await choices(lydia)).toEqual({ "bbc-news": true, skift: true, "cdc-travel-notices": true });
+  });
+
+  it("can turn every source off, and is not forgotten when old Heads up marks are", async () => {
+    for (const source of offeredNewsSources()) await setNewsSource(null, form({ source: source.id, on: "0" }));
+    expect(chosenNewsSourceIds(await marks(lydia))).toEqual([]);
+    // Heads up forgets marks nobody has touched in half a year; a setting is dated out of its reach.
+    const { writeHeadsUpState } = await import("@/features/heads-up/state");
+    const planId = (await seedExamplePlan(lydia)).planId!;
+    await writeHeadsUpState(lydia.id, { itemKey: `${planId}:something`, planId, state: "done", bucket: "0:x" }, new Date("2030-01-01T00:00:00Z"));
+    expect(chosenNewsSourceIds(await marks(lydia))).toEqual([]);
+  });
+
+  it("refuses a source that is not offered: an unknown one, and one that is off for everyone", async () => {
+    for (const source of ["", "nope", "npr-top", "https://example.com/feed"]) {
+      expect(await setNewsSource(null, form({ source, on: "1" }))).toMatchObject({ ok: false, error: "That is not one of the news sources." });
+    }
+    // A stored row for a source that is not offered changes nothing either.
+    await t.db.insert(schema.briefingStates).values({ userId: lydia.id, itemKey: newsSourceChoiceKey("npr-top"), state: "done", bucket: "0:x" });
+    expect(chosenNewsSourceIds(await marks(lydia))).toEqual(["bbc-news", "skift", "cdc-travel-notices"]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("needs someone signed in", async () => {
+    session.user = null;
+    await expect(setNewsSource(null, form({ source: "skift", on: "0" }))).rejects.toThrow("REDIRECT /sign-in");
+  });
+});
+
+describe("what the account holds", () => {
+  it("counts her plans, the pages made to share and her clocks, and nobody else's", async () => {
+    expect(await loadAccountContents(lydia.id)).toEqual({ plans: 0, pages: 0, clocks: 1 });
+    await seedExamplePlan(lydia);
+    await seedExamplePlan(mallory);
+    const mine = await loadAccountContents(lydia.id);
+    expect(mine).toEqual({ plans: 1, pages: 1, clocks: 2 });
+    expect(accountLosing(mine)).toBe("your 1 plan with everyone and everything in it, the 1 page you made to share, which stops working for the people you sent it to, your 2 clocks and everything kept in your sky");
+    expect(accountLosing({ plans: 0, pages: 0, clocks: 1 })).toBe("your 1 clock and everything kept in your sky");
+    expect(accountLosing({ plans: 3, pages: 2, clocks: 5 })).toBe("your 3 plans with everyone and everything in them, the 2 pages you made to share, which stop working for the people you sent them to, your 5 clocks and everything kept in your sky");
+  });
+});
+
 describe("exportMyData", () => {
   it("hands over everything the account holds, as JSON, under a dated file name", async () => {
     await seedExamplePlan(lydia);
@@ -291,14 +409,25 @@ describe("exportMyData", () => {
 describe("deleteAccount", () => {
   it("deletes nothing without the right password", async () => {
     await seedExamplePlan(lydia);
-    expect(await deleteAccount(null, form({}))).toMatchObject({ ok: false, error: "Enter your password to delete your account." });
-    const wrong = await deleteAccount(null, form({ password: "not the password" }));
+    expect(await deleteAccount(null, form({ confirm: "delete" }))).toMatchObject({ ok: false, error: "Enter your password to delete your account." });
+    const wrong = await deleteAccount(null, form({ confirm: "delete", password: "not the password" }));
     expect(wrong).toMatchObject({ ok: false, error: "That password is not right." });
-    // The password is never sent back.
-    expect(wrong?.values).toBeUndefined();
-    expect(await deleteAccount(null, form({ password: "x".repeat(300) }))).toMatchObject({ ok: false });
+    // The password is never sent back; the word is, so the form can keep it.
+    expect(wrong?.values).toEqual({ confirm: "delete" });
+    expect(await deleteAccount(null, form({ confirm: "delete", password: "x".repeat(300) }))).toMatchObject({ ok: false });
     expect(await account(lydia)).toBeDefined();
     expect(await t.db.select().from(schema.plans).where(eq(schema.plans.ownerId, lydia.id))).toHaveLength(1);
+  });
+
+  it("deletes nothing until the word is typed, even with the right password", async () => {
+    for (const confirm of ["", "yes", "delete it", "remove"]) {
+      const result = await deleteAccount(null, form({ confirm, password: PASSWORD }));
+      expect(result).toMatchObject({ ok: false, error: "Type the word delete to go on.", fieldErrors: { confirm: ["Type the word delete to go on"] }, values: { confirm } });
+    }
+    expect(await account(lydia)).toBeDefined();
+    // Capitals and spaces around it are a phone's doing, not a different word.
+    await expect(deleteAccount(null, form({ confirm: " Delete ", password: PASSWORD }))).rejects.toThrow("REDIRECT /");
+    expect(await account(lydia)).toBeUndefined();
   });
 
   it("deletes the account and everything in it, ends the session, and touches nobody else", async () => {
@@ -309,7 +438,7 @@ describe("deleteAccount", () => {
     await t.db.insert(schema.briefingStates).values({ userId: lydia.id, itemKey: "k", state: "done", bucket: "b" });
     jar.set(SESSION_COOKIE, token);
 
-    await expect(deleteAccount(null, form({ password: PASSWORD }))).rejects.toThrow("REDIRECT /");
+    await expect(deleteAccount(null, form({ confirm: "delete", password: PASSWORD }))).rejects.toThrow("REDIRECT /");
 
     expect(await account(lydia)).toBeUndefined();
     expect(jar.has(SESSION_COOKIE)).toBe(false);
@@ -329,18 +458,18 @@ describe("deleteAccount", () => {
 
   it("stops counting password tries after five in a quarter of an hour", async () => {
     for (let attempt = 0; attempt < 5; attempt++) {
-      expect(await deleteAccount(null, form({ password: `wrong ${attempt}` }))).toMatchObject({ error: "That password is not right." });
+      expect(await deleteAccount(null, form({ confirm: "delete", password: `wrong ${attempt}` }))).toMatchObject({ error: "That password is not right." });
     }
-    const blocked = await deleteAccount(null, form({ password: PASSWORD }));
+    const blocked = await deleteAccount(null, form({ confirm: "delete", password: PASSWORD }));
     expect(blocked?.error).toMatch(/^Too many tries\. Wait .+ and try again\.$/);
     expect(await account(lydia)).toBeDefined();
     // Somebody else's tries are their own.
     session.user = mallory;
-    await expect(deleteAccount(null, form({ password: PASSWORD }))).rejects.toThrow("REDIRECT /");
+    await expect(deleteAccount(null, form({ confirm: "delete", password: PASSWORD }))).rejects.toThrow("REDIRECT /");
   });
 
   it("needs someone signed in", async () => {
     session.user = null;
-    await expect(deleteAccount(null, form({ password: PASSWORD }))).rejects.toThrow("REDIRECT /sign-in");
+    await expect(deleteAccount(null, form({ confirm: "delete", password: PASSWORD }))).rejects.toThrow("REDIRECT /sign-in");
   });
 });

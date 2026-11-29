@@ -105,7 +105,7 @@ describe("addPeople", () => {
     const result = await addPeople(null, form({ planId, names: "Ruth Hartley\nWalt Hartley <walt@example.com>" }));
     expect(result).toMatchObject({ ok: true, partyName: "Hartley household", added: ["Ruth Hartley", "Walt Hartley"], skipped: [] });
     if (!result.ok) return;
-    const people = (await peopleOf(planId)).filter((person) => person.partyId === result.partyId);
+    const people = (await peopleOf(planId)).filter((person) => person.partyId === result.partyId).sort((a, b) => a.name.localeCompare(b.name));
     expect(people.map((person) => [person.name, person.email, person.rsvpStatus, person.role])).toEqual([
       ["Ruth Hartley", null, "not_invited", "guest"],
       ["Walt Hartley", "walt@example.com", "not_invited", "guest"],
@@ -251,6 +251,15 @@ describe("recordReply and markInvited", () => {
       ["invited", null, null],
       ["invited", null, null],
     ]);
+  });
+
+  it("leaves the organizer as she is when a reply is recorded for her household", async () => {
+    const [rob] = await t.db.insert(schema.people).values({ planId, partyId: hostPartyId, name: "Rob Hartley", rsvpStatus: "invited" }).returning();
+    expect(await recordReply(null, form({ planId, partyId: hostPartyId, reply: "no" }))).toEqual({ ok: true, changed: 1 });
+    const now = await peopleOf(planId);
+    expect(now.find((person) => person.id === rob.id)?.rsvpStatus).toBe("no");
+    expect(now.find((person) => person.id === lydiaPersonId)?.rsvpStatus).toBe("yes");
+    await t.db.delete(schema.people).where(eq(schema.people.id, rob.id));
   });
 
   it("marks a household as sent its link, once", async () => {

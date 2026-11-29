@@ -145,10 +145,12 @@ export type ClockPeople = {
    * "live_there": people in her plans who come from this place.
    * "going_there": a plan is headed here; `from` is its first day.
    * "there_now": a plan is here today.
+   * "said": she said who is there herself, on the world-clock screen. `line` is her own words,
+   *   `names` is empty and there is no plan.
    */
-  why: "live_there" | "going_there" | "there_now";
-  /** The plan they are from. */
-  planId: string;
+  why: "live_there" | "going_there" | "there_now" | "said";
+  /** The plan they are from. Null when she said it herself. */
+  planId: string | null;
   /** The day they get there, while it is still ahead. */
   from: LocalDate | null;
 };
@@ -449,7 +451,8 @@ async function loadClocksNow(user: HomeViewer, plans: readonly LoadedPlan[], now
     time: formatClock(now, clock.tz, options),
     offset: clock.isHome ? null : offsetFromHome(clock.tz, user.home.tz, now),
     dayRelation: clock.isHome ? null : dayRelation(clock.tz, user.home.tz, now),
-    who: peopleAt(clock, plans, now),
+    // Her own words for who is there come first; otherwise it is read off her plans.
+    who: clock.note ? { line: clock.note, names: [], why: "said", planId: null, from: null } : peopleAt(clock, plans, now),
   }));
 }
 

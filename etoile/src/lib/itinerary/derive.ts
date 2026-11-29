@@ -456,8 +456,12 @@ function fromBooking(booking: Booking, input: ItineraryInput, options: DeriveOpt
       if (!d.windowStart) return [];
       const people = unique(booking.personIds, known);
       const vendor = d.vendorName ?? booking.vendorName;
-      const title =
-        d.mealType === "groceries"
+      // A night settled without a delivery (a table, someone cooking, a guest bringing it) has
+      // no kind of order: what it is, is its own title ("Table at Luigi's", "We're cooking").
+      const own = !d.mealType && (booking.status === "booked" || booking.status === "done") ? booking.title.trim() : "";
+      const title = own
+        ? own
+        : d.mealType === "groceries"
           ? vendor ? `Groceries from ${vendor}` : "Groceries delivered"
           : d.mealType === "catering"
             ? vendor ? `Catering from ${vendor}` : "Catering arrives"

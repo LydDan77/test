@@ -196,11 +196,15 @@ export function PageCard({
   );
 }
 
-/** Who's coming, in a glance: everyone's initials in a row, and the same thing in words underneath. */
+/**
+ * Who's coming, in a glance: everyone's initials in a row, and the same thing in words underneath.
+ * Past eleven people the row shows the first ten and a count ("+21"), so it never runs out of
+ * the card; the words underneath still name everyone.
+ */
 export function WhoCard({ people, className, children }: { people: readonly StackPerson[]; className?: string; /** "Lydia, Nora … are coming. Still waiting on Tom and Ben." */ children: ReactNode }) {
   return (
     <div className={cx("rounded-card bg-surface px-4 pt-[18px] pb-4 shadow-card", className)}>
-      <AvatarStack people={people} />
+      <AvatarStack people={people} max={people.length > 11 ? 10 : undefined} />
       <p className="mt-3 text-15 leading-[1.45] text-ink-2">{tidy(children)}</p>
     </div>
   );

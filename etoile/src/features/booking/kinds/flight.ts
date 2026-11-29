@@ -150,9 +150,9 @@ const LEG_FIELDS: readonly FieldSpec[] = [
   { type: "airport", name: "from", label: "From", placeholder: "SEA", half: true },
   { type: "airport", name: "to", label: "To", placeholder: "MCO", half: true },
   { type: "date", name: "departDate", label: "Leaves", half: true },
-  { type: "time", name: "departTime", label: "At", half: true },
+  { type: "time", name: "departTime", label: "Leaves at", half: true },
   { type: "date", name: "arriveDate", label: "Lands", half: true },
-  { type: "time", name: "arriveTime", label: "At", half: true },
+  { type: "time", name: "arriveTime", label: "Lands at", half: true },
 ];
 
 type Leg = { flight?: string; from?: PlaceRef | null; to?: PlaceRef | null; departDate?: string; departTime?: string; arriveDate?: string; arriveTime?: string };
@@ -307,11 +307,12 @@ function segmentLine(segment: FlightSegment, ctx: FlowContext): string {
   return `${day} · ${ctx.clock(segment.departsAt, segment.originTz)} to ${ctx.clock(segment.arrivesAt, segment.destinationTz)}${tail}`;
 }
 
-/** How a group is said in a sentence: "your household", "the Seattle Hartleys", "Dana and Chris". */
-function groupWords(target: Pick<FlowTarget, "search">): string {
+/** How a group is said in a sentence: "your household" ("your group", "your team"), "the Seattle Hartleys", "Dana and Chris". */
+function groupWords(target: Pick<FlowTarget, "search">, ctx: FlowContext): string {
   const title = target.search.title;
-  if (title === "Your flights") return "your household";
-  return title.replace(/^Flights for /, "") || "everyone";
+  if (title === "Your flights") return `your ${ctx.view.words.party}`;
+  if (!title.startsWith("Flights for ")) return "everyone";
+  return title.replace(/^Flights for /, "").replace(/^your household$/, `your ${ctx.view.words.party}`);
 }
 
 function listOf(parts: string[]): string {
@@ -335,7 +336,9 @@ export const flightSpec: KindSpec<"flight"> = {
   question: (target, ctx) => {
     const query = target.search.query as FlightQuery;
     if (!query.originIata || !query.destinationIata || !query.departDate) {
-      return { title: "Where are they flying from, and when?", lead: target.search.missing[0] ?? "Fill in the airport and the days and we’ll do the rest." };
+      // Her own flights (or the only ones) are "you"; another household's are "they".
+      const theirs = /^Flights for (?!your household|you$)/.test(target.search.title);
+      return { title: theirs ? "Where are they flying from, and when?" : "Where are you flying from, and when?", lead: target.search.missing[0] ?? "Fill in the airport and the days and we’ll do the rest." };
     }
     const seats = seatsOf(query);
     const place = ctx.view.plan.destination;
@@ -343,7 +346,7 @@ export const flightSpec: KindSpec<"flight"> = {
     const several = ctx.view.booking.flight.proposals.length > 1;
     return {
       title: seats > 0 ? `Ready to search for ${seats} ${seats === 1 ? "seat" : "seats"} to ${to}.` : `Ready to search for flights to ${to}.`,
-      lead: several ? `${upperFirst(groupWords(target))} fly together. Change anything that looks off.` : "We filled this in from your dates and who’s coming. Change anything that looks off.",
+      lead: several ? `${upperFirst(groupWords(target, ctx))} fly together. Change anything that looks off.` : "We filled this in from your dates and who’s coming. Change anything that looks off.",
     };
   },
 
@@ -391,16 +394,18 @@ export const flightSpec: KindSpec<"flight"> = {
     const organizer = ctx.view.data.people.find((person) => person.role === "organizer");
     // Her own household's flights are hers to book.
     if (!organizer || target.search.partyIds.length === 0 || target.search.partyIds.includes(organizer.partyId)) return null;
-    return groupWords(target);
+    return groupWords(target, ctx);
   },
 
   choose: (model: FlowModel, ctx) => {
     const { view } = ctx;
-    const open = model.open.map((target) => groupWords(target));
-    const covered = view.booking.flight.proposals.filter((proposal) => proposal.status === "covered" && proposal.personIds.length > 0).map((proposal) => groupWords({ search: proposal }));
+    const open = model.open.map((target) => groupWords(target, ctx));
+    const covered = view.booking.flight.proposals.filter((proposal) => proposal.status === "covered" && proposal.personIds.length > 0).map((proposal) => groupWords({ search: proposal }, ctx));
     const sentences: string[] = [];
-    if (covered.length > 0) sentences.push(`${upperFirst(listOf(covered))} ${covered.length === 1 && !/ and |s$|household$/.test(covered[0]) ? "is" : "are"} booked.`);
-    if (open.length > 0) sentences.push(`${upperFirst(listOf(open))} still ${open.length === 1 && !/ and |s$/.test(open[0]) ? "needs" : "need"} flights.`);
+    // "Your household is booked", "The Seattle Hartleys are", "Dana and Chris are", "Ruth is".
+    const several = (names: string[]) => names.length > 1 || / and /.test(names[0]) || (/s$/.test(names[0]) && !/^your /.test(names[0]));
+    if (covered.length > 0) sentences.push(`${upperFirst(listOf(covered))} ${several(covered) ? "are" : "is"} booked.`);
+    if (open.length > 0) sentences.push(`${upperFirst(listOf(open))} still ${several(open) ? "need" : "needs"} flights.`);
     return {
       title: open.length > 0 ? "Who are we booking flights for?" : "Everyone’s flights are booked.",
       lead: sentences.join(" ") || "Each group that travels together gets its own search, from its own airport.",

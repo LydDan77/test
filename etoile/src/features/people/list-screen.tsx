@@ -1,10 +1,10 @@
-import { ArrowRight, BellRing, PlaneLanding, Send, UserRoundPlus, UsersRound } from "lucide-react";
+import { ArrowRight, BellRing, Link2, PlaneLanding, Send, UserRoundPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, SectionHead, SectionSub } from "@/components/ui/section";
 import { capitalize } from "@/lib/templates";
 import { ArrivalsSection, WayHomeSection } from "./arrivals-section";
 import type { PeopleScreen } from "./load";
-import { HouseholdCards, PeopleAfter, PeopleFlow } from "./parts";
+import { HouseholdCards, PeopleFlow, peopleAfter } from "./parts";
 import { JustMeButton } from "./small-controls";
 
 // Who's coming: one sentence ("7 of 9 are coming. Dana and Chris haven't replied."), the one
@@ -24,7 +24,7 @@ export function PeopleListScreen({ screen }: { screen: PeopleScreen }) {
       back="trip"
       title={model.sentence.title}
       lead={model.sentence.lead}
-      after={<PeopleAfter screen={screen} />}
+      after={peopleAfter(screen)}
       action={
         action ? (
           <Button kind="primary" size="main" href={action.href} icon={ICONS[action.icon]} iconEnd={action.icon === "add" ? undefined : ArrowRight}>
@@ -34,26 +34,30 @@ export function PeopleListScreen({ screen }: { screen: PeopleScreen }) {
       }
     >
       {model.justYou && view.plan.people > 1 ? (
-        <Section gap="tight" aria-label="Only you">
+        <Section gap="tight">
           <JustMeButton planId={view.plan.id} />
         </Section>
       ) : null}
 
       <Section aria-labelledby="h-who">
-        <SectionHead
-          id="h-who"
-          title={model.work ? "Where everyone stands" : model.justYou ? "On the list" : capitalize(model.households.every((household) => household.solo) ? view.words.people : view.words.parties)}
-          link={action?.icon === "add" ? undefined : { href: routes.add(), label: "Add people" }}
-        />
+        {/* No link beside this heading: at twice the text size the word needs the whole line. */}
+        <SectionHead id="h-who" title={model.work ? "Where everyone stands" : model.justYou ? "On the list" : capitalize(model.households.every((household) => household.solo) ? view.words.people : view.words.parties)} />
         {model.work && model.people.length > 1 ? (
           <SectionSub>{missing === 0 ? "Everyone has what they need." : `${missing} of ${travel.counts.total} still ${missing === 1 ? "needs" : "need"} something sorted.`}</SectionSub>
         ) : null}
         <HouseholdCards households={model.households} words={view.words} />
-        {!model.justYou && action?.icon !== "send" && action?.icon !== "nudge" ? (
-          <Button href={routes.send} icon={UsersRound} block className="mt-3">
-            Links and words to send
-          </Button>
-        ) : null}
+        <div className="mt-3 flex flex-col gap-2.5">
+          {action?.icon === "add" ? null : (
+            <Button href={routes.add()} icon={UserRoundPlus} block>
+              Add people
+            </Button>
+          )}
+          {!model.justYou && action?.icon !== "send" && action?.icon !== "nudge" ? (
+            <Button href={routes.send} icon={Link2} block>
+              Links and words to send
+            </Button>
+          ) : null}
+        </div>
       </Section>
 
       <ArrivalsSection screen={screen} />

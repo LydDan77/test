@@ -8,6 +8,7 @@ import { Assure } from "@/components/ui/flow";
 import { GroupLabel, TimeGap } from "@/components/ui/people-parts";
 import { BringRow, RowList, StopRow, WhoIsList, WhoIsRow } from "@/components/ui/rows";
 import { Section, SectionHead, SectionSub } from "@/components/ui/section";
+import { ShareOrCopyButton } from "@/components/ui/share-or-copy";
 import { Status } from "@/components/ui/status";
 import { Time } from "@/components/ui/time";
 import type { ArrivalRow, BoardSide, HouseholdWhereabouts } from "@/lib/people";
@@ -165,8 +166,10 @@ function Board({ screen, side, way }: { screen: PeopleScreen; side: BoardSide; w
         }
       />
     );
-    const first = side.missing.slice(0, MISSING_SHOWN);
-    const rest = side.missing.slice(MISSING_SHOWN);
+    // A fold that hides one row saves nothing: it is only used for two or more.
+    const shown = side.missing.length <= MISSING_SHOWN + 1 ? side.missing.length : MISSING_SHOWN;
+    const first = side.missing.slice(0, shown);
+    const rest = side.missing.slice(shown);
     blocks.push(
       <div key="missing">
         <GroupLabel note={side.missing.length > 1 ? `${side.missing.length} ${screen.view.words.parties}` : undefined}>{there ? "No way there yet" : "No way home yet"}</GroupLabel>
@@ -196,10 +199,12 @@ export function ArrivalsSection({ screen }: { screen: PeopleScreen }) {
   // A ride is only worth sorting out for someone who has not arrived yet.
   const ridesOpen = model.over ? 0 : side.rows.filter((row) => !row.past && !row.here && showsRide(row) && (!row.ride.resolved || (row.ride.credit !== null && row.ride.credit < 1))).length;
   const nothing = side.rows.length === 0;
+  const shareable = !solo && !nothing && side.text !== "";
 
   return (
     <Section id="arrivals" aria-labelledby="h-arrivals" className="scroll-mt-4">
-      <SectionHead id="h-arrivals" title={title} link={side.rows.length > 0 ? { href: routes.rides, label: "Rides" } : undefined} />
+      {/* One way to Rides at a time: the quiet link here, or the button under the board while a ride is still open. */}
+      <SectionHead id="h-arrivals" title={title} link={side.rows.length > 0 && ridesOpen === 0 ? { href: routes.rides, label: "Rides" } : undefined} />
       {nothing ? (
         <ItemCard
           className="mb-5"
@@ -218,10 +223,20 @@ export function ArrivalsSection({ screen }: { screen: PeopleScreen }) {
         <SectionSub>{side.summary}</SectionSub>
       ) : null}
       <Board screen={screen} side={side} way="arrival" />
-      {ridesOpen > 0 ? (
-        <Button href={routes.rides} block className="mt-4">
-          Sort out the rides
-        </Button>
+      {ridesOpen > 0 || shareable ? (
+        <div className="mt-4 flex flex-col gap-2.5">
+          {ridesOpen > 0 ? (
+            <Button href={routes.rides} block>
+              Sort out the rides
+            </Button>
+          ) : null}
+          {/* The board as a plain list for the family chat: first names, times, flights and rides only. */}
+          {shareable ? (
+            <ShareOrCopyButton title={view.plan.title} text={side.text} block copied="List copied">
+              Share who lands when
+            </ShareOrCopyButton>
+          ) : null}
+        </div>
       ) : null}
     </Section>
   );

@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
@@ -9,7 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { placeRefSchema } from "@/lib/domain";
 import { isId, newId } from "@/lib/ids";
 import { localDateOf } from "@/lib/time";
-import { CLOCK_DISMISSED_ON, MAX_MANUAL_CLOCKS, clockName, isClockVisible, isSameClockPlace } from "./rules";
+import { CLOCK_DISMISSED_ON, CLOCK_NOTE_MAX, MAX_MANUAL_CLOCKS, clockName, isClockVisible, isSameClockPlace, planClockExpiry, tripForClock } from "./rules";
 
 // The world clock's actions. Every one checks who is asking and only ever touches that
 // person's own clocks: the user id is part of every WHERE clause.
@@ -182,6 +182,76 @@ export async function setClockPinned(_prev: ClockResult | null, formData: FormDa
     .update(schema.clocks)
     .set({ pinned })
     .where(and(eq(schema.clocks.id, clock.id), eq(schema.clocks.userId, user.id)));
+  refresh();
+  return ok({ clockId: clock.id });
+}
+
+const reasonSchema = z.enum(["people", "trip", "keep"], { message: "Choose one of the three answers" });
+const whoSchema = z.object({
+  who: z.string().min(1, "Say who is there").max(CLOCK_NOTE_MAX, "Use fewer words: a name or two is enough"),
+});
+
+/**
+ * Says why a place is on her clocks. Fields: `clockId`, `reason`, and with "people" also `who`.
+ *
+ *  - "people": someone is there. `who` is her own words for them ("Megan · until June"); the
+ *    clock shows them and stays until she removes it.
+ *  - "trip": it is there for a trip of hers: the plan that brought it, or a plan of hers that
+ *    is headed to that place. The clock then leaves a week after the trip is over.
+ *  - "keep": she just keeps it. It stays until she removes it, and says nothing about anyone.
+ *
+ * The home clock is there because it is home: it has no other reason.
+ */
+export async function setClockReason(_prev: ClockResult | null, formData: FormData): Promise<ClockResult> {
+  const user = await requireUser();
+  const values = { who: formText(formData, "who") };
+  const reason = reasonSchema.safeParse(formText(formData, "reason"));
+  if (!reason.success) return fail("Choose one of the three answers.", { values });
+
+  const clock = await ownClock(user.id, formText(formData, "clockId"));
+  if (!clock) return fail(GONE, { values });
+  if (clock.isHome) return fail("Your home clock is there because it is home. To change it, change your home city.", { values });
+
+  const db = await getDb();
+  const mine = and(eq(schema.clocks.id, clock.id), eq(schema.clocks.userId, user.id));
+  const { notes: _notes, ...place } = clock.place;
+  void _notes;
+  // A place she keeps for its own sake, or for someone, is hers: it no longer follows a plan.
+  const kept = { source: "manual" as const, planId: null, pinned: false, expiresOn: null };
+
+  if (reason.data === "people") {
+    const who = whoSchema.safeParse(values);
+    if (!who.success) return invalid(who.error, values);
+    await db.update(schema.clocks).set({ ...kept, place: { ...place, notes: who.data.who } }).where(mine);
+  } else if (reason.data === "keep") {
+    await db.update(schema.clocks).set({ ...kept, place }).where(mine);
+  } else {
+    const plans = await db
+      .select({
+        id: schema.plans.id,
+        title: schema.plans.title,
+        destination: schema.plans.destination,
+        startDate: schema.plans.startDate,
+        endDate: schema.plans.endDate,
+        archivedAt: schema.plans.archivedAt,
+      })
+      .from(schema.plans)
+      .where(eq(schema.plans.ownerId, user.id))
+      .orderBy(asc(schema.plans.startDate), asc(schema.plans.createdAt), asc(schema.plans.id));
+    const trip = tripForClock(clock, plans, localDateOf(new Date(), user.home.tz));
+    if (!trip) return fail(`No trip of yours goes to ${clockName(clock)} yet. Plan one and it can be tied to it.`, { values });
+    await db.transaction(async (tx) => {
+      // One clock per plan: a clock of this plan that she removed earlier makes way for this one.
+      await tx
+        .delete(schema.clocks)
+        .where(and(eq(schema.clocks.userId, user.id), eq(schema.clocks.source, "plan"), eq(schema.clocks.planId, trip.id), ne(schema.clocks.id, clock.id)));
+      await tx
+        .update(schema.clocks)
+        // The plan's own place, so the clock goes on following the plan.
+        .set({ place: clock.source === "plan" ? place : (trip.destination ?? place), source: "plan", planId: trip.id, pinned: false, expiresOn: planClockExpiry(trip) })
+        .where(mine);
+    });
+  }
   refresh();
   return ok({ clockId: clock.id });
 }

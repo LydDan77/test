@@ -17,11 +17,11 @@ import { HouseholdMessageBlock, PageNotLive, PeopleFlow } from "./parts";
 // message.
 
 function SendCard({ screen, household }: { screen: PeopleScreen; household: HouseholdModel }) {
-  const waiting = household.send === "nudge";
+  const sent = household.send === "nudge";
   return (
     <GroupCard
       name={household.name}
-      sub={<Status kind={waiting ? "going" : "wait"}>{household.sendLine}</Status>}
+      sub={<Status kind={sent ? "going" : "wait"}>{household.sendLine}</Status>}
       href={household.href}
       foot={<HouseholdMessageBlock screen={screen} household={household} />}
     />
@@ -34,6 +34,7 @@ export function SendPageScreen({ screen }: { screen: PeopleScreen }) {
   const withGuests = model.households.filter((household) => household.people.some((person) => !person.you));
   const toInvite = withGuests.filter((household) => household.send === "invite");
   const toNudge = withGuests.filter((household) => household.send === "nudge");
+  const waiting = withGuests.filter((household) => household.send !== "done");
   const done = withGuests.filter((household) => household.send === "done");
   const party = view.words.party;
 
@@ -72,27 +73,17 @@ export function SendPageScreen({ screen }: { screen: PeopleScreen }) {
       }
     >
       {model.pageIsLive ? null : (
-        <Section gap="tight" aria-label="The page">
+        <Section gap="tight">
           <PageNotLive screen={screen} />
         </Section>
       )}
 
-      {toInvite.length > 0 ? (
-        <Section aria-labelledby="h-invite">
-          <SectionHead id="h-invite" title="Still to send" note={`${toInvite.length} of ${withGuests.length}`} />
+      {waiting.length > 0 ? (
+        // One list in the households' own order: a card stays where it is when its link is sent.
+        <Section aria-labelledby="h-links">
+          <SectionHead id="h-links" title={onlyNudges ? "Sent, no reply yet" : "Their links"} note={onlyNudges ? undefined : toInvite.length === 0 ? "All sent" : `${toInvite.length} still to send`} />
           <div className="flex flex-col gap-3">
-            {toInvite.map((household) => (
-              <SendCard key={household.partyId} screen={screen} household={household} />
-            ))}
-          </div>
-        </Section>
-      ) : null}
-
-      {toNudge.length > 0 ? (
-        <Section aria-labelledby="h-nudge">
-          <SectionHead id="h-nudge" title="Sent, no reply yet" note={`${toNudge.length} of ${withGuests.length}`} />
-          <div className="flex flex-col gap-3">
-            {toNudge.map((household) => (
+            {waiting.map((household) => (
               <SendCard key={household.partyId} screen={screen} household={household} />
             ))}
           </div>

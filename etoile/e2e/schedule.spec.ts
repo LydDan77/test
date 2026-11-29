@@ -1,0 +1,281 @@
+import { readFile } from "node:fs/promises";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { signUpFreshAccount } from "./support/account";
+
+// Schedule, as a person meets it on a phone. On the example plan every account starts with:
+// the days are in order, and the flights and the stay are there from the bookings. Then her own
+// things: add "Christmas Eve dinner" at a time and see it on its day with both times, change
+// its time, put it on the family's page, and find it in the calendar file. The things to do:
+// add one, hand it to someone, tick it off. And on a day of the trip, today is marked.
+
+test.use({ viewport: { width: 390, height: 844 }, timezoneId: "America/Chicago", locale: "en-US" });
+
+/** Everything the page complains about: console errors (hydration mismatches among them) and uncaught errors. */
+function watchConsole(page: Page): string[] {
+  const seen: string[] = [];
+  page.on("console", (message) => {
+    const text = message.text();
+    if (message.type() === "error" || /hydrat/i.test(text)) seen.push(`${message.type()}: ${text.slice(0, 300)}`);
+  });
+  page.on("pageerror", (error) => seen.push(`uncaught: ${error.message.slice(0, 300)}`));
+  return seen;
+}
+
+/** The address of the example plan a fresh account starts with. */
+async function examplePlan(page: Page): Promise<string> {
+  await page.goto("/plans");
+  const link = page.getByRole("main").getByRole("link", { name: /Hartley Family Christmas/ }).first();
+  await expect(link).toBeVisible();
+  const href = await link.getAttribute("href");
+  if (!href) throw new Error("The example plan has no address");
+  return href;
+}
+
+const title = (page: Page) => page.getByRole("heading", { level: 1 });
+/** The days on the schedule that is showing (Next keeps the page you came from in the document, hidden). */
+const days = (page: Page) => page.locator('section[id^="d-"]').filter({ visible: true });
+/** The day that holds a thing. */
+const dayWith = (page: Page, name: RegExp) => days(page).filter({ has: page.getByRole("link", { name }) });
+
+/** A field of the screen that is showing, by its label (the page you came from is still in the document, hidden). */
+const field = (page: Page, label: string) => page.getByLabel(label).filter({ visible: true });
+
+/** Presses something that opens a sheet until the sheet is there (the first press can land before the page's scripts have). */
+async function openSheet(page: Page, opener: Locator, name: string | RegExp): Promise<Locator> {
+  const sheet = page.getByRole("dialog", { name });
+  await expect(async () => {
+    if (!(await sheet.isVisible())) await opener.click();
+    await expect(sheet).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  return sheet;
+}
+
+test("the example plan, day by day: the days in order, and the flights and the stay from the bookings", async ({ page }) => {
+  test.setTimeout(120_000);
+  const complaints = watchConsole(page);
+  await signUpFreshAccount(page, "Lydia Hartley");
+  const plan = await examplePlan(page);
+
+  await page.goto(`${plan}/schedule`);
+  // One sentence about what is left, and one filled button.
+  await expect(title(page)).toHaveText("3 key moments need a time and a place.");
+  await expect(page.getByRole("link", { name: /^Start with “Everyone arrives, pizza night”/ })).toBeVisible();
+
+  // The days are in order, earliest first, and none comes twice.
+  await expect(days(page).first()).toBeVisible();
+  const ids = await days(page).evaluateAll((sections) => sections.map((section) => section.id));
+  expect(ids.length).toBeGreaterThanOrEqual(6);
+  expect(ids).toEqual([...new Set(ids)].sort());
+
+  // What was booked is there without anyone adding it, and each opens its booking in its own tool.
+  const firstDay = days(page).first();
+  const flight = firstDay.getByRole("link", { name: /Flight DL 1482, Minneapolis to Orlando/ });
+  await expect(flight).toBeVisible();
+  await expect(flight).toHaveAttribute("href", new RegExp(`^${plan}/flights/[0-9a-z]{12}$`));
+  await expect(flight).toContainText("Booked");
+  // A time that stands on its own is shown both ways.
+  await expect(flight.locator("time").first()).toContainText("11:45");
+  await expect(flight.locator("time").first()).toContainText("1145");
+  const checkIn = firstDay.getByRole("link", { name: /Check in at Lakeside house/ });
+  await expect(checkIn).toHaveAttribute("href", new RegExp(`^${plan}/stay/[0-9a-z]{12}$`));
+  await expect(checkIn).toContainText("Orlando time from here");
+  const lastDay = days(page).last();
+  await expect(lastDay.getByRole("link", { name: /Check out of Lakeside house/ })).toBeVisible();
+  await expect(lastDay.getByRole("link", { name: /Flight DL 1483, Orlando to Minneapolis/ })).toBeVisible();
+
+  // What she added says "Change"; a day with nothing says so and offers to add something.
+  await expect(dayWith(page, /Christmas Eve dinner/).getByRole("link", { name: /Christmas Eve dinner/ })).toContainText("Change");
+  const empty = days(page).filter({ hasText: "Nothing planned yet." }).first();
+  await expect(empty.getByRole("link", { name: /^Add something to / })).toBeVisible();
+
+  // The same days in ink on white, with the 24-hour times, and no app around them.
+  await page.getByRole("link", { name: "Print the schedule" }).click();
+  await page.waitForURL(`**${plan}/schedule/print`);
+  await expect(title(page)).toHaveText("Hartley Family Christmas");
+  await expect(page.getByRole("button", { name: "Print it" })).toBeVisible();
+  await expect(page.getByRole("main").getByText("1145").first()).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
+
+  expect(complaints).toEqual([]);
+});
+
+test("add Christmas Eve dinner at a time, change its time, put it on the page, and find it in the calendar file", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const complaints = watchConsole(page);
+  await signUpFreshAccount(page, "Lydia Hartley");
+  const plan = await examplePlan(page);
+  await page.goto(`${plan}/schedule`);
+
+  // The example already has a Christmas Eve dinner. Take it off first (behind a sheet), so the
+  // one on the schedule is the one added here.
+  const day = dayWith(page, /Christmas Eve dinner/);
+  const dayId = (await day.getAttribute("id")) ?? "";
+  expect(dayId).toMatch(/^d-\d{4}-\d{2}-\d{2}$/);
+  await day.getByRole("link", { name: /Christmas Eve dinner/ }).click();
+  await expect(title(page)).toHaveText("Christmas Eve dinner");
+  const remove = await openSheet(page, page.getByRole("button", { name: "Remove it from the schedule" }), "Remove Christmas Eve dinner?");
+  await expect(remove).toContainText("off the family’s page");
+  await remove.getByRole("button", { name: /Yes, remove it/ }).click();
+  await page.waitForURL(`**${plan}/schedule`);
+  await expect(days(page).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /Christmas Eve dinner/ })).toHaveCount(0);
+
+  // Add it: the day is already picked, and the one question is what is happening.
+  const sameDay = page.locator(`section[id="${dayId}"]`).filter({ visible: true });
+  await sameDay.getByRole("link", { name: /^Add something to / }).click();
+  await page.waitForURL(`**${plan}/schedule/add?day=${dayId.slice(2)}`);
+  await expect(title(page)).toContainText("What’s happening on ");
+  await expect(page.getByRole("list", { name: "Step 2 of 2" })).toBeVisible();
+
+  // A mistake is a sentence under its field, and nothing typed is lost.
+  await field(page, "Starts").fill("18:30");
+  await page.getByRole("button", { name: /^Add it to / }).click();
+  await expect(page.getByText("Say what’s happening")).toBeVisible();
+  await expect(field(page, "Starts")).toHaveValue("18:30");
+
+  await field(page, "What is it?").fill("Christmas Eve dinner");
+  // Off the page for now: it is put on the page further down.
+  await page.getByText("Show it on the family’s page").filter({ visible: true }).click();
+  await expect(page.getByRole("switch", { name: /Show it on the family’s page/ })).not.toBeChecked();
+  // The plan has its key moments already, so this is not taken for one. Say that it is.
+  const keyMoment = page.getByRole("switch", { name: /It’s a key moment/ });
+  await expect(keyMoment).not.toBeChecked();
+  await page.getByText("It’s a key moment").filter({ visible: true }).click();
+  await expect(keyMoment).toBeChecked();
+  await page.getByRole("button", { name: /^Add it to / }).click();
+
+  // It is on its day, with its time both ways.
+  await page.waitForURL(`**${plan}/schedule#${dayId}`);
+  const row = sameDay.getByRole("link", { name: /Christmas Eve dinner/ });
+  await expect(row).toBeVisible();
+  await expect(row.locator("time").first()).toContainText("6:30");
+  await expect(row.locator("time").first()).toContainText("PM");
+  await expect(row.locator("time").first()).toContainText("1830");
+  await expect(row).toContainText("Needs a place");
+  await expect(row).not.toContainText("On the family’s page");
+
+  // Change its time, and say where it is.
+  await row.click();
+  await expect(title(page)).toHaveText("Christmas Eve dinner");
+  await expect(field(page, "Starts")).toHaveValue("18:30");
+  await field(page, "Starts").fill("19:15");
+  await page.getByRole("combobox", { name: /^Where\?/ }).fill("The long table");
+  await page.getByRole("button", { name: "Save the changes" }).click();
+  await page.waitForURL(`**${plan}/schedule#${dayId}`);
+  await expect(row.locator("time").first()).toContainText("7:15");
+  await expect(row.locator("time").first()).toContainText("1915");
+  await expect(row).toContainText("The long table");
+  await expect(row).not.toContainText("Needs a place");
+
+  // Put it on the family's page.
+  await row.click();
+  await expect(title(page)).toHaveText("Christmas Eve dinner");
+  const onPage = page.getByRole("switch", { name: /Show it on the family’s page/ });
+  await expect(onPage).not.toBeChecked();
+  await expect(async () => {
+    if (!(await onPage.isChecked())) await page.getByText("Show it on the family’s page").filter({ visible: true }).click();
+    await expect(onPage).toBeChecked({ timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Save the changes" }).click();
+  await page.waitForURL(`**${plan}/schedule#${dayId}`);
+  await expect(row).toContainText("On the family’s page");
+
+  // The whole trip as a calendar file, with the dinner in it once, at its new time.
+  const fileLink = page.getByRole("link", { name: "Add the whole trip to my calendar" });
+  await expect(fileLink).toBeVisible();
+  const href = (await fileLink.getAttribute("href")) ?? "";
+  expect(href).toMatch(/^\/api\/plan-calendar\/[0-9a-z]{12}$/);
+  // Pressing it downloads the file: no new tab, and the schedule stays where it is.
+  const [download] = await Promise.all([page.waitForEvent("download"), fileLink.click()]);
+  expect(download.suggestedFilename()).toBe("Hartley-Family-Christmas.ics");
+  const saved = await download.path();
+  const file = await readFile(saved, "utf8");
+  expect(file.startsWith("BEGIN:VCALENDAR")).toBe(true);
+  expect(file.match(/SUMMARY:Christmas Eve dinner/g)).toHaveLength(1);
+  // 7:15 PM in Orlando is a quarter past midnight in UTC in winter, a quarter past eleven in summer.
+  const at = file.indexOf("SUMMARY:Christmas Eve dinner");
+  expect(file.slice(Math.max(0, at - 400), at + 400)).toMatch(/DTSTART:\d{8}T(0015|2315)00Z/);
+  expect(file).toContain("SUMMARY:Stay: Lakeside house");
+  // One thing at a time: Google and Outlook, and a file of its own.
+  await page.getByText("Or add one thing at a time").filter({ visible: true }).click();
+  await expect(page.getByRole("link", { name: "Add to Google Calendar: Christmas Eve dinner" })).toHaveAttribute("href", /^https:\/\/calendar\.google\.com\//);
+
+  // Someone who is not signed in gets nothing.
+  const stranger = await request.get(href);
+  expect(stranger.status()).toBe(401);
+  expect(await stranger.text()).not.toContain("BEGIN:VCALENDAR");
+
+  expect(complaints).toEqual([]);
+});
+
+test("things to do: add one, hand it to someone, tick it off", async ({ page }) => {
+  test.setTimeout(120_000);
+  const complaints = watchConsole(page);
+  await signUpFreshAccount(page, "Lydia Hartley");
+  const plan = await examplePlan(page);
+
+  // From the schedule, the short list leads to all of them.
+  await page.goto(`${plan}/schedule`);
+  await expect(days(page).first()).toBeVisible();
+  await page.getByRole("link", { name: "See all the things to do" }).click();
+  await page.waitForURL(`**${plan}/schedule/to-do`);
+  await expect(title(page)).toHaveText("6 things to do.");
+  const toDo = page.getByRole("list", { name: "To do" });
+  await expect(toDo.getByRole("listitem")).toHaveCount(4);
+  // The bring list says who took what.
+  const bring = page.getByRole("list", { name: "To bring" });
+  await expect(bring.getByRole("listitem").filter({ hasText: "Board games" })).toContainText("Ruth’s bringing these");
+  await expect(bring.getByRole("listitem").filter({ hasText: "Beach towels" })).toContainText("Nobody yet");
+
+  // Add one.
+  const add = await openSheet(page, page.getByRole("button", { name: "Add something to do" }), "What needs doing?");
+  await add.getByLabel("What is it?").fill("Charge the camera");
+  await add.getByRole("button", { name: "Add it" }).click();
+  await expect(add).toBeHidden();
+  await expect(title(page)).toHaveText("7 things to do.");
+  const mine = toDo.getByRole("listitem").filter({ hasText: "Charge the camera" });
+  await expect(mine).toBeVisible();
+
+  // Hand it to someone.
+  const change = await openSheet(page, mine.getByRole("button", { name: "Change Charge the camera" }), "Who’s doing it, and by when?");
+  await change.getByLabel("Who’s doing it?").selectOption({ label: "Rob Hartley" });
+  await change.getByRole("button", { name: "Save it" }).click();
+  await expect(change).toBeHidden();
+  await expect(mine).toContainText("Rob");
+
+  // Tick it off: it leaves the list, and the quiet word says what is left.
+  await mine.getByRole("button", { name: "Tick off Charge the camera" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Done\. \d+ things left\./ })).toBeVisible();
+  await expect(toDo.getByRole("listitem").filter({ hasText: "Charge the camera" })).toHaveCount(0);
+  await expect(title(page)).toHaveText("6 things to do.");
+  // It is kept under Done, where one more press brings it back.
+  await page.getByText(/^See the 3 that are done/).filter({ visible: true }).click();
+  await expect(page.getByRole("button", { name: "Bring back Charge the camera" })).toBeVisible();
+
+  expect(complaints).toEqual([]);
+});
+
+test("on a day of the trip, today is marked and the line for now is on it", async ({ page, context, baseURL }) => {
+  test.setTimeout(120_000);
+  const complaints = watchConsole(page);
+  await signUpFreshAccount(page, "Lydia Hartley");
+  const plan = await examplePlan(page);
+
+  // The example starts 23 days out; 28 days from now is its Christmas Eve dinner day.
+  const then = new Date(Date.now() + 28 * 86_400_000);
+  await context.addCookies([{ name: "etoile_now", value: encodeURIComponent(then.toISOString()), url: baseURL ?? "http://localhost:3000" }]);
+  await page.goto(`${plan}/schedule`);
+
+  await expect(title(page)).toContainText("Today is ");
+  const today = days(page).filter({ has: page.getByText("Today", { exact: true }) });
+  await expect(today).toHaveCount(1);
+  await expect(today.getByRole("link", { name: /Christmas Eve dinner/ })).toBeVisible();
+  // The line for now sits among today's stops.
+  await expect(today.getByText("Now", { exact: true })).toBeVisible();
+  // The days before today are folded away, one press from view.
+  await expect(page.getByText(/^See the \d+ days before today/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /Flight DL 1482, Minneapolis to Orlando/ })).toBeHidden();
+  await expect(page.getByRole("link", { name: "Add something to today" })).toBeVisible();
+
+  expect(complaints).toEqual([]);
+});

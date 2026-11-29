@@ -243,12 +243,25 @@ function Things({ view, things, quiet = false }: { view: TripView; things: reado
 /** Before and during a trip: "3 things left" and each as a plain sentence with its own button; or "Every star is lit." */
 function Left({ view, user, quiet }: { view: TripView; user: Viewer; quiet: boolean }) {
   const { plan, thingsLeft } = view;
+  // A plan without dates cannot say when to book anything: the first thing to settle is when it is.
+  const dates =
+    plan.status === "draft" ? (
+      <ItemCard
+        className="mb-2.5"
+        icon={CalendarDays}
+        kicker="Dates"
+        title="When is it?"
+        sub="Add the dates and we’ll work out what to book by when."
+        action={<Button href={`${plan.href}/settings?change=dates` as Route}>Add the dates</Button>}
+      />
+    ) : null;
   if (thingsLeft.count === 0) {
     const up = view.schedule.comingUp[0] ?? null;
     return (
       <Section gap="first" aria-labelledby="h-left">
         <SectionHead id="h-left" title="Every star is lit." big live />
         <SectionSub>{leftSentence(plan, thingsLeft)}</SectionSub>
+        {dates}
         {up ? (
           <ItemCard
             align="center"
@@ -273,6 +286,7 @@ function Left({ view, user, quiet }: { view: TripView; user: Viewer; quiet: bool
     <Section gap={quiet ? "normal" : "first"} aria-labelledby="h-left">
       <SectionHead id="h-left" title={thingsLeft.headline} big live />
       <SectionSub>{leftSentence(plan, thingsLeft)}</SectionSub>
+      {dates}
       <Things view={view} things={thingsLeft.items} quiet={quiet} />
     </Section>
   );

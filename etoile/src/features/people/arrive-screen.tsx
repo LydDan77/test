@@ -1,14 +1,14 @@
 import { CarTaxiFront, Clock, Plane } from "lucide-react";
-import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { LookList, LookRow } from "@/components/ui/rows";
+import { LookList, LookRow, WhereRow } from "@/components/ui/rows";
 import { Section, SectionHead, SectionSub } from "@/components/ui/section";
 import { Time } from "@/components/ui/time";
+import { flightStatusLinks } from "@/lib/booking";
 import { utcToZoned } from "@/lib/time";
 import { ArrivalForm, type ArrivalDefaults } from "./arrival-form";
 import type { PeopleScreen } from "./load";
 import { travelLine } from "./model";
-import { PeopleFlow, whoOf } from "./parts";
+import { GoneScreen, PeopleFlow, whoOf } from "./parts";
 import { MarkArrival, RemoveArrival } from "./small-controls";
 
 // How one household arrives, or goes home. When their travel comes from a flight on record, the
@@ -30,7 +30,7 @@ export function ArriveScreen({ screen, partyId, way }: { screen: PeopleScreen; p
   const { routes } = model;
   const household = model.households.find((entry) => entry.partyId === partyId);
   const party = view.data.parties.find((entry) => entry.id === partyId);
-  if (!household || !party) notFound();
+  if (!household || !party) return <GoneScreen screen={screen} />;
 
   const there = way === "there";
   const direction = there ? "arrival" : "departure";
@@ -57,6 +57,10 @@ export function ArriveScreen({ screen, partyId, way }: { screen: PeopleScreen; p
     ) : null;
 
   if (fromFlight && row) {
+    // A live tracker for the flight itself (the app cannot see the plane; these sites can).
+    const booking = view.data.bookings.find((entry) => entry.id === row.flight?.bookingId);
+    const segment = booking?.details.kind === "flight" && row.flight?.segmentIndex != null ? booking.details.segments[row.flight.segmentIndex] : undefined;
+    const tracker = segment ? flightStatusLinks(segment)[0] : undefined;
     return (
       <PeopleFlow screen={screen} title={title} lead="This comes from the flight you saved. Change the flight in Flights and it changes here by itself.">
         <Section gap="tight" aria-labelledby="h-flight">
@@ -77,6 +81,12 @@ export function ArriveScreen({ screen, partyId, way }: { screen: PeopleScreen; p
             {there ? <LookRow icon={CarTaxiFront} label="Ride from the airport" value={row.ride.label} sub={row.ride.seatCheck?.sentence} change={{ href: routes.rides }} /> : null}
           </LookList>
         </Section>
+        {tracker ? (
+          <Section gap="tight" aria-labelledby="h-track">
+            <SectionHead id="h-track" title="Where the plane is" />
+            <WhereRow href={tracker.url} external name={tracker.name} sub={`${tracker.actionLabel}. Opens in a new tab.`} />
+          </Section>
+        ) : null}
         {marks}
         <Section gap="tight">
           <Button size="main" href={routes.arrivals}>

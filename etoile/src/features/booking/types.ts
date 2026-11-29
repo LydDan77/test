@@ -8,13 +8,13 @@
 //   KindSpec     everything one kind (flight, lodging, car, ride, meal) adds to the shared flow
 
 import type { Booking, Handoff, NewBooking } from "@/db/schema";
-import type { PlanView } from "@/features/plans/view-types";
+import type { PlanBooking, PlanHub } from "@/features/plans/view-types";
 import type { ActByDates, HandoffLink, ParsedConfirmation, Proposal, SearchKind } from "@/lib/booking";
 import type { BookingDetails, PlaceRef } from "@/lib/domain";
 import type { ToolKey } from "@/lib/readiness";
 
-/** The view every booking screen and action works from. */
-export type BookingView = PlanView<"booking">;
+/** The view every booking screen and action works from: any plan view that was asked for its "booking" part. */
+export type BookingView = PlanHub & { booking: PlanBooking };
 
 /** What a kind's spec is handed: the view, and how this person reads a time. */
 export type FlowContext = {
@@ -30,6 +30,7 @@ export type FlowContext = {
 export const ICON_NAMES = [
   "map-pin", "calendar", "calendar-check", "calendar-clock", "car", "plane", "plane-takeoff", "plane-landing", "users", "armchair",
   "bed", "clock", "ticket", "wallet", "building", "baby", "sunset", "moon", "note", "utensils", "taxi", "home", "phone", "key", "luggage", "route", "shopping", "check",
+  "chef", "gift", "bell",
 ] as const;
 export type IconName = (typeof ICON_NAMES)[number];
 
@@ -163,7 +164,9 @@ export type FlowModel<K extends SearchKind = SearchKind> = {
   open: FlowTarget[];
   /** What is booked, by time. */
   booked: BookedItem[];
-  /** True when booking the one open thing would settle the whole tool. */
+  /** How many of the plan's things left belong to this tool (0 when the tool does not count on this plan). */
+  left: number;
+  /** True when booking the one open thing would settle the whole tool, and light its star. */
   lastOne: boolean;
 };
 
@@ -210,8 +213,10 @@ export type KindSpec<K extends SearchKind = SearchKind> = {
   kind: K;
   /** The name in the flow's bar: "Rental car". */
   toolName: string;
-  /** The first step's name: "Your trip", "Who's flying". The other two are always "Search" and "Save it". */
+  /** The first step's name: "Your trip", "Who's flying". The last is always "Save it". */
   firstStep: string;
+  /** The middle step's name when it is not "Search": Food's "Where from". */
+  searchStep?: string;
   /** "the car’s star", for the after-card. */
   star: string;
   /** How the thing is called in a sentence: "minivan", "flights". Singular or plural says which verb. */
@@ -224,6 +229,41 @@ export type KindSpec<K extends SearchKind = SearchKind> = {
   rows: (target: FlowTarget, ctx: FlowContext) => RowSpec[];
   /** One sentence of reassurance where it helps (sunset before the drive). */
   assure?: (target: FlowTarget, ctx: FlowContext) => { icon: IconName; text: string } | null;
+  /**
+   * What the search could not work out and what is worth knowing first, when the kind shows
+   * fewer of the plan's own notes than all of them (Food's sellers each say their own ordering
+   * window). Left out: everything in `search.missing` and `search.notes`.
+   */
+  notes?: (target: FlowTarget, ctx: FlowContext) => string[];
+  /**
+   * The when-to-book sentence under the rows, when the kind has its own words for it ("Ordering
+   * opens Mon, Dec 14. We'll remind you in Heads up."). Null for none; left out, the plan's
+   * book-by line.
+   */
+  bookBy?: (target: FlowTarget, ctx: FlowContext) => string | null;
+  /**
+   * The sentence under the sellers, when "The search opens already filled in. Just pick a … and
+   * book it there." does not fit the kind (a food order: no site takes an address in a link).
+   * `allFilled` is true when no seller's link left anything to type in.
+   */
+  sellersLine?: (target: FlowTarget, ctx: FlowContext, allFilled: boolean) => string;
+  /**
+   * The question asked when she comes back from a seller, when "Did you book it?" does not fit
+   * the kind: "Did you order it?" and its first answer.
+   */
+  asked?: { title: string; yes: string; yesSub: string };
+  /**
+   * The way out under the sellers, when "Already booked it? Paste your confirmation" does not
+   * fit this search (a stay with family has no confirmation to paste). `type` opens the save
+   * step on its form rather than on the paste field.
+   */
+  pasteOut?: (target: FlowTarget, ctx: FlowContext) => { title: string; text: string; label: string; type?: boolean } | null;
+  /**
+   * How a booking on record is spoken of, when "Your … is booked." and "Booked" do not fit it
+   * (a night someone is cooking: "Dinner is sorted.", "Sorted"). `noCode` leaves the
+   * confirmation code off its own screen: it never had one.
+   */
+  onRecord?: (booking: Booking, ctx: FlowContext) => { said?: string; status?: string; noCode?: boolean } | null;
   /** Reads a Change sheet's answer for one row. */
   change: (rowKey: string, values: FormValues, target: FlowTarget, ctx: FlowContext) => PatchResult;
   /**

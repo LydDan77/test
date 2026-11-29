@@ -6,7 +6,7 @@ import { MoreFold } from "@/components/ui/asides";
 import { Button } from "@/components/ui/button";
 import { ItemCard } from "@/components/ui/card";
 import { FlowBar, FlowScaffold } from "@/components/ui/flow";
-import { GroupCard, MessageBlock, PersonRow } from "@/components/ui/people-parts";
+import { GroupCard, PersonRow } from "@/components/ui/people-parts";
 import { Loading, SkeletonCard, SkeletonRows, SkeletonTitle } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
 import { countWord } from "@/components/ui/text";
@@ -16,7 +16,7 @@ import { firstNightAt, skyPlace } from "@/lib/sky";
 import { capitalize } from "@/lib/templates";
 import type { PeopleScreen } from "./load";
 import { householdMessage, type HouseholdModel, type PeopleView, type PersonModel } from "./model";
-import { SendButtons } from "./send-buttons";
+import { MessageToSend } from "./send-buttons";
 import { firstNamesOf, listNames } from "./words";
 
 // The pieces the screens of Who's coming share: the flow's bar, the card that says what the
@@ -58,6 +58,9 @@ export function PeopleFlow({
   const { routes } = screen.model;
   return (
     <FlowScaffold
+      // Names are shown as typed and never cut: a very long one (or any word at twice the text
+      // size) wraps inside its card and never pushes the screen sideways.
+      className="[overflow-wrap:anywhere]"
       {...barOf(screen.view)}
       backHref={back === "trip" ? routes.hub : routes.list}
       backLabel={back === "trip" ? "Back to the trip" : `Back to ${PEOPLE.name}`}
@@ -72,7 +75,7 @@ export function PeopleFlow({
  * What this tool changes, as the trip's own small constellation: shown while something about
  * who is coming is still left to do. Null once it is settled.
  */
-export function PeopleAfter({ screen }: { screen: PeopleScreen }): ReactNode {
+export function peopleAfter(screen: PeopleScreen): ReactNode {
   const { view, user, now, model } = screen;
   const thing = view.thingsLeft.items.find((item) => item.kind === "people");
   if (!thing) return null;
@@ -127,8 +130,10 @@ export function HouseholdCards({ households, words }: { households: HouseholdMod
     );
   }
   for (const household of empty) cards.push(<GroupCard key={household.partyId} name={household.name} sub="Nobody in it yet" href={household.href} />);
-  const first = cards.slice(0, SHOWN);
-  const rest = cards.slice(SHOWN);
+  // A fold that hides one card saves nothing: it is only used for two or more.
+  const shown = cards.length <= SHOWN + 1 ? cards.length : SHOWN;
+  const first = cards.slice(0, shown);
+  const rest = cards.slice(shown);
   return (
     <div className="flex flex-col gap-3">
       {first}
@@ -145,12 +150,7 @@ export function HouseholdCards({ households, words }: { households: HouseholdMod
 export function HouseholdMessageBlock({ screen, household, stacked = false }: { screen: PeopleScreen; household: HouseholdModel; stacked?: boolean }) {
   const message = householdMessage(screen.view, household, screen.origin);
   if (!message) return null;
-  const who = whoOf(household);
-  return (
-    <MessageBlock label={`The words to send ${who}`} actions={<SendButtons planId={screen.view.plan.id} partyId={household.partyId} title={screen.view.plan.title} text={message.text} who={who} stacked={stacked} />}>
-      {message.text}
-    </MessageBlock>
-  );
+  return <MessageToSend planId={screen.view.plan.id} partyId={household.partyId} title={screen.view.plan.title} invite={message.invite} nudge={message.nudge} kind={message.kind} who={whoOf(household)} stacked={stacked} />;
 }
 
 /** Said wherever a link is offered while the page it opens is not up: plainly, with the way to fix it. */
@@ -163,6 +163,26 @@ export function PageNotLive({ screen }: { screen: PeopleScreen }) {
       title="Your page isn’t published yet."
       sub="The links are ready to send, but whoever opens one sees a note that the page isn’t ready until you publish it."
       action={<Button href={screen.model.routes.sharePage}>Open {page}</Button>}
+    />
+  );
+}
+
+/**
+ * Someone, or a household, that is no longer on the list (removed in another tab, or an old
+ * address): said plainly inside the tool, with the way back. The plan itself is hers, or this
+ * screen would not have loaded.
+ */
+export function GoneScreen({ screen }: { screen: PeopleScreen }) {
+  return (
+    <PeopleFlow
+      screen={screen}
+      title="That’s no longer on the list."
+      lead="It may have been removed since you were last here. Everyone else is where you left them."
+      action={
+        <Button kind="primary" size="main" href={screen.model.routes.list}>
+          Back to {PEOPLE.name.toLowerCase()}
+        </Button>
+      }
     />
   );
 }

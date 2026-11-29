@@ -46,6 +46,7 @@ describe("comingSentence", () => {
     expect(comingSentence(many, WORDS).lead).toBe("4 people haven’t replied.");
     expect(comingSentence([], WORDS).title).toBe("Nobody is on the list yet.");
     expect(comingSentence([person("Lydia", "yes")], WORDS).title).toBe("It’s just you so far.");
+    expect(comingSentence([person("Lydia", "yes")], WORDS, { justOne: true }).title).toBe("It’s just you.");
     expect(comingSentence([person("Lydia", "yes"), person("Rob", "yes"), person("Theo", "yes")], WORDS)).toEqual({ title: "All 3 are coming.", lead: "Everyone has replied." });
     expect(comingSentence([person("Lydia", "yes"), person("Rob", "maybe")], WORDS).lead).toBe("Rob is a maybe.");
   });

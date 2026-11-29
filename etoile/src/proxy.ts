@@ -19,5 +19,5 @@ export const config = {
   // Only the routes that need an account. "/" (landing or Home), the auth pages, the public
   // share pages at /[slug] and static assets never reach the proxy.
   // Add a new signed-in top-level route here AND to RESERVED_SLUGS in src/lib/slugs.ts.
-  matcher: ["/plans/:path*", "/heads-up/:path*", "/you/:path*"],
+  matcher: ["/plans/:path*", "/heads-up/:path*", "/you/:path*", "/clocks/:path*"],
 };

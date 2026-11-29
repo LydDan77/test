@@ -14,10 +14,14 @@ export function fieldsByKey(search: Proposal): Record<string, ProposalField | un
   return Object.fromEntries(search.fields.map((field) => [field.key, field]));
 }
 
-/** "Lydia, Rob and Theo" for ids, first names, in the plan's own order. Ids the plan does not know are skipped. */
+/**
+ * "Lydia, Rob and Theo" for ids, first names, in the plan's own order. Ids the plan does not
+ * know are skipped. Past six people it names the first five and counts the rest ("… and 25 more").
+ */
 export function firstNamesOf(view: Pick<BookingView, "data">, personIds: readonly string[]): string {
   const names = view.data.people.filter((person) => personIds.includes(person.id)).map((person) => person.name.trim().split(/\s+/)[0]);
   if (names.length <= 1) return names.join("");
+  if (names.length > 6) return `${names.slice(0, 5).join(", ")} and ${names.length - 5} more`;
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 

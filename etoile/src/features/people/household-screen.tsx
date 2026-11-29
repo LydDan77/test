@@ -1,5 +1,4 @@
 import { MapPin, NotebookPen, PlaneLanding, PlaneTakeoff, Tag as TagIcon, UserRoundPlus } from "lucide-react";
-import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FactRow, GroupCard } from "@/components/ui/people-parts";
@@ -9,7 +8,7 @@ import { updateHousehold } from "./actions";
 import { FactChange } from "./fact-change";
 import type { PeopleScreen } from "./load";
 import { travelLine } from "./model";
-import { HouseholdMessageBlock, PageNotLive, PeopleFlow, PersonLine, inSentence, whoOf } from "./parts";
+import { GoneScreen, HouseholdMessageBlock, PageNotLive, PeopleFlow, PersonLine, inSentence, whoOf } from "./parts";
 import { ReplyControl } from "./reply-control";
 import { NewLinkControl, RemoveControl } from "./small-controls";
 import { whatGoesWith } from "./words";
@@ -22,7 +21,7 @@ export function HouseholdScreen({ screen, partyId }: { screen: PeopleScreen; par
   const { routes } = model;
   const household = model.households.find((entry) => entry.partyId === partyId);
   const party = view.data.parties.find((entry) => entry.id === partyId);
-  if (!household || !party) notFound();
+  if (!household || !party) return <GoneScreen screen={screen} />;
 
   const planId = view.plan.id;
   const who = whoOf(household);
@@ -89,7 +88,7 @@ export function HouseholdScreen({ screen, partyId }: { screen: PeopleScreen; par
       {household.send === "done" ? link : people}
 
       <Section aria-labelledby="h-about">
-        <SectionHead id="h-about" title="About them" />
+        <SectionHead id="h-about" title={yours ? `About your ${view.words.party}` : "About them"} />
         <LookList>
           <FactRow
             icon={TagIcon}
@@ -140,7 +139,7 @@ export function HouseholdScreen({ screen, partyId }: { screen: PeopleScreen; par
                 sub="Only you see this. It never shows on the page."
                 action={updateHousehold}
                 hidden={{ ...hidden, field: "note" }}
-                fields={[{ kind: "textarea", name: "notes", label: "Note", optional: true, value: party.notes ?? "", placeholder: "Said yes in the family chat." }]}
+                fields={[{ kind: "textarea", name: "notes", label: "Note", optional: true, value: party.notes ?? "", placeholder: "Said yes on the phone." }]}
               />
             }
           />
@@ -148,7 +147,7 @@ export function HouseholdScreen({ screen, partyId }: { screen: PeopleScreen; par
       </Section>
 
       {yours ? null : (
-        <Section aria-label="Remove">
+        <Section>
           <RemoveControl
             planId={planId}
             partyId={partyId}

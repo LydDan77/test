@@ -8,12 +8,19 @@ import type { SessionUser } from "@/lib/auth";
 import type { SearchKind } from "@/lib/booking";
 import { clockOptionsFor, formatClock } from "@/lib/time";
 import type { BookingView, FlowContext, KindSpec } from "../types";
+import { foodSpec } from "@/features/food/spec";
+import { staySpec } from "@/features/stay/spec";
 import { carSpec } from "./car";
 import { flightSpec } from "./flight";
+import { rideSpec } from "./ride";
 
+// Stay and Food keep their specs in their own feature folders (src/features/stay, src/features/food).
 const SPECS: Partial<Record<SearchKind, KindSpec>> = {
   car: carSpec as unknown as KindSpec,
   flight: flightSpec as unknown as KindSpec,
+  lodging: staySpec as unknown as KindSpec,
+  ride: rideSpec as unknown as KindSpec,
+  meal: foodSpec as unknown as KindSpec,
 };
 
 /** The spec for a kind, or null for a kind that has not been built on the flow yet. */

@@ -1,5 +1,4 @@
 import { Accessibility, BedDouble, BriefcaseBusiness, Cake, Car, MessageCircle, MessageSquareQuote, NotebookPen, Phone, PlaneLanding, PlaneTakeoff, Reply, UserRound, Utensils } from "lucide-react";
-import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FactRow } from "@/components/ui/people-parts";
@@ -10,7 +9,7 @@ import { formatDate, localDateOf } from "@/lib/time";
 import { updatePerson } from "./actions";
 import { FactChange } from "./fact-change";
 import type { PeopleScreen } from "./load";
-import { HouseholdMessageBlock, PageNotLive, PeopleFlow, inSentence } from "./parts";
+import { GoneScreen, HouseholdMessageBlock, PageNotLive, PeopleFlow, inSentence } from "./parts";
 import { ReplyControl } from "./reply-control";
 import { NewLinkControl, RemoveControl } from "./small-controls";
 import { dietFieldText, dietText, whatGoesWith } from "./words";
@@ -40,7 +39,7 @@ export function PersonScreen({ screen, personId }: { screen: PeopleScreen; perso
   const row = view.data.people.find((entry) => entry.id === personId);
   const person = model.people.find((entry) => entry.personId === personId);
   const household = model.households.find((entry) => entry.partyId === row?.partyId);
-  if (!row || !person || !household) notFound();
+  if (!row || !person || !household) return <GoneScreen screen={screen} />;
 
   const planId = view.plan.id;
   const first = person.first;
@@ -76,7 +75,7 @@ export function PersonScreen({ screen, personId }: { screen: PeopleScreen; perso
       </Section>
 
       <Section aria-labelledby="h-known">
-        <SectionHead id="h-known" title={`What you know about ${about}`} />
+        <SectionHead id="h-known" title={person.you ? "About you" : `What you know about ${first}`} />
         <LookList>
           <FactRow
             icon={UserRound}
@@ -297,7 +296,7 @@ export function PersonScreen({ screen, personId }: { screen: PeopleScreen; perso
       </Section>
 
       {person.you ? null : (
-        <Section aria-label="Remove">
+        <Section>
           <RemoveControl
             planId={planId}
             personId={personId}

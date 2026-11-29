@@ -258,6 +258,17 @@ function said(field: Exclude<FieldSpec, { type: "repeat" }>, value: string): str
       } catch {
         return null;
       }
+    case "date": {
+      // "Mon, Dec 21": a calendar date has no zone, so it is read at noon UTC and written in UTC.
+      const at = new Date(`${value}T12:00:00Z`);
+      return Number.isNaN(at.getTime()) ? value : at.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+    }
+    case "time": {
+      const match = /^(\d{2}):(\d{2})$/.exec(value);
+      if (!match) return value;
+      const hour = Number(match[1]);
+      return `${hour % 12 === 0 ? 12 : hour % 12}:${match[2]} ${hour < 12 ? "AM" : "PM"}`;
+    }
     default:
       return value;
   }

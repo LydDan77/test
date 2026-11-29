@@ -71,11 +71,14 @@ type SentencePerson = { name: string; reply: RsvpStatus };
  *
  *   { title: "7 of 9 are coming.", lead: "Dana and Chris haven’t replied." }
  *
- * `people` is everyone on the list in the order the list shows them.
+ * `people` is everyone on the list in the order the list shows them. `justOne` says the plan is
+ * meant for one person, so a list of one is finished, not empty.
  */
-export function comingSentence(people: readonly SentencePerson[], words: { people: string }): { title: string; lead: string } {
+export function comingSentence(people: readonly SentencePerson[], words: { people: string }, options: { justOne?: boolean } = {}): { title: string; lead: string } {
   const total = people.length;
   if (total === 0) return { title: "Nobody is on the list yet.", lead: `Add the ${words.people} coming. Names are enough.` };
+  // A plan made for one: nothing to send, nobody to wait for.
+  if (total === 1 && options.justOne) return { title: "It’s just you.", lead: "Nobody to invite and nobody to wait for. If that changes, add people here." };
   if (total === 1) return { title: "It’s just you so far.", lead: `Add the ${words.people} coming. Names are enough.` };
 
   const coming = people.filter((person) => person.reply === "yes").length;

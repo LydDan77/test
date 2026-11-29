@@ -346,6 +346,44 @@ test("put a plan away, find it behind the quiet link on Trips, and bring it back
   await expect(tripRow(page, /Hartley Family Christmas/)).toHaveAttribute("href", plan);
 });
 
+test("make a copy to do it again, then delete the copy behind a sheet that says what goes", async ({ page }) => {
+  await signUpFreshAccount(page);
+  const plan = await openExample(page);
+
+  // A copy keeps the people and the to-dos, and starts with no dates.
+  await page.goto(`${plan}/settings`);
+  await page.getByRole("button", { name: "Make a copy" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Hartley Family Christmas copy" })).toBeVisible();
+  const copy = new URL(page.url()).pathname;
+  expect(copy).not.toBe(plan);
+  await expect(page.getByRole("main").getByText("No dates yet", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: /Who.s coming/ }).getByRole("listitem")).toHaveCount(9);
+  await expect(page.getByRole("main").getByText("Example", { exact: true })).toHaveCount(0);
+  // Without dates, the first thing it asks for is the dates.
+  await expect(page.getByRole("link", { name: "Add the dates" })).toHaveAttribute("href", `${copy}/settings?change=dates`);
+
+  // Deleting asks first, and says exactly what would go.
+  await page.getByRole("link", { name: "Trip settings" }).click();
+  await page.getByRole("button", { name: "Delete this plan" }).click();
+  const sheet = page.getByRole("dialog", { name: "Delete this plan for good?" });
+  await expect(sheet).toContainText("9 guests and their replies");
+  await expect(sheet).toContainText("to-dos");
+  await expect(sheet).toContainText("its page at ");
+  await expect(sheet).toContainText("It cannot be undone.");
+  await sheet.getByRole("button", { name: /Keep it/ }).click();
+  await expect(sheet).toBeHidden();
+  await page.getByRole("button", { name: "Delete this plan" }).click();
+  await page.getByRole("dialog", { name: "Delete this plan for good?" }).getByRole("button", { name: /Yes, delete it/ }).click();
+
+  // Back on Trips: the copy is gone, the example is untouched.
+  await expect(page).toHaveURL("/plans");
+  await expect(page.getByText("One coming up.")).toBeVisible();
+  await expect(tripRow(page, /Hartley Family Christmas copy/)).toHaveCount(0);
+  await expect(tripRow(page, /Hartley Family Christmas/)).toHaveAttribute("href", plan);
+  await page.goto(copy);
+  await expect(page.getByRole("heading", { level: 1, name: "We can’t find that trip." })).toBeVisible();
+});
+
 test("remove the example with one confirmation, and bring it back from Trips", async ({ page }) => {
   await signUpFreshAccount(page);
   const plan = await openExample(page);

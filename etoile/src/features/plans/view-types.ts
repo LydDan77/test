@@ -28,7 +28,7 @@ import type { ThingStars } from "@/lib/constellation";
 import type { BookingKind, PlaceRef, PlanStatus, PlanTemplate, SiteAccess, SiteStatus, WorkMode } from "@/lib/domain";
 import type { PublicPlanData } from "@/lib/guest";
 import type { Conflict, TimelineDay, TimelineItem } from "@/lib/itinerary";
-import type { MoneySummary, SettleUpPlan } from "@/lib/money";
+import type { Balances, MoneySummary, SettleUpPlan } from "@/lib/money";
 import type { ArrivalsBoard, DietaryRollup, SleepingPlan, TravelStatus, Whereabouts, WhosComing } from "@/lib/people";
 import type { PlanData } from "@/lib/plan-data";
 import type { BreakdownRow, Pace, ThingLeft, ToolKey, ToolState } from "@/lib/readiness";
@@ -258,6 +258,18 @@ export type PlanMoney = {
   summary: MoneySummary;
   /** The payments that settle the plan: by household for a family get-together, by person otherwise. */
   settleUp: SettleUpPlan;
+  /**
+   * The same for every currency the plan's shared costs and recorded payments use, the plan's
+   * own first (so `settleUps[0]` is `settleUp`). There is no conversion: each currency settles
+   * by itself.
+   */
+  settleUps: SettleUpPlan[];
+  /**
+   * Those currencies' balances, in the same order: who is owed and who owes, the shared costs
+   * that could not be counted because nobody is down as having paid (`unassigned`), and the
+   * splits that had to be repaired (`problems`).
+   */
+  balances: Balances[];
 };
 
 // --- "booking" ------------------------------------------------------------------------------------

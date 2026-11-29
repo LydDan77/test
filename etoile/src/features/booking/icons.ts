@@ -1,4 +1,4 @@
-import { Armchair, Baby, BedDouble, Building2, Calendar, CalendarCheck, CalendarClock, Car, CarTaxiFront, Check, Clock, House, KeyRound, Luggage, MapPin, Moon, NotebookPen, Phone, Plane, PlaneLanding, PlaneTakeoff, Route, ShoppingBasket, Sunset, Ticket, UsersRound, Utensils, Wallet, type LucideIcon } from "lucide-react";
+import { Armchair, Baby, BedDouble, BellRing, ChefHat, Gift, Building2, Calendar, CalendarCheck, CalendarClock, Car, CarTaxiFront, Check, Clock, House, KeyRound, Luggage, MapPin, Moon, NotebookPen, Phone, Plane, PlaneLanding, PlaneTakeoff, Route, ShoppingBasket, Sunset, Ticket, UsersRound, Utensils, Wallet, type LucideIcon } from "lucide-react";
 import type { IconName } from "./types";
 
 // A row's icon by name. A kind's spec runs on the server and an icon is a function, which
@@ -34,6 +34,9 @@ const ICONS: Record<IconName, LucideIcon> = {
   route: Route,
   shopping: ShoppingBasket,
   check: Check,
+  chef: ChefHat,
+  gift: Gift,
+  bell: BellRing,
 };
 
 export function iconFor(name: IconName | undefined): LucideIcon | undefined {

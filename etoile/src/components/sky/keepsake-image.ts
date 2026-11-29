@@ -16,7 +16,7 @@
 // the way out. (The app has no rasteriser of its own: there are no image dependencies.)
 
 import { BRAND } from "@/lib/brand";
-import { PRESETS, constellationSvg, escapeXml, layoutConstellation, textWidth, type ConstellationStar } from "@/lib/constellation";
+import { PRESETS, constellationSvg, escapeXml, layoutConstellation, textWidth, type ConstellationLayout, type ConstellationStar } from "@/lib/constellation";
 import { SKY_PRESETS, drawSky, placeOptions, type SkyPlace } from "@/lib/sky";
 import type { InstantInput } from "@/lib/time";
 
@@ -63,15 +63,41 @@ const face = (family: string, src: string | undefined, style: string) => (src ? 
 const placed = (svg: string, x: number, y: number, w: number, h: number) =>
   svg.replace(/^<svg ([^>]*)>/, (_whole, attributes: string) => `<svg x="${x}" y="${y}" width="${w}" height="${h}" ${attributes.replace(/(^| )(?:width|height)="[^"]*"/g, "$1").replace(/\s+/g, " ").trim()}>`);
 
+/**
+ * Which top corner the moon stands in. It is drawn top right; when a star of the figure (or a
+ * name) would lie under it there, and the other corner is clearer, it stands top left instead.
+ * A star is never drawn over the moon. Returns the moon's place across the card, 0 to 1;
+ * `top` is how far down the card the figure's box begins.
+ */
+export function moonCorner(layout: Pick<ConstellationLayout, "stars" | "names">, top: number): number {
+  const preset = SKY_PRESETS.keepsake;
+  // where the sky puts the moon: a share of the height above the horizon (see drawSky)
+  const y = (CARD.height - preset.lift) * preset.horizon * preset.moonY;
+  /** The moon and its halo, in the card's px. */
+  const reach = 34;
+  const clearance = (x: number) => {
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const star of layout.stars) if (star.visible) nearest = Math.min(nearest, Math.hypot(star.x - x, star.y + top - y) - star.r);
+    for (const word of layout.names) {
+      const dx = Math.max(word.x - x, 0, x - (word.x + word.width));
+      const dy = Math.max(word.y + top - y, 0, y - (word.y + top + word.height));
+      nearest = Math.min(nearest, Math.hypot(dx, dy));
+    }
+    return nearest;
+  };
+  const right = clearance(CARD.width * preset.moonX);
+  return right >= reach || right >= clearance(CARD.width * (1 - preset.moonX)) ? preset.moonX : 1 - preset.moonX;
+}
+
 export function keepsakeSvg({ place, night, seed, stars, name, where, facts = [], fonts = {} }: KeepsakeImage): string {
   const W = CARD.width;
-  const sky = drawSky({ ...placeOptions(place), ...SKY_PRESETS.keepsake, at: iso(night), id: "ks", width: W, height: CARD.height }).svg;
   const figure = PRESETS.keepsake;
   const layout = layoutConstellation({ ...figure.options, links: undefined, width: figure.width, height: figure.height, seed, stars });
   const drawing = constellationSvg(layout, { id: "kf", label: `${name}, kept` });
 
   // the card's own flow, in its own px: the brand (22 down, a line of 25.6), the figure (222), then the words
   const top = 22 + 25.6;
+  const sky = drawSky({ ...placeOptions(place), ...SKY_PRESETS.keepsake, moonX: moonCorner(layout, top), at: iso(night), id: "ks", width: W, height: CARD.height }).svg;
   const below = top + figure.height;
   // a long name is set smaller rather than cut: the card is 432 wide and the name gets 400 of it
   const nameSize = Math.min(28, Math.floor((400 / Math.max(1, name.length)) / 0.47));

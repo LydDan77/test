@@ -63,6 +63,8 @@ async function BookingDetailScreen({ kind, params }: { kind: SearchKind; params:
   const cancelled = booking.status === "cancelled";
   const mark = view.thingsLeft.next?.kind === tool ? "next" : model.open.length === 0 && model.booked.length > 0 ? "lit" : toolMeta(tool).icon;
 
+  // How this kind speaks of a booking on record, where "Booked" does not fit it (a night someone is cooking).
+  const onRecord = settled ? (spec.onRecord?.(booking, ctx) ?? null) : null;
   const moments = settled || cancelled ? (spec.moments?.(booking, ctx) ?? []) : [];
   const recorded: RowSpec[] = target ? spec.rows(target, ctx).map((row) => ({ ...row, change: undefined })) : spec.bookedRows(booking, ctx).filter((row) => !(row.moment && moments.length > 0));
   const who = kind === "flight" ? "" : firstNamesOf(view, booking.personIds);
@@ -85,7 +87,7 @@ async function BookingDetailScreen({ kind, params }: { kind: SearchKind; params:
     >
       <Section gap="tight" aria-label="Where it stands">
         <Status kind={settled ? "done" : cancelled ? "none" : booking.status === "needed" ? "wait" : "going"}>
-          {settled ? `Booked${booking.provider ? ` with ${providerName(booking.provider)}` : ""}` : cancelled ? "Canceled" : (target?.statusLabel ?? "Not booked yet")}
+          {settled ? (onRecord?.status ?? `Booked${booking.provider ? ` with ${providerName(booking.provider)}` : ""}`) : cancelled ? "Canceled" : (target?.statusLabel ?? "Not booked yet")}
         </Status>
       </Section>
 
@@ -100,7 +102,7 @@ async function BookingDetailScreen({ kind, params }: { kind: SearchKind; params:
         </Section>
       ) : null}
 
-      {settled ? (
+      {settled && !onRecord?.noCode ? (
         <Section gap="tight" aria-labelledby="h-code">
           <SectionHead id="h-code" title="Confirmation" />
           <Card>{booking.confirmationCode ? <CopyChip label="Confirmation" value={booking.confirmationCode} mono /> : <p className="text-15 text-ink-2">This one came with no confirmation code.</p>}</Card>

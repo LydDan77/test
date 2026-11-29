@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  NO_DATES,
   coverCount,
   coverWhere,
   curly,
@@ -67,7 +68,7 @@ describe("the cover", () => {
 
   it("has words for a single day, no dates and a plan that is put away", () => {
     expect(coverCount({ startDate: "2026-12-19", endDate: "2026-12-19", status: "in_progress", daysToGo: 0 })).toEqual({ figure: "Today", words: "" });
-    expect(coverCount({ startDate: null, endDate: null, status: "draft", daysToGo: null })).toEqual({ figure: "No dates yet", words: "" });
+    expect(coverCount({ startDate: null, endDate: null, status: "draft", daysToGo: null })).toEqual({ figure: NO_DATES, words: "" });
     expect(coverCount({ ...dated, status: "archived", daysToGo: 23 })).toEqual({ figure: "Put away", words: "" });
   });
 
@@ -75,8 +76,10 @@ describe("the cover", () => {
     const base = { placeText: "Austin, Texas", datesText: "Jan 12–15", people: 14 };
     expect(coverWhere({ ...workEvent, ...base }, { person: "attendee", people: "attendees" })).toBe("Austin, Texas · Jan 12–15 · 14 attendees");
     expect(coverWhere({ ...family, ...base }, { person: "guest", people: "guests" })).toBe("Austin, Texas · Jan 12–15");
-    expect(coverWhere({ ...trip, placeText: null, datesText: null, people: 2 }, { person: "traveler", people: "travelers" })).toBe("No dates yet");
-    expect(rowWhere({ placeText: "Lisbon, Portugal", datesText: null })).toBe("Lisbon, Portugal · No dates yet");
+    expect(coverWhere({ ...trip, placeText: null, datesText: null, people: 2 }, { person: "traveler", people: "travelers" })).toBe(NO_DATES);
+    expect(rowWhere({ placeText: "Lisbon, Portugal", datesText: null })).toBe(`Lisbon, Portugal · ${NO_DATES}`);
+    // The three words never break across two lines.
+    expect(NO_DATES).toBe("No\u00A0dates\u00A0yet");
   });
 });
 

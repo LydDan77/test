@@ -13,6 +13,9 @@ import { diffDays, formatDate, type LocalDate } from "@/lib/time/dates";
 
 type Kind = { template: PlanTemplate; workMode: WorkMode | null };
 
+/** "No dates yet", held together so that it never breaks across two lines. */
+export const NO_DATES = "No\u00A0dates\u00A0yet";
+
 /** Straight apostrophes become the typographic one the drawn screens use: "Who’s coming". */
 export function curly(text: string): string {
   return text.replace(/'/g, "’");
@@ -88,7 +91,7 @@ type Dated = { status: PlanStatus; startDate: LocalDate | null; endDate: LocalDa
  */
 export function coverCount(plan: Dated): { figure: string; words: string } {
   if (plan.status === "archived") return { figure: "Put away", words: "" };
-  if (plan.status === "draft" || !plan.startDate || plan.daysToGo === null) return { figure: "No dates yet", words: "" };
+  if (plan.status === "draft" || !plan.startDate || plan.daysToGo === null) return { figure: NO_DATES, words: "" };
   const last = plan.endDate ?? plan.startDate;
   if (plan.status === "past") return { figure: "Finished", words: formatDate(last) };
   if (plan.status === "in_progress") {
@@ -109,14 +112,14 @@ export function coverWhere(
   plan: Kind & { placeText: string | null; datesText: string | null; people: number },
   words: Pick<TemplateWords, "person" | "people">,
 ): string {
-  const parts = [plan.placeText, plan.datesText ?? "No dates yet"];
+  const parts = [plan.placeText, plan.datesText ?? NO_DATES];
   if (plan.template === "work" && plan.workMode === "event" && plan.people > 1) parts.push(countNoun(plan.people, words.person, words.people));
   return parts.filter(Boolean).join(" · ");
 }
 
 /** Place and dates for a row in a list: "Orlando, Florida · Dec 19–27"; "No dates yet" when it has none. */
 export function rowWhere(plan: { placeText: string | null; datesText: string | null }): string {
-  return [plan.placeText, plan.datesText ?? "No dates yet"].filter(Boolean).join(" · ");
+  return [plan.placeText, plan.datesText ?? NO_DATES].filter(Boolean).join(" · ");
 }
 
 // --- what is left -----------------------------------------------------------------------------

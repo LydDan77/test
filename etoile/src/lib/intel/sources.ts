@@ -83,6 +83,37 @@ export function newsSourceById(id: string): NewsSource | undefined {
   return NEWS_SOURCES.find((source) => source.id === id);
 }
 
+// --- a person's own choice of sources -------------------------------------------------------------
+// A person may turn off any source that is on by default, and on again (You, "Heads up reads").
+// A source that is off by default is off for everyone until its terms are settled (see
+// `termsNote`), so it is not offered. The choice is stored with the person's other Heads up
+// marks, in briefing_states, under a key no item and no mute can have: state "dismissed" means
+// "do not read this source". (There is no column for it; the settings feature writes the rows.)
+
+const NEWS_CHOICE_PREFIX = "news-source:";
+
+/** The sources a person can turn off and on: the ones that are on by default. */
+export function offeredNewsSources(): NewsSource[] {
+  return defaultNewsSources();
+}
+
+/** The key a person's choice about one source is stored under in briefing_states. */
+export function newsSourceChoiceKey(id: string): string {
+  return `${NEWS_CHOICE_PREFIX}${id}`;
+}
+
+/**
+ * The ids of the sources to read for a person, from their stored marks (rows of
+ * briefing_states): every offered source they have not turned off. With no marks at all it is
+ * the defaults. Pass it to getNews({ sourceIds }).
+ */
+export function chosenNewsSourceIds(states: readonly { itemKey: string; state: string }[] | null | undefined): string[] {
+  const off = new Set((states ?? []).filter((row) => row.state === "dismissed" && row.itemKey.startsWith(NEWS_CHOICE_PREFIX)).map((row) => row.itemKey.slice(NEWS_CHOICE_PREFIX.length)));
+  return offeredNewsSources()
+    .filter((source) => !off.has(source.id))
+    .map((source) => source.id);
+}
+
 export type DataSourceCredit = {
   /** Short name to put in parentheses after a fact: "(FAA)". */
   name: string;

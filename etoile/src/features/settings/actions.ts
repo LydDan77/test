@@ -12,10 +12,12 @@ import { verifyPassword } from "@/lib/auth/password";
 import { destroySession } from "@/lib/auth/session";
 import { BRAND } from "@/lib/brand";
 import { MILITARY_STYLES, THEMES, TIME_STYLES, UNIT_SYSTEMS, airportCodeSchema, placeRefSchema, type PlaceRef } from "@/lib/domain";
+import { newsSourceChoiceKey, offeredNewsSources } from "@/lib/intel/sources";
 import { airportByIata, mainAirportNear } from "@/lib/places/airports";
 import { describeWait, rateLimit, rateLimitKey } from "@/lib/rate-limit";
 import { localDateOf } from "@/lib/time";
 import { exportUserData } from "./queries";
+import { DELETE_WORD, phoneProblem } from "./words";
 
 // Settings save as they are made: each control sends only its own field, and only the fields
 // that are sent change. Every action reads the user from the session; none takes a user id.
@@ -52,6 +54,9 @@ const settingsSchema = z.object({
  *   theme           "system" | "light" | "dark"   (the page also keeps it in localStorage)
  *   currency        an ISO code such as "USD"
  *   homeAirport     an airport code such as "MSP"; empty for none
+ *
+ * Her phone number and the news sources Heads up reads have actions of their own below
+ * (updatePhone, setNewsSource): neither has a column in the users table.
  */
 export async function updateSettings(_prev: SettingsResult | null, formData: FormData): Promise<SettingsResult> {
   const user = await requireUser();
@@ -103,7 +108,8 @@ export async function updateHome(_prev: HomeResult | null, formData: FormData): 
   }
   if (!chosen) return fail("Choose your home city from the list.", { fieldErrors: { place: ["Choose your home city from the list"] } });
 
-  const home: PlaceRef = { ...chosen, kind: "home" };
+  // Her phone number is kept with her home place (see updatePhone): it moves house with her.
+  const home: PlaceRef = { ...chosen, kind: "home", ...(user.home.phone ? { phone: user.home.phone } : {}) };
   let homeAirportIata: string | null;
   if (formData.has("homeAirport")) {
     const code = formText(formData, "homeAirport").toUpperCase();
@@ -135,6 +141,69 @@ export async function updateHome(_prev: HomeResult | null, formData: FormData): 
 }
 
 /**
+ * Changes, or removes, her phone number. Field: `phone` (empty removes it).
+ *
+ * The users table has no column for it, so it is kept on her home place (`users.home.phone`):
+ * a place's own optional phone, which a share page never shows (toPublicPlanData() drops it).
+ * Read it with userPhone() from ./words.
+ */
+export async function updatePhone(_prev: SettingsResult | null, formData: FormData): Promise<SettingsResult> {
+  const user = await requireUser();
+  const values = { phone: formText(formData, "phone").replace(/\s+/g, " ") };
+  const problem = values.phone ? phoneProblem(values.phone) : null;
+  if (problem) return fail(problem, { fieldErrors: { phone: [problem] }, values });
+
+  const db = await getDb();
+  const { phone: _old, ...home } = user.home;
+  void _old;
+  await db
+    .update(schema.users)
+    .set({ home: values.phone ? { ...home, phone: values.phone } : home })
+    .where(eq(schema.users.id, user.id));
+  refresh();
+  return ok();
+}
+
+/**
+ * A row that says "do not read this news source" is a setting, not a mark on a passing item:
+ * Heads up forgets marks nobody has touched in half a year (writeHeadsUpState), and this must
+ * not be forgotten with them. So it is dated where that sweep never reaches.
+ */
+const KEPT_FOR_GOOD = new Date("9999-12-31T00:00:00Z");
+
+/**
+ * Turns one of the news sources Heads up reads off or on. Fields: `source` (an id from
+ * offeredNewsSources()), `on` ("1" for on, "0" for off).
+ *
+ * There is no column for this either: the choice is stored with her other Heads up marks
+ * (briefing_states) under newsSourceChoiceKey(id), where the Heads up loaders already read it
+ * (chosenNewsSourceIds in src/lib/intel/sources.ts). On is the default, so on is "no row".
+ */
+export async function setNewsSource(_prev: SettingsResult | null, formData: FormData): Promise<SettingsResult> {
+  const user = await requireUser();
+  const id = formText(formData, "source");
+  const source = offeredNewsSources().find((candidate) => candidate.id === id);
+  if (!source) return fail("That is not one of the news sources.", { fieldErrors: { source: ["That is not one of the news sources"] } });
+  const on = TRUE_VALUES.includes(formText(formData, "on").toLowerCase());
+
+  const db = await getDb();
+  const itemKey = newsSourceChoiceKey(source.id);
+  if (on) {
+    await db.delete(schema.briefingStates).where(and(eq(schema.briefingStates.userId, user.id), eq(schema.briefingStates.itemKey, itemKey)));
+  } else {
+    await db
+      .insert(schema.briefingStates)
+      .values({ userId: user.id, itemKey, planId: null, state: "dismissed", bucket: "0:news source off", updatedAt: KEPT_FOR_GOOD })
+      .onConflictDoUpdate({
+        target: [schema.briefingStates.userId, schema.briefingStates.itemKey],
+        set: { state: "dismissed", bucket: "0:news source off", updatedAt: KEPT_FOR_GOOD },
+      });
+  }
+  refresh();
+  return ok();
+}
+
+/**
  * All of the person's data as one JSON document, for "export everything as a file". The form
  * that calls it turns `json` into a download named `filename`.
  */
@@ -156,19 +225,25 @@ export async function exportMyData(_prev?: ExportResult | null, _formData?: Form
 
 /**
  * Deletes the account and everything in it: plans, people, replies, bookings, share pages,
- * clocks. Field: `password` (the person's current password; nothing is deleted without it).
+ * clocks. Fields: `confirm` (the word "delete", typed out: nobody does that by accident) and
+ * `password` (the person's current password; nothing is deleted without it).
  * On success the session ends and the person lands on the front page. There is no undo.
  */
 export async function deleteAccount(_prev: DeleteAccountState, formData: FormData): Promise<DeleteAccountState> {
   const user = await requireUser();
+  const values = { confirm: formText(formData, "confirm") };
+  if (values.confirm.toLowerCase() !== DELETE_WORD) {
+    const say = `Type the word ${DELETE_WORD} to go on`;
+    return fail(`${say}.`, { fieldErrors: { confirm: [say] }, values });
+  }
   const raw = formData.get("password");
   const password = typeof raw === "string" ? raw : "";
-  if (!password) return fail("Enter your password to delete your account.", { fieldErrors: { password: ["Enter your password"] } });
-  if (password.length > 256) return fail("That password is not right.", { fieldErrors: { password: ["That password is not right"] } });
+  if (!password) return fail("Enter your password to delete your account.", { fieldErrors: { password: ["Enter your password"] }, values });
+  if (password.length > 256) return fail("That password is not right.", { fieldErrors: { password: ["That password is not right"] }, values });
 
   // Each try costs a password hash, and this is the one action that cannot be undone.
   const limit = await rateLimit(rateLimitKey("delete-account", user.id), { limit: 5, windowMs: 15 * 60_000 });
-  if (!limit.ok) return fail(`Too many tries. Wait ${describeWait(limit.retryAfterMs)} and try again.`);
+  if (!limit.ok) return fail(`Too many tries. Wait ${describeWait(limit.retryAfterMs)} and try again.`, { values });
 
   const db = await getDb();
   const [account] = await db
@@ -178,7 +253,7 @@ export async function deleteAccount(_prev: DeleteAccountState, formData: FormDat
     .limit(1);
   if (!account) redirect("/");
   const check = await verifyPassword(password, account.passwordHash);
-  if (!check.ok) return fail("That password is not right.", { fieldErrors: { password: ["That password is not right"] } });
+  if (!check.ok) return fail("That password is not right.", { fieldErrors: { password: ["That password is not right"] }, values });
 
   // Plans, sessions, clocks and heads-up states all hang off the user row (ON DELETE CASCADE),
   // and everything in a plan, its share page included, hangs off the plan.

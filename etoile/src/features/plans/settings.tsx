@@ -14,7 +14,7 @@ import { formatDate, nightsBetween } from "@/lib/time";
 import { BringBackButton, CopyPlanButton, DeletePlanButton, PutAwayButton } from "./plan-buttons";
 import { ChangeBudgetForm, ChangeDatesForm, ChangeKindForm, ChangeNameForm, ChangePlaceForm } from "./settings-forms";
 import type { PlanView } from "./view-types";
-import { keepsItsDates, kindTitle, kindValue, losingSentence, type PlanContents } from "./words";
+import { NO_DATES, keepsItsDates, kindTitle, kindValue, losingSentence, type PlanContents } from "./words";
 
 // A trip's settings (`/plans/<id>/settings`, reached from the trip): what the app knows about
 // this plan, each with Change beside it, one thing changed at a time; then making a copy,
@@ -108,7 +108,7 @@ export function TripSettings({ view, saved }: { view: PlanView; saved: SettingsC
           <LookRow
             icon={CalendarDays}
             label="Dates"
-            value={plan.datesText ?? "No dates yet"}
+            value={plan.datesText ?? NO_DATES}
             sub={plan.startDate && last ? (nights === 0 ? formatDate(plan.startDate, { weekday: true, year: true }) : `${nights} ${nights === 1 ? "night" : "nights"}, ${formatDate(plan.startDate, { weekday: true })} to ${formatDate(last, { weekday: true, year: true })}`) : undefined}
             change={change("dates")}
           />

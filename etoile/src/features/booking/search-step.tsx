@@ -3,7 +3,7 @@
 import { Check, Info, Search, Undo2 } from "lucide-react";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { Button, MoreButton } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { CopyChip } from "@/components/ui/copy-chip";
@@ -61,9 +61,21 @@ export type SearchStepProps = {
   lookedAt: SellerVisit | null;
   /** The save step for this thing; the visit's id is added to it. */
   saveHref: string;
+  /** The question on coming back, when "Did you book it?" does not fit the kind ("Did you order it?"). */
+  asked?: { title: string; yes: string; yesSub: string };
 };
 
 const HOW_MANY_SELLERS = 3;
+
+const never = () => () => {};
+/** False on the server and until this page's scripts have taken the HTML over; true from then on. */
+function useAlive(): boolean {
+  return useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
+}
 
 function listOr(names: string[]): string {
   if (names.length <= 1) return names.join("");
@@ -100,8 +112,11 @@ function ChangeForm({ planId, kind, target, row, onDone }: { planId: string; kin
   );
 }
 
-export function SearchStep({ planId, kind, target, rows, underRows, sellers, ready, underSellers, paste, asking, lookedAt, saveHref }: SearchStepProps) {
+export function SearchStep({ planId, kind, target, rows, underRows, sellers, ready, underSellers, paste, asking, lookedAt, saveHref, asked }: SearchStepProps) {
   const router = useRouter();
+  // A seller's row is a plain link until this is alive, and a tap on a plain link would open the
+  // seller with nothing to put the visit on record. For that instant the rows do not take taps.
+  const alive = useAlive();
   const [changing, setChanging] = useState<RowSpec | null>(null);
   const [allSellers, setAllSellers] = useState(false);
 
@@ -202,7 +217,7 @@ export function SearchStep({ planId, kind, target, rows, underRows, sellers, rea
               sub={row.sub}
               because={row.because}
               becauseIcon={iconFor(row.becauseIcon)}
-              change={row.change ? { onClick: () => setChanging(row) } : undefined}
+              change={row.change ? { onClick: () => setChanging(row) } : row.href ? { href: row.href as Route } : undefined}
             />
           ))}
         </LookList>
@@ -217,7 +232,7 @@ export function SearchStep({ planId, kind, target, rows, underRows, sellers, rea
               Still looking. You last looked on {stillOn.name}.
             </Status>
           ) : null}
-          <div className="flex flex-col gap-2.5">
+          <div className={alive ? "flex flex-col gap-2.5" : "pointer-events-none flex flex-col gap-2.5"}>
             {shown.map((seller) => (
               <div key={seller.provider}>
                 <WhereRow href={seller.url} external name={seller.name} sub={seller.blurb} aria-label={`${seller.name}: ${seller.blurb} Opens in a new tab.`} onClick={() => goTo(seller)} />
@@ -254,8 +269,8 @@ export function SearchStep({ planId, kind, target, rows, underRows, sellers, rea
         {changing ? <ChangeForm key={changing.key} planId={planId} kind={kind} target={target} row={changing} onDone={() => setChanging(null)} /> : null}
       </Sheet>
 
-      <Sheet open={question && visit !== null} onClose={() => setQuestion(false)} kicker={visit ? `Welcome back from ${visit.name}` : undefined} title="Did you book it?" sub="Tell us how it went and we’ll take it from here.">
-        <Answer likely icon={Check} title="Yes, I booked it" sub="Next: paste the confirmation" aria-disabled={answering || undefined} onClick={() => answer("booked")} />
+      <Sheet open={question && visit !== null} onClose={() => setQuestion(false)} kicker={visit ? `Welcome back from ${visit.name}` : undefined} title={asked?.title ?? "Did you book it?"} sub="Tell us how it went and we’ll take it from here.">
+        <Answer likely icon={Check} title={asked?.yes ?? "Yes, I booked it"} sub={asked?.yesSub ?? "Next: paste the confirmation"} aria-disabled={answering || undefined} onClick={() => answer("booked")} />
         <Answer icon={Search} title="Still looking" sub="We’ll keep your search ready" aria-disabled={answering || undefined} onClick={() => answer("still_looking")} />
         <Answer icon={Undo2} title="Not this one" sub={others.length > 0 ? `Try ${listOr(others.slice(0, 2))} instead` : "Back to your search"} aria-disabled={answering || undefined} onClick={() => answer("not_this_one")} />
         {trouble ? (

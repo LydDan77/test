@@ -45,7 +45,7 @@ import { isSiteLive, type BookingKind, type BookingStatus, type PlaceRef, type S
 import { toPublicPlanData } from "@/lib/guest";
 import { airportLeadMinutes, readinessConfigFor } from "@/lib/intel/rules";
 import { deriveItinerary, detectConflicts, groupByDay, upcomingItems } from "@/lib/itinerary";
-import { moneySummary, settleUpPlan } from "@/lib/money";
+import { balanceCurrencies, computeBalances, moneySummary, settleUpPlan } from "@/lib/money";
 import { dietaryRollup, resolveArrivals, sleepingPlan, travelStatus, whereIsEverybody, whosComing, type WhosComing, type Wording } from "@/lib/people";
 import { counts, isSettled } from "@/lib/people/shared";
 import { airportByIata, airportPlaceByIata, distanceKm, mainAirportNear } from "@/lib/places";
@@ -328,10 +328,16 @@ function peopleOf(w: Wiring, who: WhosComing): PlanPeople {
 }
 
 function moneyOf(w: Wiring): PlanMoney {
+  // A family get-together settles between households; everything else between people.
+  const by = w.template.money.split === "by_party" ? "party" : "person";
+  // Each currency settles by itself (there is no conversion); the plan's own comes first.
+  const currencies = balanceCurrencies(w.data);
+  const settleUps = currencies.map((currency) => settleUpPlan(w.data, { by, currency }));
   return {
     summary: moneySummary(w.data),
-    // A family get-together settles between households; everything else between people.
-    settleUp: settleUpPlan(w.data, { by: w.template.money.split === "by_party" ? "party" : "person" }),
+    settleUp: settleUps[0],
+    settleUps,
+    balances: currencies.map((currency) => computeBalances(w.data, currency)),
   };
 }
 

@@ -147,7 +147,7 @@ test("books the car: change a time, open the seller, come back, paste the confir
   // Booked: a quiet word, one thing fewer left, and what to do next, already filled in.
   await expect(page.getByRole("heading", { level: 1, name: "Your minivan is booked." })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Your minivan is booked." })).toBeVisible();
-  await expect(page.getByText(`${before - 1} things left for this trip.`)).toBeVisible();
+  await expect(page.getByText(`${before - 1} things left for the get-together.`)).toBeVisible();
   await expect(page.getByText("Sat, Dec 19, 5:30 PM")).toBeVisible();
   const next = page.getByRole("region", { name: "What’s next" });
   const reminders = next.getByRole("button", { name: "Remind me" });
@@ -225,18 +225,19 @@ test("records a flight with two legs for a household through Flights", async ({ 
   await leg(1).getByLabel("Flight number").fill("dl 1423");
   await airport(1, "From", "PDX", /Portland.*\(PDX\)/);
   await airport(1, "To", "MCO", /Orlando.*\(MCO\)/);
-  await leg(1).getByLabel("Leaves").fill(there);
-  await leg(1).getByLabel("At").nth(0).fill("06:15");
-  await leg(1).getByLabel("Lands").fill(there);
-  await leg(1).getByLabel("At").nth(1).fill("16:55");
+  await leg(1).getByLabel("Leaves", { exact: true }).fill(there);
+  await leg(1).getByLabel("Leaves at").fill("06:15");
+  await leg(1).getByLabel("Lands", { exact: true }).fill(there);
+  await leg(1).getByLabel("Lands at").fill("16:55");
 
   await page.getByRole("button", { name: "Add another flight" }).click();
   await leg(2).getByLabel("Flight number").fill("DL 1876");
   await airport(2, "From", "MCO", /Orlando.*\(MCO\)/);
   await airport(2, "To", "PDX", /Portland.*\(PDX\)/);
-  await leg(2).getByLabel("Leaves").fill(back);
-  await leg(2).getByLabel("At").nth(0).fill("11:05");
-  await leg(2).getByLabel("At").nth(1).fill("16:32");
+  await leg(2).getByLabel("Leaves", { exact: true }).fill(back);
+  await leg(2).getByLabel("Leaves at").fill("11:05");
+  // The landing day is left empty: it is taken to be the day it leaves.
+  await leg(2).getByLabel("Lands at").fill("16:32");
 
   await page.getByRole("button", { name: "Save the booking" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your flights are booked." })).toBeVisible();
@@ -254,6 +255,44 @@ test("records a flight with two legs for a household through Flights", async ({ 
   await expect(page.getByRole("link", { name: "Track DL 1423 on FlightAware" })).toBeVisible();
 
   expect(trouble, trouble.join("\n")).toEqual([]);
+});
+
+test("holds what she typed when the save fails, and saves it on the second try", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await stubSellers(context);
+  await signUpFreshAccount(page);
+  const planId = await examplePlan(page);
+
+  // "Already booked it?" goes straight to Save it.
+  await open(page, `/plans/${planId}/car`);
+  await page.getByRole("link", { name: "Paste confirmation" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Paste your confirmation." })).toBeVisible();
+  await page.getByRole("textbox", { name: "Confirmation" }).fill(enterpriseCar);
+  await page.getByRole("button", { name: "Fill in the rest" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Check what we found." })).toBeVisible();
+  await page.getByLabel("Rental company").fill("Enterprise at the airport");
+
+  // The connection drops as she saves: the screen says so and holds everything.
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Save the booking" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "We couldn’t save your booking just now." })).toBeVisible();
+  const held = page.getByRole("region", { name: "What we’re holding for you" });
+  await expect(held).toContainText("1846302957COUNT");
+  await expect(held).toContainText("Enterprise at the airport");
+  await expect(held).toContainText("Sat, Dec 19");
+  await expect(held).toContainText("5:30 PM");
+  // Going back shows the form with what she typed still in it.
+  await page.getByRole("button", { name: "Go back and check it" }).click();
+  await expect(page.getByLabel("Rental company")).toHaveValue("Enterprise at the airport");
+  await expect(page.getByLabel("Confirmation number")).toHaveValue("1846302957COUNT");
+  await page.getByRole("button", { name: "Save the booking" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "We couldn’t save your booking just now." })).toBeVisible();
+
+  // Back on line: "Try again" saves what was held.
+  await context.setOffline(false);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your minivan is booked." })).toBeVisible();
+  await expect(page.getByText("Enterprise at the airport · 1 child seat")).toBeVisible();
 });
 
 test("still looking, not this one, and coming back the next day asks once and only once", async ({ page, context }) => {

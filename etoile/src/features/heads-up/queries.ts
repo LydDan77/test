@@ -1,10 +1,13 @@
 import "server-only";
 
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 import { findPlanData, listPlans } from "@/features/plans/queries";
 import { plansThatCanNeedYou } from "@/features/plans/status";
+import { planViewFrom, type PlanViewer } from "@/features/plans/view";
+import { keptNote } from "@/features/sky/keep";
 import type { SessionUser } from "@/lib/auth";
-import { ALL_CLEAR_WORDS, type AllClear, type Briefing, type BriefingCategory, type BriefingItem, type PlanBriefing } from "@/lib/intel/briefing-types";
+import type { PlaceRef } from "@/lib/domain";
+import { ALL_CLEAR_WORDS, BRIEFING_CATEGORIES, parseMuteKey, type AllClear, type Briefing, type BriefingCategory, type BriefingItem, type BriefingStateInput, type PlanBriefing } from "@/lib/intel/briefing-types";
 import { gatherBriefing } from "@/lib/intel/gather";
 import { RETURN_WINDOW_DAYS } from "@/lib/intel/rules";
 import { parcelsHaveGone } from "@/lib/domain";
@@ -17,7 +20,10 @@ import { mutedKinds, readHeadsUpStates } from "./state";
 // sentences to show as they are, each with its level, its source and at most one button.
 //
 //   loadHomeHeadsUp(user, { now })           Home: the top few across the person's plans
-//   loadHeadsUp(user, { now })               the Heads up page: everything, in three groups
+//   loadHeadsUp(user, { now })               everything, in three groups
+//   loadHeadsUpPage(user, { now })           the Heads up page: the same, with what the screen needs
+//                                            beside it (what is muted, each plan's place), the notes
+//                                            of the week after a trip, and never a throw
 //   loadPlanHeadsUp(user, plan, { now })     one plan's hub: its own items
 //
 // All three read the database and may wait briefly on outside sources, so call them inside
@@ -98,12 +104,120 @@ async function activePlans(user: Viewer, now: Date): Promise<{ plans: PlanData[]
  * dismissHeadsUp.
  */
 export async function loadHeadsUp(user: Viewer, options: HeadsUpOptions = {}): Promise<Briefing> {
-  const now = options.now ?? new Date();
+  return (await gather(user, options.now ?? new Date())).briefing;
+}
+
+/** The plans, the person's marks and the list worked out from them: one read, for loadHeadsUp and loadHeadsUpPage. */
+async function gather(user: Viewer, now: Date): Promise<{ briefing: Briefing; plans: PlanData[]; states: BriefingStateInput[] }> {
   const [{ plans, onlyUndated }, states] = await Promise.all([activePlans(user, now), readHeadsUpStates(user.id)]);
   const briefing = await gatherBriefing(user, plans, { now, states });
   // Plans exist, but none has dates yet: say that, rather than "make a plan".
-  if (onlyUndated && briefing.allClear) return { ...briefing, allClear: { ...briefing.allClear, detail: ALL_CLEAR_WORDS.noDates } };
-  return briefing;
+  if (onlyUndated && briefing.allClear) return { briefing: { ...briefing, allClear: { ...briefing.allClear, detail: ALL_CLEAR_WORDS.noDates } }, plans, states };
+  return { briefing, plans, states };
+}
+
+// --- the Heads up page ----------------------------------------------------------------------------
+
+/** A kind of note the person has stopped for one plan. */
+export type MutedKind = { planId: string; planTitle: string; category: BriefingCategory };
+
+/** What the Heads up page shows: the list, and the few things the screen needs beside it. */
+export type HeadsUpPage = Briefing & {
+  /**
+   * True when Heads up could not be worked out at all: the groups are empty and `allClear` is
+   * null. Say "Heads up is not available right now", never "All clear".
+   */
+  failed: boolean;
+  /** The kinds she has stopped, plan by plan, for the list of what was put away. */
+  muted: MutedKind[];
+  /** Each plan in the list by id: its place and first day, for the small sky that leads a note about a place. */
+  places: Record<string, { destination: PlaceRef | null; startDate: string | null }>;
+};
+
+/**
+ * Everything the Heads up page shows. It is loadHeadsUp() with three additions:
+ *
+ *  - the week after a trip, its "kept" note joins "Good to know" ("Christmas is in your sky.",
+ *    from @/features/sky/keep): it is put away, brought back and muted like any other note
+ *    (its key begins with the plan's id, so the same actions take it);
+ *  - `muted` and `places`, which the screen needs and the list does not hold;
+ *  - it never throws: if the whole thing fails, `failed` is true and the list is empty.
+ *
+ *   const headsUp = await loadHeadsUpPage(user, { now });
+ *   if (headsUp.failed) …                       // "Heads up is not available right now"
+ *   headsUp.sections, headsUp.putAway, headsUp.muted, headsUp.unavailable, headsUp.credits
+ */
+export async function loadHeadsUpPage(user: PlanViewer, options: HeadsUpOptions = {}): Promise<HeadsUpPage> {
+  const now = options.now ?? new Date();
+  try {
+    const { briefing, plans, states } = await gather(user, now);
+    const titles = new Map(plans.map((data) => [data.plan.id, data.plan.title]));
+    const mutes = states.map((row) => parseMuteKey(row.itemKey)).filter((mute): mute is NonNullable<typeof mute> => mute !== null);
+    const muted: MutedKind[] = [];
+    for (const data of plans) {
+      for (const category of BRIEFING_CATEGORIES) {
+        if (mutes.some((mute) => mute.planId === data.plan.id && mute.category === category)) muted.push({ planId: data.plan.id, planTitle: data.plan.title, category });
+      }
+    }
+
+    // The week after a trip: it is in her sky, and its picture can be sent.
+    const stored = new Map(states.map((row) => [row.itemKey, row]));
+    const open: BriefingItem[] = [];
+    const away: BriefingItem[] = [];
+    for (const data of plans) {
+      let note: BriefingItem | null = null;
+      try {
+        note = keptNote(planViewFrom(data, user, { now }), now);
+      } catch (error) {
+        // One plan that cannot be read must not take the list down with it.
+        console.error("[heads-up] could not work out what a plan kept:", error instanceof Error ? error.message : error);
+      }
+      if (!note || !titles.has(note.planId)) continue;
+      if (muted.some((mute) => mute.planId === note.planId && mute.category === note.category)) continue;
+      const mark = stored.get(note.key);
+      if (mark) away.push({ ...note, state: mark.state });
+      else open.push(note);
+    }
+
+    const sections = briefing.sections.map((section) => {
+      if (section.key !== "good_to_know" || open.length === 0) return section;
+      // Good news goes first among the things that are only good to know; anything more serious stays above it.
+      const serious = section.items.filter((item) => item.severity !== "info");
+      const rest = section.items.filter((item) => item.severity === "info");
+      const items = [...serious, ...open, ...rest];
+      return { ...section, items, showFirst: items.length };
+    });
+
+    return {
+      ...briefing,
+      sections,
+      putAway: [...away, ...briefing.putAway],
+      counts: { ...briefing.counts, open: briefing.counts.open + open.length },
+      failed: false,
+      muted,
+      places: Object.fromEntries(plans.map((data) => [data.plan.id, { destination: data.plan.destination, startDate: data.plan.startDate }])),
+    };
+  } catch (error) {
+    // redirect() and notFound() travel as errors: let those through.
+    unstable_rethrow(error);
+    console.error("[heads-up] Heads up could not be worked out:", error instanceof Error ? error.message : error);
+    return {
+      asOf: now.toISOString(),
+      sections: [],
+      home: [],
+      plans: [],
+      mostUrgent: null,
+      putAway: [],
+      counts: { open: 0, needsYou: 0 },
+      // Not "All clear": nothing was looked at.
+      allClear: null,
+      unavailable: ["Heads up"],
+      credits: [],
+      failed: true,
+      muted: [],
+      places: {},
+    };
+  }
 }
 
 /** What Home shows. */
