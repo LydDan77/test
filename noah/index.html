@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Book time with Noah at got stem cells? and Regenerative Revival. Pick an open slot, get a calendar invite, and bring your questions.">
+<meta property="og:title" content="Book with Noah · got stem cells?">
+<meta property="og:description" content="Pick an open time on Noah's calendar. Takes about a minute.">
+<meta name="theme-color" content="#0A0A0B">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230A0A0B%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2716%27 fill=%27%23C9A227%27/%3E%3C/svg%3E">
+<title>Book with Noah</title>
+<link rel="preconnect" href="https://calendar.google.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pathway+Gothic+One&family=Poppins:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@1,500;1,600&display=swap">
+<style>
+/* Same system as the Holiday Kickoff page: black billboard hero, gold foil as the single accent, strict 1120px grid. */
+:root{
+  --paper:#FFFFFF; --ink:#0B0B0C; --ink-2:#5A5E66; --snow:#F5F4F0; --line:#E4E2DC; --card:#FFFFFF;
+  --black:#0A0A0B; --black-2:#141518; --black-3:#1D1F24; --white:#FFFFFF;
+  --gold:#C9A227; --gold-hi:#FFF4C2; --gold-ink:#7A5A0E;
+  --foil:linear-gradient(135deg,#8E6A12 0%,#C9A227 18%,#FFF4C2 38%,#E3BE5A 52%,#F7E6A6 66%,#B8891B 84%,#6F5210 100%);
+  --foil-bright:linear-gradient(135deg,#F1D27A 0%,#FFF4C2 35%,#FFFBE8 50%,#F1D27A 65%,#E3BE5A 100%);
+  --radius:20px; --sec:88px; --nav-h:64px;
+  --display:"Pathway Gothic One","Oswald","Arial Narrow",Impact,sans-serif;
+  --body:"Poppins","Helvetica Neue",Arial,sans-serif;
+  --script:"Cormorant Garamond","Times New Roman",Georgia,serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{--paper:#0C0D10; --ink:#F3F1EA; --ink-2:#A6A9B0; --snow:#121317; --line:#272930; --card:#15171B; --gold-ink:#E3BE5A; color-scheme:dark}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h) + 16px)}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{text-wrap:balance}
+button{font:inherit;color:inherit;cursor:pointer}
+.wrap{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:6px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--white);color:var(--black);padding:10px 14px;border-radius:8px;z-index:100}
+.skip:focus{left:8px}
+.display{font-family:var(--display);font-weight:400;line-height:.9;letter-spacing:.005em}
+.script{font-family:var(--script);font-style:italic;font-weight:500}
+.foil-text{background:var(--foil-bright);-webkit-background-clip:text;background-clip:text;color:transparent}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;display:flex;align-items:center;gap:12px;color:var(--ink-2)}
+.eyebrow::before{content:"";width:28px;height:2px;background:var(--foil);flex:none}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:0 22px;border-radius:999px;border:1px solid transparent;font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:transform .15s ease,box-shadow .15s ease,background .15s ease}
+.btn:active{transform:translateY(1px)}
+.btn-gold{background:var(--foil);color:#1A1303;box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 8px 24px -10px rgba(201,162,39,.7)}
+.btn-gold:hover{box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 12px 28px -8px rgba(201,162,39,.9)}
+.btn-ghost{border-color:rgba(255,255,255,.28);color:var(--white)}
+.btn-ghost:hover{background:rgba(255,255,255,.08)}
+.btn-line{border-color:var(--line);background:var(--card);color:var(--ink)}
+.btn-line:hover{border-color:var(--gold)}
+.btn-sm{min-height:40px;padding:0 16px;font-size:14px}
+
+/* nav */
+.nav{position:sticky;top:0;z-index:50;background:rgba(10,10,11,.92);backdrop-filter:saturate(140%) blur(10px);-webkit-backdrop-filter:saturate(140%) blur(10px);color:var(--white);padding-top:env(safe-area-inset-top,0px)}
+.nav-in{height:var(--nav-h);display:flex;align-items:center;gap:20px}
+.brand{font-family:var(--display);font-size:26px;line-height:1;text-decoration:none;white-space:nowrap}
+.nav-links{display:flex;gap:4px;margin-left:auto}
+.nav-links a{padding:8px 12px;border-radius:999px;font-size:14px;font-weight:500;text-decoration:none;color:rgba(255,255,255,.72);transition:color .15s,background .15s}
+.nav-links a:hover{color:var(--white)}
+.nav-links a[aria-current="true"]{color:var(--white);background:rgba(255,255,255,.1)}
+.progress{height:2px;background:var(--foil);transform-origin:0 50%;transform:scaleX(0)}
+@media (max-width:760px){.nav-links{display:none}.nav .btn{margin-left:auto}}
+
+/* hero */
+.hero{background:radial-gradient(900px 480px at 85% -10%,rgba(201,162,39,.2),transparent 60%),var(--black);color:var(--white);padding:72px 0 80px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--foil)}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:48px;align-items:center}
+.hero .eyebrow{color:rgba(255,255,255,.7)}
+.hero h1{font-size:clamp(72px,13vw,164px);margin:18px 0 0;text-transform:lowercase}
+.hero h1 .script{display:block;font-size:.42em;line-height:1.1;margin-top:10px;text-transform:none}
+.lede{font-size:18px;color:rgba(255,255,255,.78);max-width:52ch;margin-top:22px}
+.cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.clock{display:inline-flex;align-items:center;gap:10px;margin-top:26px;padding:8px 14px;border:1px solid rgba(255,255,255,.16);border-radius:999px;font-size:13px;color:rgba(255,255,255,.78)}
+.clock b{color:var(--white);font-weight:600;font-variant-numeric:tabular-nums}
+.dot{width:8px;height:8px;border-radius:50%;background:#3FBF7F;box-shadow:0 0 0 0 rgba(63,191,127,.6);animation:pulse 2.4s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(63,191,127,0)}100%{box-shadow:0 0 0 0 rgba(63,191,127,0)}}
+.pass{background:linear-gradient(180deg,var(--black-3),var(--black-2));border:1px solid rgba(255,255,255,.1);border-radius:var(--radius);padding:26px;position:relative}
+.pass::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:var(--foil);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.7;pointer-events:none}
+.mono{width:72px;height:72px;border-radius:50%;background:var(--foil);display:grid;place-items:center;font-family:var(--display);font-size:46px;color:#1A1303;line-height:1}
+.pass h2{font-family:var(--display);font-weight:400;font-size:40px;line-height:1;margin-top:16px}
+.pass .org{font-size:13px;color:rgba(255,255,255,.6);margin-top:4px}
+.pass ol{list-style:none;margin:20px 0 0;padding:0;border-top:1px solid rgba(255,255,255,.1)}
+.pass li{display:flex;gap:14px;align-items:center;padding:13px 0;border-bottom:1px solid rgba(255,255,255,.1);font-size:14px;color:rgba(255,255,255,.85)}
+.pass li span{font-family:var(--display);font-size:24px;line-height:1;width:18px;flex:none}
+.pass .btn{width:100%;margin-top:20px}
+@media (max-width:860px){.hero{padding:48px 0 60px}.hero-grid{grid-template-columns:1fr;gap:36px}}
+
+/* sections */
+section{padding:var(--sec) 0}
+.alt{background:var(--snow)}
+.sec-head{max-width:640px;margin-bottom:36px}
+.sec-head h2{font-family:var(--display);font-weight:400;font-size:clamp(44px,6.4vw,72px);line-height:.95;margin-top:14px;text-transform:lowercase}
+.sec-head h2 em{font-family:var(--script);font-weight:500;color:var(--gold-ink);font-size:.92em}
+.sec-head p{color:var(--ink-2);margin-top:14px}
+@media (max-width:760px){:root{--sec:60px}}
+
+/* booking */
+.book-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.frame{border-radius:var(--radius);padding:3px;background:var(--foil);box-shadow:0 30px 60px -30px rgba(0,0,0,.35)}
+.frame-in{background:#fff;border-radius:17px;overflow:hidden;position:relative;min-height:720px}
+.frame-in p{position:absolute;inset:0;display:grid;place-items:center;color:#5A5E66;font-size:14px}
+.frame iframe{position:relative;display:block;width:100%;height:720px;border:0;background:transparent}
+.side{display:grid;gap:16px;position:sticky;top:calc(var(--nav-h) + 20px)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+.card h3{font-size:15px;font-weight:600}
+.card p{font-size:14px;color:var(--ink-2);margin-top:6px}
+.tz-time{font-family:var(--display);font-size:54px;line-height:1;margin-top:10px;font-variant-numeric:tabular-nums}
+.card .btn{width:100%;margin-top:14px}
+.under{font-size:13px;color:var(--ink-2);margin-top:14px}
+@media (max-width:900px){.book-grid{grid-template-columns:1fr}.side{position:static}.frame-in{min-height:640px}.frame iframe{height:640px}}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;list-style:none;margin:0;padding:0}
+.steps li{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:26px}
+.steps .n{font-family:var(--display);font-size:64px;line-height:.9;background:var(--foil);-webkit-background-clip:text;background-clip:text;color:transparent}
+.steps h3{font-size:17px;margin-top:12px}
+.steps p{color:var(--ink-2);font-size:15px;margin-top:6px}
+@media (max-width:760px){.steps{grid-template-columns:1fr}}
+
+/* prep tool */
+.prep{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.prep fieldset{border:0;margin:0 0 22px;padding:0;min-width:0}
+.prep legend,.prep label.l{font-size:13px;font-weight:600;letter-spacing:.04em;padding:0;margin-bottom:10px;display:block}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{position:relative}
+.chip input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.chip span{display:block;padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:500;transition:all .15s}
+.chip input:checked + span{background:var(--black);color:var(--white);border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.chip input:focus-visible + span{outline:3px solid var(--gold);outline-offset:3px}
+textarea{width:100%;min-height:96px;resize:vertical;border:1px solid var(--line);border-radius:14px;padding:12px 14px;font:inherit;font-size:15px;background:var(--card);color:var(--ink)}
+.note{background:var(--black);color:var(--white);border-radius:var(--radius);padding:24px;position:sticky;top:calc(var(--nav-h) + 20px)}
+.note h3{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:rgba(255,255,255,.6);font-weight:600}
+.note pre{margin:14px 0 0;white-space:pre-wrap;word-break:break-word;font-family:var(--body);font-size:15px;line-height:1.6;min-height:140px}
+.note-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.note small{display:block;margin-top:14px;font-size:12px;color:rgba(255,255,255,.55)}
+.check{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.check label{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);font-size:15px;cursor:pointer}
+.check input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--gold);flex:none}
+.check input:checked + span{color:var(--ink-2);text-decoration:line-through}
+.meter{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin:0 0 12px}
+.meter i{display:block;height:100%;width:0;background:var(--foil);transition:width .3s ease}
+@media (max-width:860px){.prep{grid-template-columns:1fr}.note{position:static}}
+
+/* share */
+.share{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:32px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:28px}
+.share h3{font-family:var(--display);font-weight:400;font-size:40px;line-height:1;text-transform:lowercase}
+.share p{color:var(--ink-2);margin-top:8px;font-size:15px}
+.share-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.qr{width:148px;height:148px;background:#fff;border-radius:14px;padding:10px;border:1px solid var(--line)}
+.qr svg,.qr img{width:100%;height:100%;display:block}
+.qr:empty{display:none}
+@media (max-width:640px){.share{grid-template-columns:1fr}.qr{display:none}}
+
+/* faq */
+.faq{max-width:760px}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:16px;align-items:center;padding:20px 0;font-weight:600;font-size:17px}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font-family:var(--display);font-size:32px;line-height:1;color:var(--gold-ink);transition:transform .2s}
+.faq details[open] summary::after{transform:rotate(45deg)}
+.faq details p{color:var(--ink-2);padding:0 0 20px;max-width:64ch}
+
+/* closing + footer */
+.close{background:var(--black);color:var(--white);text-align:center;padding:80px 0;position:relative}
+.close::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:var(--foil)}
+.close h2{font-family:var(--display);font-weight:400;font-size:clamp(56px,9vw,112px);line-height:.9;text-transform:lowercase}
+.close p{color:rgba(255,255,255,.7);margin:14px auto 28px;max-width:46ch}
+footer{background:var(--black);color:rgba(255,255,255,.5);font-size:12px;padding:24px 0 calc(96px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(255,255,255,.1)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+kbd{font:inherit;border:1px solid rgba(255,255,255,.3);border-radius:5px;padding:0 6px}
+
+/* mobile dock + toast */
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:40;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:rgba(10,10,11,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid rgba(255,255,255,.12);transform:translateY(110%);transition:transform .25s ease;display:none}
+.dock .btn{width:100%}
+.dock.on{transform:none}
+@media (max-width:760px){.dock{display:block}}
+@media (min-width:761px){footer{padding-bottom:24px}}
+.toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,20px);background:var(--black);color:var(--white);border:1px solid var(--gold);padding:10px 18px;border-radius:999px;font-size:14px;font-weight:500;opacity:0;pointer-events:none;transition:all .2s;z-index:60}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.reveal{opacity:0;transform:translateY(14px);transition:opacity .5s ease,transform .5s ease}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.reveal{opacity:1;transform:none;transition:none}.dot{animation:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#book">Skip to booking</a>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top" aria-label="got stem cells? home">got stem cells<span class="foil-text">?</span></a>
+    <nav class="nav-links" aria-label="Page">
+      <a href="#book">Book</a>
+      <a href="#how">How it works</a>
+      <a href="#prep">Get ready</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-gold btn-sm" href="#book">Book with Noah</a>
+  </div>
+  <div class="progress" id="progress" aria-hidden="true"></div>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Book with Noah · Regenerative Revival</p>
+        <h1 class="display">got questions<span class="foil-text">?</span><span class="script foil-text">Noah's got time.</span></h1>
+        <p class="lede">Pick an open slot on Noah's calendar and it's yours. No phone tag, no back and forth. The invite lands in your inbox the moment you book.</p>
+        <div class="cta-row">
+          <a class="btn btn-gold" href="#book">Pick a time</a>
+          <a class="btn btn-ghost" data-cal target="_blank" rel="noopener">Open the calendar ↗</a>
+        </div>
+        <p class="clock"><i class="dot" aria-hidden="true"></i><span>Your time: <b data-time>--:--</b> · <span data-zone>your time zone</span></span></p>
+      </div>
+      <aside class="pass" aria-label="How booking works">
+        <div class="mono" aria-hidden="true">N</div>
+        <h2>Noah</h2>
+        <p class="org">got stem cells? · Regenerative Revival</p>
+        <ol>
+          <li><span class="foil-text">1</span>Choose a day and time</li>
+          <li><span class="foil-text">2</span>Add your name and email</li>
+          <li><span class="foil-text">3</span>Get the invite and show up</li>
+        </ol>
+        <a class="btn btn-gold" href="#book">See open times</a>
+      </aside>
+    </div>
+  </div>
+
+  <section id="book">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <p class="eyebrow">Step one</p>
+        <h2>pick <em>your</em> time</h2>
+        <p>Every slot you see is open right now. Times are shown in your own time zone.</p>
+      </div>
+      <div class="book-grid">
+        <div class="reveal">
+          <div class="frame">
+            <div class="frame-in">
+              <p>Loading Noah's calendar…</p>
+              <iframe id="cal" title="Book an appointment with Noah" loading="lazy"></iframe>
+            </div>
+          </div>
+          <p class="under">Calendar not showing? <a data-cal target="_blank" rel="noopener">Open it in a new tab</a> and book there.</p>
+        </div>
+        <div class="side reveal">
+          <div class="card">
+            <h3>Your local time</h3>
+            <div class="tz-time" data-time>--:--</div>
+            <p><span data-zone>Your time zone</span>. The calendar converts every slot for you, so what you see is what you get.</p>
+          </div>
+          <div class="card">
+            <h3>Prefer a bigger view?</h3>
+            <p>Open Noah's calendar full screen. Same times, same booking.</p>
+            <a class="btn btn-line btn-sm" data-cal target="_blank" rel="noopener">Open full screen ↗</a>
+          </div>
+          <div class="card">
+            <h3>Have something specific in mind?</h3>
+            <p>Build a short note for Noah below and paste it into the booking form.</p>
+            <a class="btn btn-line btn-sm" href="#prep">Build my note</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how" class="alt">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <p class="eyebrow">How it works</p>
+        <h2>three steps, <em>about a minute</em></h2>
+      </div>
+      <ol class="steps">
+        <li class="reveal"><div class="n">1</div><h3>Pick a slot</h3><p>Choose any open day and time on the calendar above. If it's showing, it's available.</p></li>
+        <li class="reveal"><div class="n">2</div><h3>Confirm your details</h3><p>Enter your name and email, add a note if you like, and confirm. No account needed.</p></li>
+        <li class="reveal"><div class="n">3</div><h3>Check your inbox</h3><p>A calendar invite arrives by email with everything you need, plus a link to change or cancel.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="prep">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <p class="eyebrow">Get ready</p>
+        <h2>make it <em>count</em></h2>
+        <p>Tap what applies and we'll write a short note for Noah. Copy it into the booking form so the conversation starts where you need it to.</p>
+      </div>
+      <div class="prep">
+        <form id="builder" class="reveal" onsubmit="return false">
+          <fieldset>
+            <legend>What's on your mind?</legend>
+            <div class="chips" data-group="areas">
+              <label class="chip"><input type="checkbox" value="knees"><span>Knees</span></label>
+              <label class="chip"><input type="checkbox" value="back"><span>Back</span></label>
+              <label class="chip"><input type="checkbox" value="shoulders"><span>Shoulders</span></label>
+              <label class="chip"><input type="checkbox" value="hips"><span>Hips</span></label>
+              <label class="chip"><input type="checkbox" value="something else"><span>Something else</span></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>What would help most?</legend>
+            <div class="chips" data-group="goals">
+              <label class="chip"><input type="checkbox" value="understand my options"><span>Understand my options</span></label>
+              <label class="chip"><input type="checkbox" value="find out if I may be a candidate"><span>Am I a candidate?</span></label>
+              <label class="chip"><input type="checkbox" value="talk through pricing and financing"><span>Pricing and financing</span></label>
+              <label class="chip"><input type="checkbox" value="ask on behalf of a family member"><span>Asking for family</span></label>
+            </div>
+          </fieldset>
+          <label class="l" for="extra">Anything else Noah should know?</label>
+          <textarea id="extra" placeholder="Optional. A sentence or two is plenty."></textarea>
+
+          <fieldset style="margin-top:28px">
+            <legend>Before your appointment <span id="count" style="font-weight:400;color:var(--ink-2)"></span></legend>
+            <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+            <ul class="check" id="check">
+              <li><label><input type="checkbox"><span>Booked a time and found the invite in my inbox</span></label></li>
+              <li><label><input type="checkbox"><span>Added it to my own calendar</span></label></li>
+              <li><label><input type="checkbox"><span>Wrote down my top three questions</span></label></li>
+              <li><label><input type="checkbox"><span>Invited a spouse, parent or friend to join me</span></label></li>
+            </ul>
+          </fieldset>
+        </form>
+        <div class="note reveal" aria-live="polite">
+          <h3>Your note for Noah</h3>
+          <pre id="note"></pre>
+          <div class="note-actions">
+            <button class="btn btn-gold btn-sm" id="copy-note" type="button">Copy note</button>
+            <a class="btn btn-ghost btn-sm" href="#book">Back to the calendar</a>
+          </div>
+          <small>Stays on this device. Nothing is sent until you paste it into the booking form.</small>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt" id="share" style="padding-top:0;background:var(--paper)">
+    <div class="wrap">
+      <div class="share reveal">
+        <div>
+          <h3>know someone who should talk to Noah<span class="foil-text">?</span></h3>
+          <p>Send them this page. Or hold up the code and let them scan it.</p>
+          <div class="share-actions">
+            <button class="btn btn-line btn-sm" id="share-btn" type="button">Share this page</button>
+            <button class="btn btn-line btn-sm" id="copy-link" type="button">Copy link</button>
+            <a class="btn btn-line btn-sm" id="sms" href="#">Text it</a>
+          </div>
+        </div>
+        <div class="qr" id="qr" role="img" aria-label="QR code for this page"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq" class="alt">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <p class="eyebrow">FAQ</p>
+        <h2>quick <em>answers</em></h2>
+      </div>
+      <div class="faq">
+        <details open><summary>Do I need a Google account to book?</summary><p>No. Choose a time, enter your name and email, and confirm. The invite works with any calendar.</p></details>
+        <details><summary>What time zone are the slots in?</summary><p>Yours. The calendar detects your time zone and converts every slot, and you can change it from the menu on the calendar itself.</p></details>
+        <details><summary>How do I reschedule or cancel?</summary><p>Open the confirmation email and use the link in the invite. Your old slot opens back up for someone else.</p></details>
+        <details><summary>I don't see a time that works.</summary><p>Use the arrows on the calendar to look further ahead. New openings appear as Noah's schedule updates, so it's worth checking back.</p></details>
+        <details><summary>Can someone join me?</summary><p>Yes, and it helps. Bring a spouse, a parent or a friend, and forward them the invite so it's on their calendar too.</p></details>
+        <details><summary>Does booking commit me to anything?</summary><p>No. It's a conversation. Not everyone is a candidate, and talking it through is how we find out.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <div class="close">
+    <div class="wrap">
+      <h2>got a <span class="foil-text">minute?</span></h2>
+      <p>That's about how long booking takes. Noah will take it from there.</p>
+      <a class="btn btn-gold" href="#book">Book with Noah</a>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>got stem cells? · Regenerative Revival</span>
+    <span>Tip: press <kbd>B</kbd> to jump to booking</span>
+    <span>Individual results vary. Not everyone is a candidate.</span>
+  </div>
+</footer>
+
+<div class="dock" id="dock"><a class="btn btn-gold" href="#book">Book with Noah</a></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" defer></script>
+<script>
+(function(){
+  // The one thing to change if Noah's booking link ever changes.
+  var CAL = 'https://calendar.google.com/calendar/appointments/AcZssZ1SZz7E5ME5vwlyeogV1gTaMW6lJxV7TwMwsJU=';
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var store = {
+    get: function(k){ try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } },
+    set: function(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+  };
+
+  // calendar
+  $$('[data-cal]').forEach(function(a){ a.href = CAL; });
+  $('#cal').src = CAL + '?gv=true';
+
+  // toast
+  var toastT;
+  function toast(msg){
+    var t = $('#toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(toastT); toastT = setTimeout(function(){ t.classList.remove('on'); }, 1800);
+  }
+  function copy(text, msg){
+    var done = function(){ toast(msg); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else fallback();
+    function fallback(){
+      var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch(e){ toast('Press and hold to copy'); }
+      ta.remove();
+    }
+  }
+
+  // local clock
+  var zone = '';
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch(e){}
+  var zoneLabel = zone ? zone.split('/').pop().replace(/_/g, ' ') + ' time' : 'Your time zone';
+  $$('[data-zone]').forEach(function(el){ el.textContent = zoneLabel; });
+  function tick(){
+    var s = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    $$('[data-time]').forEach(function(el){ el.textContent = s; });
+  }
+  tick(); setInterval(tick, 15000);
+
+  // scroll progress, mobile dock, scrollspy
+  var bar = $('#progress'), dock = $('#dock'), book = $('#book');
+  function onScroll(){
+    var h = document.documentElement.scrollHeight - innerHeight;
+    bar.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, scrollY / h) : 0) + ')';
+    var r = book.getBoundingClientRect();
+    dock.classList.toggle('on', scrollY > 320 && (r.bottom < 80 || r.top > innerHeight - 80));
+  }
+  addEventListener('scroll', onScroll, { passive: true }); addEventListener('resize', onScroll); onScroll();
+
+  var links = $$('.nav-links a');
+  if ('IntersectionObserver' in window) {
+    var spy = new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if (!e.isIntersecting) return;
+        links.forEach(function(a){
+          if (a.getAttribute('href') === '#' + e.target.id) a.setAttribute('aria-current', 'true');
+          else a.removeAttribute('aria-current');
+        });
+      });
+    }, { rootMargin: '-40% 0px -55% 0px' });
+    links.forEach(function(a){ var s = $(a.getAttribute('href')); if (s) spy.observe(s); });
+
+    var rev = new IntersectionObserver(function(es){
+      es.forEach(function(e){ if (e.isIntersecting){ e.target.classList.add('in'); rev.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    $$('.reveal').forEach(function(el){ rev.observe(el); });
+  } else {
+    $$('.reveal').forEach(function(el){ el.classList.add('in'); });
+  }
+
+  // B = jump to booking
+  addEventListener('keydown', function(e){
+    if (e.key.toLowerCase() !== 'b' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    book.scrollIntoView();
+  });
+
+  // note builder
+  var builder = $('#builder'), noteEl = $('#note'), extra = $('#extra');
+  function list(a){ return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function picked(g){ return $$('[data-group="' + g + '"] input:checked').map(function(i){ return i.value; }); }
+  function build(){
+    var areas = picked('areas'), goals = picked('goals'), more = extra.value.trim(), lines = ['Hi Noah,'];
+    if (areas.length) lines.push("I'd like to talk about my " + list(areas) + '.');
+    if (goals.length) lines.push('Mostly I want to ' + list(goals) + '.');
+    if (more) lines.push(more);
+    if (lines.length === 1) lines.push('Tap a few options and your note appears here.');
+    noteEl.textContent = lines.join('\n');
+    store.set('noah-note', { areas: areas, goals: goals, more: more });
+    return lines.length > 1 && (areas.length || goals.length || more);
+  }
+  var saved = store.get('noah-note');
+  if (saved) {
+    $$('.chips input').forEach(function(i){
+      var g = i.closest('[data-group]').dataset.group;
+      i.checked = (saved[g] || []).indexOf(i.value) > -1;
+    });
+    extra.value = saved.more || '';
+  }
+  builder.addEventListener('input', build); build();
+  $('#copy-note').addEventListener('click', function(){
+    if (!build()) return toast('Pick a few options first');
+    copy(noteEl.textContent, 'Note copied. Paste it when you book.');
+  });
+
+  // checklist
+  var boxes = $$('#check input'), done = store.get('noah-check') || [];
+  function meter(){
+    var n = boxes.filter(function(b){ return b.checked; }).length;
+    $('#meter').style.width = (n / boxes.length * 100) + '%';
+    $('#count').textContent = '· ' + n + ' of ' + boxes.length;
+    store.set('noah-check', boxes.map(function(b){ return b.checked; }));
+  }
+  boxes.forEach(function(b, i){ b.checked = !!done[i]; b.addEventListener('change', meter); });
+  meter();
+
+  // share
+  var url = location.href.split('#')[0], pitch = 'Book a time with Noah at got stem cells?';
+  $('#copy-link').addEventListener('click', function(){ copy(url, 'Link copied'); });
+  $('#sms').href = 'sms:?&body=' + encodeURIComponent(pitch + ' ' + url);
+  var sb = $('#share-btn');
+  if (navigator.share) sb.addEventListener('click', function(){ navigator.share({ title: document.title, text: pitch, url: url }).catch(function(){}); });
+  else sb.hidden = true;
+  addEventListener('load', function(){
+    if (!window.qrcode) return;
+    try { var q = qrcode(0, 'M'); q.addData(url); q.make(); $('#qr').innerHTML = q.createSvgTag({ scalable: true, margin: 0 }); } catch(e){}
+  });
+})();
+</script>
+</body>
+</html>
