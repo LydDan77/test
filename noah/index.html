@@ -472,6 +472,8 @@ kbd{font:inherit;border:1px solid rgba(255,255,255,.3);border-radius:5px;padding
 <div class="dock" id="dock"><div class="avatar" aria-hidden="true"></div><a class="btn btn-gold" href="#book">Book with Noah</a></div>
 <div class="toast" id="toast" role="status"></div>
 
+<script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
+<script defer src="/_vercel/insights/script.js"></script>
 <script>
 (function(){
   // The one thing to change if Noah's booking link ever changes.
@@ -626,6 +628,26 @@ kbd{font:inherit;border:1px solid rgba(255,255,255,.3);border-radius:5px;padding
       card.classList.remove('tilting');
       card.style.setProperty('--ry', '0deg'); card.style.setProperty('--rx', '0deg');
     });
+  }
+
+  // analytics: page views are automatic; these record what visitors do
+  function track(name, data){ try { window.va('event', { name: name, data: data || {} }); } catch(e){} }
+  document.addEventListener('click', function(e){
+    var el = e.target.closest && e.target.closest('a,button,#card');
+    if (!el) return;
+    var sec = el.closest('section,.hero,.nav,.close,.dock');
+    var where = sec ? (sec.id || sec.className.split(' ')[0]) : 'page';
+    if (el.matches('[data-cal]')) track('Calendar opened in new tab');
+    else if (el.id === 'copy-go' || el.id === 'copy-note') track('Note copied');
+    else if (el.matches('a[href="#book"]')) track('Book button', { where: where });
+    else if (el.id === 'card' || el.id === 'flip-btn') track('Card flipped');
+    else if (el.id === 'share-btn' || el.id === 'copy-link' || el.id === 'sms') track('Shared', { how: el.id });
+  });
+  if ('IntersectionObserver' in window) {
+    var seen = new IntersectionObserver(function(es){
+      if (es[0].isIntersecting) { track('Calendar viewed'); seen.disconnect(); }
+    }, { threshold: .4 });
+    seen.observe($('.frame'));
   }
 
   // share
