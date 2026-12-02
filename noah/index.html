@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Book a free consult with Noah at got stem cells? and Regenerative Revival. Pick an open time and it's yours.">
+<meta name="description" content="Book your free prescreen with Noah at got stem cells? and Regenerative Revival. Spots fill fast. Pick an open time and it's yours.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="got questions? Noah's got time.">
-<meta property="og:description" content="Book a free consult with Noah. Pick an open time and it's yours.">
+<meta property="og:title" content="got questions? Spots fill fast.">
+<meta property="og:description" content="Book your free prescreen with Noah. Pick an open time and it's yours.">
 <meta property="og:image" content="https://book-with-noah.vercel.app/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0A0A0B">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230A0A0B%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2716%27 fill=%27%23C9A227%27/%3E%3C/svg%3E">
-<title>Book a free consult with Noah</title>
+<title>Book your free prescreen with Noah</title>
 <link rel="preconnect" href="https://calendar.google.com">
 <link rel="preload" as="image" href="noah.webp">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pathway+Gothic+One&family=Poppins:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@1,500;1,600&display=swap">
@@ -101,7 +101,10 @@ h1,h2,h3{text-wrap:balance;font-weight:400}
 .plate{position:absolute;left:-34px;bottom:64px;padding:14px 20px 14px 18px;border-radius:18px;background:rgba(14,15,18,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(241,210,122,.35);box-shadow:0 20px 40px -18px rgba(0,0,0,.8);animation:rise .8s var(--ease) .8s both}
 .plate b{display:block;font-family:var(--display);font-weight:400;font-size:38px;line-height:1}
 .plate span{display:block;font-size:12px;color:var(--mist);margin-top:4px;white-space:nowrap}
-.seal{position:absolute;right:-46px;top:3%;width:clamp(96px,10vw,132px);height:auto;filter:drop-shadow(0 14px 24px rgba(0,0,0,.6));animation:rise .8s var(--ease) .95s both}
+.seal{position:absolute;right:-46px;top:3%;width:clamp(100px,10.5vw,138px);display:block;border-radius:50%;transition:scale .3s var(--ease);filter:drop-shadow(0 14px 24px rgba(0,0,0,.6));animation:rise .8s var(--ease) .95s both}
+.seal svg{display:block;width:100%;height:auto}
+.seal:hover{scale:1.07}
+.seal:hover .ring{animation-duration:6s}
 .seal .ring{transform-origin:60px 60px;animation:spin 22s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (max-width:820px){
@@ -113,6 +116,8 @@ h1,h2,h3{text-wrap:balance;font-weight:400}
   .seal{right:-14px;top:0}
   .ghost{font-size:120vw;top:10vw;right:-20vw}
 }
+
+#cells{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 
 /* everything after the hero rides over it */
 .over{position:relative;z-index:1;background:var(--paper)}
@@ -156,6 +161,11 @@ section{padding:var(--sec) 0;position:relative}
 .points{list-style:none;margin:0;padding:0}
 .points li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 28px;align-items:center;padding:34px 0;border-top:1px solid var(--line)}
 .points li:last-child{border-bottom:1px solid var(--line)}
+.points li{position:relative}
+.points li::before{content:"";position:absolute;left:0;right:0;top:-1px;height:2px;background:var(--foil);transform:scaleX(0);transform-origin:0 50%;transition:transform 1.2s var(--ease) .15s}
+.points li.in::before{transform:scaleX(1)}
+.points li .n{transition:transform .9s var(--ease) .2s}
+.points li:not(.in) .n{transform:translateX(-18px) scale(.8)}
 .points .n{font-family:var(--display);font-size:clamp(72px,9vw,120px);line-height:.8;background:var(--foil);-webkit-background-clip:text;background-clip:text;color:transparent;grid-row:span 2;min-width:.62em}
 .points h3{align-self:end;font-family:var(--display);font-size:clamp(34px,4vw,46px);line-height:1;text-transform:lowercase}
 .points p{align-self:start;color:var(--ink-2);font-size:17px;max-width:44ch}
@@ -201,7 +211,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
 <header class="nav">
   <div class="wrap nav-in">
     <a class="brand" href="#top" aria-label="got stem cells? home">got stem cells<span class="foil-text">?</span></a>
-    <a class="btn btn-gold btn-sm" href="#book">Book free consult</a>
+    <a class="btn btn-gold btn-sm" href="#book">Book free prescreen</a>
   </div>
   <div class="progress" id="progress" aria-hidden="true"></div>
 </header>
@@ -209,24 +219,28 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
 <main id="top">
   <div class="hero" id="hero">
     <div class="ghost" aria-hidden="true">?</div>
+    <canvas id="cells" aria-hidden="true"></canvas>
     <div class="wrap hero-grid">
       <div class="hero-copy">
         <p class="eyebrow" style="color:var(--mist)">Regenerative Revival</p>
-        <h1 class="display"><span class="w">got</span><br><span style="white-space:nowrap"><span class="w w2">questions</span><span class="q foil-text">?</span></span><span class="script foil-text">Noah's got time.</span></h1>
-        <p class="lede">Book a <b>free consult</b> with Noah. Pick a time and it's yours.</p>
-        <p class="cta"><a class="btn btn-gold" href="#book">Book your free consult <span class="arrow" aria-hidden="true">→</span></a></p>
+        <h1 class="display"><span class="w">got</span><br><span style="white-space:nowrap"><span class="w w2">questions</span><span class="q foil-text">?</span></span><span class="script foil-text">Spots fill fast.</span></h1>
+        <p class="lede">Take the first step: a <b>free prescreen</b> with Noah. Pick a time and it's yours.</p>
+        <p class="cta"><a class="btn btn-gold" href="#book">Book your free prescreen <span class="arrow" aria-hidden="true">→</span></a></p>
       </div>
       <figure class="portrait">
         <div class="portrait-clip">
           <div class="arch"></div>
           <img src="noah.webp" alt="Noah, smiling, in a navy blazer and white shirt" width="686" height="1358" fetchpriority="high">
         </div>
-        <svg class="seal" viewBox="0 0 120 120" aria-hidden="true">
-          <defs><path id="ringpath" d="M60 60m-45 0a45 45 0 1 1 90 0a45 45 0 1 1-90 0"/></defs>
-          <circle cx="60" cy="60" r="59" fill="#0E0F12" stroke="#C9A227" stroke-width="1.5"/>
-          <g class="ring"><text font-family="Poppins,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#F1D27A"><textPath href="#ringpath" textLength="278" lengthAdjust="spacing">FREE CONSULT ✦ FREE CONSULT ✦ </textPath></text></g>
-          <text x="60" y="68" text-anchor="middle" font-family="'Pathway Gothic One',Impact,sans-serif" font-size="34" fill="#fff">free</text>
-        </svg>
+        <a class="seal" href="#book" aria-label="Take the first step: book your free prescreen">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <defs><path id="ringpath" d="M60 60m-45 0a45 45 0 1 1 90 0a45 45 0 1 1-90 0"/></defs>
+            <circle cx="60" cy="60" r="59" fill="#0E0F12" stroke="#C9A227" stroke-width="1.5"/>
+            <g class="ring"><text font-family="Poppins,Arial,sans-serif" font-size="9.5" font-weight="600" fill="#F1D27A"><textPath href="#ringpath" textLength="279" lengthAdjust="spacing">TAKE THE FIRST STEP ✦ TAKE THE FIRST STEP ✦ </textPath></text></g>
+            <text x="60" y="63" text-anchor="middle" font-family="'Pathway Gothic One',Impact,sans-serif" font-size="30" fill="#fff">start</text>
+            <text x="60" y="80" text-anchor="middle" font-family="'Cormorant Garamond',Georgia,serif" font-style="italic" font-size="17" fill="#F1D27A">here</text>
+          </svg>
+        </a>
         <figcaption class="plate"><b>Noah</b><span>got stem cells? · Regenerative Revival</span></figcaption>
       </figure>
     </div>
@@ -235,12 +249,12 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
   <div class="over">
     <div class="marquee" aria-hidden="true">
       <div class="marquee-track">
-        <span>knees</span><span>backs</span><span>shoulders</span><span>free consult</span>
-        <span>knees</span><span>backs</span><span>shoulders</span><span>free consult</span>
-        <span>knees</span><span>backs</span><span>shoulders</span><span>free consult</span>
-        <span>knees</span><span>backs</span><span>shoulders</span><span>free consult</span>
-        <span>knees</span><span>backs</span><span>shoulders</span><span>free consult</span>
-        <span>knees</span><span>backs</span><span>shoulders</span><span>free consult</span>
+        <span>knees</span><span>backs</span><span>shoulders</span><span>free prescreen</span>
+        <span>knees</span><span>backs</span><span>shoulders</span><span>free prescreen</span>
+        <span>knees</span><span>backs</span><span>shoulders</span><span>free prescreen</span>
+        <span>knees</span><span>backs</span><span>shoulders</span><span>free prescreen</span>
+        <span>knees</span><span>backs</span><span>shoulders</span><span>free prescreen</span>
+        <span>knees</span><span>backs</span><span>shoulders</span><span>free prescreen</span>
       </div>
     </div>
 
@@ -256,7 +270,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
         <div class="frame reveal">
           <div class="frame-in">
             <p>Loading Noah's calendar…</p>
-            <iframe id="cal" title="Book a free consult with Noah" loading="lazy"></iframe>
+            <iframe id="cal" title="Book a free prescreen with Noah" loading="lazy"></iframe>
           </div>
         </div>
         <p class="under">Calendar not showing? <a data-cal target="_blank" rel="noopener">Open it in a new tab</a>.</p>
@@ -267,9 +281,9 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
       <div class="wrap">
         <div class="covers">
           <div class="sec-head reveal">
-            <p class="eyebrow">Your consult</p>
+            <p class="eyebrow">Your prescreen</p>
             <h2>what you <em>leave with</em></h2>
-            <p>Not everyone is a candidate. A consult is how we find out.</p>
+            <p>Not everyone is a candidate. A prescreen is how we find out.</p>
           </div>
           <ol class="points">
             <li class="reveal"><span class="n">1</span><h3>someone who listens</h3><p>Tell Noah what's been slowing you down, in your own words.</p></li>
@@ -288,7 +302,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
     <div class="close dark">
       <div class="wrap">
         <h2 class="reveal">your <span class="foil-text">move.</span></h2>
-        <a class="btn btn-gold reveal" href="#book">Book your free consult <span class="arrow" aria-hidden="true">→</span></a>
+        <a class="btn btn-gold reveal" href="#book">Book your free prescreen <span class="arrow" aria-hidden="true">→</span></a>
       </div>
     </div>
 
@@ -301,7 +315,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
   </div>
 </main>
 
-<div class="dock" id="dock"><span class="avatar" aria-hidden="true"></span><a class="btn btn-gold" href="#book">Book your free consult</a></div>
+<div class="dock" id="dock"><span class="avatar" aria-hidden="true"></span><a class="btn btn-gold" href="#book">Book your free prescreen</a></div>
 
 <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
 <script defer src="/_vercel/insights/script.js"></script>
@@ -343,6 +357,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
     bar.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, scrollY / h) : 0) + ')';
     var start = Math.max(0, heroH + nav.offsetHeight - innerHeight);
     var cover = Math.max(0, Math.min(1, (scrollY - start) / Math.max(1, Math.min(heroH, innerHeight) * .9)));
+    coverNow = cover;
     if (!calm) grid.style.setProperty('--cover', cover.toFixed(3));
     var r = book.getBoundingClientRect();
     dock.classList.toggle('on', scrollY > 240 && (r.bottom < 80 || r.top > innerHeight - 120));
@@ -360,15 +375,47 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
     $$('.reveal').forEach(function(el){ el.classList.add('in'); });
   }
 
+  // gold cells drifting up behind the headline
+  var ptr = { x: 0, y: 0 }, coverNow = 0;
+  if (!calm && $('#cells').getContext) (function(){
+    var cv = $('#cells'), c = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1), cells = [];
+    function size(){ W = hero.clientWidth; H = hero.clientHeight; cv.width = W * dpr; cv.height = H * dpr; c.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    for (var i = 0; i < 30; i++) cells.push({ x: Math.random(), y: Math.random(), r: 3 + Math.random() * Math.random() * 24, v: .012 + Math.random() * .03, d: Math.random() * 6.28, z: .3 + Math.random() * .9 });
+    var last = 0;
+    function frame(t){
+      var dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
+      if (coverNow < 1 && !document.hidden) {
+        c.clearRect(0, 0, W, H);
+        cells.forEach(function(o){
+          o.y -= o.v * dt; if (o.y < -.08) { o.y = 1.08; o.x = Math.random(); }
+          var x = o.x * W + Math.sin(t / 2600 + o.d) * 16 * o.z + ptr.x * 20 * o.z, y = o.y * H + ptr.y * 14 * o.z;
+          c.beginPath(); c.arc(x, y, o.r, 0, 6.2832);
+          c.fillStyle = 'rgba(241,210,122,' + (.03 + .04 * o.z) + ')'; c.fill();
+          c.lineWidth = 1; c.strokeStyle = 'rgba(241,210,122,' + (.10 + .16 * o.z) + ')'; c.stroke();
+          c.beginPath(); c.arc(x + o.r * .22 * Math.cos(o.d), y + o.r * .22 * Math.sin(o.d), o.r * .3, 0, 6.2832);
+          c.fillStyle = 'rgba(255,244,194,' + (.10 + .14 * o.z) + ')'; c.fill();
+        });
+      }
+      requestAnimationFrame(frame);
+    }
+    size(); addEventListener('resize', size); addEventListener('load', size); requestAnimationFrame(frame);
+  })();
+
   // pointer: Noah leans toward it, and a gold glow follows it across the booking stage
   if (fine && !calm) {
     var pic = $('.portrait img');
+    var go = $('.cta .btn');
     hero.addEventListener('pointermove', function(e){
       var r = hero.getBoundingClientRect();
-      pic.style.setProperty('--px', ((e.clientX - r.left) / r.width - .5) * -2);
-      pic.style.setProperty('--py', ((e.clientY - r.top) / r.height - .5) * -2);
+      ptr.x = ((e.clientX - r.left) / r.width - .5) * -2; ptr.y = ((e.clientY - r.top) / r.height - .5) * -2;
+      pic.style.setProperty('--px', ptr.x);
+      pic.style.setProperty('--py', ptr.y);
+      // the button reaches for the cursor when it gets close
+      var b = go.getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
+      var near = Math.abs(dx) < b.width / 2 + 70 && Math.abs(dy) < b.height / 2 + 70;
+      go.style.transform = near ? 'translate(' + (dx * .18).toFixed(1) + 'px,' + (dy * .3).toFixed(1) + 'px)' : '';
     });
-    hero.addEventListener('pointerleave', function(){ pic.style.setProperty('--px', 0); pic.style.setProperty('--py', 0); });
+    hero.addEventListener('pointerleave', function(){ ptr.x = ptr.y = 0; go.style.transform = ''; pic.style.setProperty('--px', 0); pic.style.setProperty('--py', 0); });
     book.addEventListener('pointermove', function(e){
       var r = book.getBoundingClientRect();
       book.style.setProperty('--sx', (e.clientX - r.left) + 'px');
