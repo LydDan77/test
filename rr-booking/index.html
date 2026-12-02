@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Book your time with Regenerative Revival. New here or already a client, pick an open time and it's yours.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Book your time · Regenerative Revival">
+<meta property="og:description" content="New here or already a client, pick an open time and it's yours.">
+<meta name="theme-color" content="#0A0A0B">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230A0A0B%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2716%27 fill=%27%23C9A227%27/%3E%3C/svg%3E">
+<title>Book your time · Regenerative Revival</title>
+<link rel="preconnect" href="https://calendar.google.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pathway+Gothic+One&family=Poppins:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@1,500;1,600&display=swap">
+<style>
+/* Regenerative Revival booking: the link names the rep, the visitor says new or existing, the right calendar appears. */
+:root{
+  --paper:#FFFFFF; --ink:#0B0B0C; --ink-2:#5A5E66; --line:#E4E2DC; --card:#FFFFFF;
+  --black:#0A0A0B; --white:#FFFFFF; --mist:rgba(255,255,255,.72); --hair:rgba(255,255,255,.12);
+  --gold:#C9A227; --gold-ink:#7A5A0E;
+  --foil:linear-gradient(135deg,#8E6A12 0%,#C9A227 18%,#FFF4C2 38%,#E3BE5A 52%,#F7E6A6 66%,#B8891B 84%,#6F5210 100%);
+  --foil-bright:linear-gradient(135deg,#F1D27A 0%,#FFF4C2 35%,#FFFBE8 50%,#F1D27A 65%,#E3BE5A 100%);
+  --grain:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  --radius:24px; --nav-h:64px;
+  --display:"Pathway Gothic One","Oswald","Arial Narrow",Impact,sans-serif;
+  --body:"Poppins","Helvetica Neue",Arial,sans-serif;
+  --script:"Cormorant Garamond","Times New Roman",Georgia,serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+@media (prefers-color-scheme: dark){
+  :root{--paper:#0C0D10; --ink:#F3F1EA; --ink-2:#A6A9B0; --line:#272930; --card:#15171B; --gold-ink:#E3BE5A; color-scheme:dark}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h) + 16px)}
+body{margin:0;background:var(--black);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3,p,figure{margin:0}
+h1,h2,h3{text-wrap:balance;font-weight:400}
+[hidden]{display:none!important}
+.wrap{max-width:1160px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:6px}
+.display{font-family:var(--display);line-height:.86;text-transform:lowercase}
+.script{font-family:var(--script);font-style:italic;font-weight:500;text-transform:none}
+.foil-text{background:var(--foil-bright);background-size:200% 200%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sheen 7s ease-in-out infinite}
+@keyframes sheen{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;display:flex;align-items:center;gap:12px;color:var(--ink-2)}
+.eyebrow::before{content:"";width:28px;height:2px;background:var(--foil);flex:none}
+
+/* nav */
+.nav{position:sticky;top:0;z-index:50;background:rgba(10,10,11,.84);backdrop-filter:saturate(140%) blur(14px);-webkit-backdrop-filter:saturate(140%) blur(14px);color:var(--white);padding-top:env(safe-area-inset-top,0px);border-bottom:1px solid var(--hair)}
+.nav-in{height:var(--nav-h);display:flex;align-items:center;justify-content:space-between;gap:20px}
+.brand{display:flex;align-items:center;gap:12px;font-family:var(--display);font-size:25px;line-height:1;text-decoration:none;white-space:nowrap;text-transform:lowercase}
+.mono{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--foil);color:#1A1303;font-size:19px;letter-spacing:.02em;flex:none;text-transform:uppercase}
+.steps{display:flex;align-items:center;gap:10px;font-size:12.5px;font-weight:500;color:rgba(255,255,255,.5);list-style:none;margin:0;padding:0}
+.steps li{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.steps li + li::before{content:"";width:22px;height:1px;background:var(--hair)}
+.steps i{font-style:normal;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1px solid rgba(255,255,255,.3);font-size:11px;font-weight:600}
+.steps .on{color:var(--white)}
+.steps .on i{background:var(--foil);color:#1A1303;border-color:transparent}
+.steps .done i{border-color:var(--gold);color:#F1D27A}
+@media (max-width:640px){.steps span{display:none}.brand{font-size:22px}}
+
+/* hero */
+.hero{position:relative;background:var(--black);color:var(--white);overflow:hidden;isolation:isolate;padding-bottom:clamp(150px,17vw,200px)}
+.hero::before{content:"";position:absolute;inset:0;z-index:-1;background:
+  radial-gradient(640px 520px at 82% 40%,rgba(201,162,39,.30),transparent 68%),
+  radial-gradient(900px 500px at 0% 0%,rgba(201,162,39,.10),transparent 60%),
+  var(--grain)}
+.ghost{position:absolute;z-index:-1;right:-2vw;top:-9vw;font-family:var(--display);font-size:46vw;line-height:1;color:transparent;-webkit-text-stroke:1px rgba(241,210,122,.12);user-select:none;pointer-events:none;letter-spacing:-.02em}
+#cells{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:clamp(24px,5vw,72px);align-items:center;padding-top:clamp(40px,6vw,76px)}
+.hero h1{font-size:clamp(76px,11.5vw,156px);margin-top:20px;animation:rise .9s var(--ease) both}
+.hero h1 .script{display:block;font-size:.44em;line-height:1.05;margin-top:.1em;padding-bottom:.08em}
+.lede{font-size:clamp(17px,1.6vw,21px);color:var(--mist);max-width:34ch;margin-top:20px;animation:rise .9s var(--ease) .15s both}
+
+/* rep card */
+.rep{position:relative;width:clamp(210px,24vw,300px);animation:rise 1s var(--ease) .1s both}
+.rep-pic{position:relative;aspect-ratio:1/1.12;overflow:hidden;border-radius:999px 999px 26px 26px;background:var(--foil);background-size:220% 220%;animation:sheen 9s ease-in-out infinite;box-shadow:0 0 120px -10px rgba(201,162,39,.55)}
+.rep-pic::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 30%),var(--grain);mix-blend-mode:soft-light}
+.rep-pic img{position:absolute;left:4%;top:6%;width:92%;height:auto;filter:drop-shadow(0 14px 24px rgba(0,0,0,.4))}
+.rep-pic b{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--display);font-weight:400;font-size:clamp(96px,11vw,150px);line-height:1;color:#1A1303;text-transform:uppercase;padding-top:14%}
+.plate{position:relative;margin:-30px 14px 0;padding:13px 18px;border-radius:18px;background:rgba(14,15,18,.78);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(241,210,122,.35);box-shadow:0 20px 40px -18px rgba(0,0,0,.8)}
+.plate small{display:block;font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:#F1D27A;font-weight:600}
+.plate b{display:block;font-family:var(--display);font-weight:400;font-size:34px;line-height:1.05}
+.plate span{display:block;font-size:12px;color:var(--mist)}
+@media (max-width:820px){
+  .hero-grid{grid-template-columns:1fr;gap:28px}
+  .hero h1{font-size:clamp(72px,21vw,112px)}
+  .rep{width:100%;display:flex;align-items:center;gap:16px;order:-1}
+  .rep-pic{width:84px;flex:none;aspect-ratio:1;border-radius:50%;box-shadow:0 0 0 2px #C9A227}
+  .rep-pic img{left:3%;top:4%;width:94%}
+  .rep-pic b{font-size:40px;padding-top:0}
+  .plate{margin:0;padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .ghost{font-size:80vw;top:6vw}
+}
+
+/* body sheet */
+.sheet{position:relative;z-index:1;background:var(--paper);padding-bottom:clamp(72px,9vw,120px)}
+
+/* step 1: who are you */
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;transform:translateY(clamp(-128px,-11vw,-96px));margin-bottom:clamp(-128px,-11vw,-96px)}
+.choice{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 20px;align-items:center;text-align:left;padding:30px 28px;border-radius:var(--radius);border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;cursor:pointer;box-shadow:0 30px 60px -34px rgba(0,0,0,.55);transition:transform .25s var(--ease),box-shadow .25s var(--ease),border-color .25s;animation:rise .9s var(--ease) .3s both}
+.choice:nth-child(2){animation-delay:.4s}
+.choice::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:2px;background:var(--foil);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:0;transition:opacity .25s}
+.choice:hover{transform:translateY(-4px);box-shadow:0 40px 70px -34px rgba(0,0,0,.6)}
+.choice:hover::before,.choice[aria-pressed="true"]::before{opacity:1}
+.choice .n{grid-row:span 2;font-family:var(--display);font-size:84px;line-height:.8;background:var(--foil);-webkit-background-clip:text;background-clip:text;color:transparent;min-width:.6em}
+.choice h3{align-self:end;font-family:var(--display);font-size:clamp(34px,3.6vw,44px);line-height:1;text-transform:lowercase}
+.choice p{align-self:start;grid-column:2;color:var(--ink-2);font-size:15px}
+.choice p b{color:var(--ink);font-weight:600}
+.choice .go{grid-row:1 / span 2;grid-column:3;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);font-size:18px;transition:all .25s var(--ease)}
+.choice:hover .go,.choice[aria-pressed="true"] .go{background:var(--foil);color:#1A1303;border-color:transparent;transform:translateX(3px)}
+.choice[aria-pressed="true"] .go{transform:rotate(90deg)}
+.picked .choice[aria-pressed="false"]{opacity:.55;box-shadow:none}
+.picked .choice[aria-pressed="false"]:hover{opacity:1}
+@media (max-width:820px){.choices{grid-template-columns:1fr;gap:12px}.choice{padding:22px 20px;gap:4px 16px}.choice .n{font-size:64px}}
+
+/* step 2: calendar */
+.book{padding-top:clamp(48px,6vw,80px)}
+.book-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 32px;margin-bottom:28px}
+.book-head h2{font-family:var(--display);font-size:clamp(52px,7vw,92px);line-height:.88;text-transform:lowercase;margin-top:14px}
+.book-head h2 em{font-family:var(--script);font-weight:500;color:var(--gold-ink);font-size:.84em;text-transform:none}
+.zone{font-size:13.5px;color:var(--ink-2);line-height:1.4;text-align:right}
+.zone b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.frame{position:relative;border-radius:calc(var(--radius) + 3px);padding:3px;background:var(--foil);background-size:200% 200%;animation:sheen 9s ease-in-out infinite;box-shadow:0 50px 90px -50px rgba(0,0,0,.6),0 0 110px -40px rgba(201,162,39,.7)}
+.frame-in{background:#fff;color:#0B0B0C;border-radius:var(--radius);overflow:hidden;position:relative;min-height:780px}
+.frame-in > p{position:absolute;inset:0;display:grid;place-items:center;color:#5A5E66;font-size:14px}
+.frame-in.loaded > p{display:none}
+.frame iframe{position:relative;display:block;width:100%;height:780px;border:0;background:transparent}
+.frame-in.loaded iframe{background:#fff}
+.under{font-size:13px;color:var(--ink-2);margin-top:16px;text-align:center}
+.soon{min-height:0!important;padding:clamp(48px,8vw,96px) 28px;text-align:center}
+.soon h3{font-family:var(--display);font-size:clamp(40px,5vw,60px);line-height:.95;text-transform:lowercase}
+.soon p{position:static!important;display:block!important;max-width:44ch;margin:14px auto 0;font-size:16px!important}
+@media (max-width:820px){.frame-in{min-height:680px}.frame iframe{height:680px}.zone{text-align:left}}
+
+/* message + links helper */
+.note{max-width:640px;margin:0 auto;text-align:center;padding:clamp(40px,6vw,72px) 0 0}
+.note h2{font-family:var(--display);font-size:clamp(48px,6vw,76px);line-height:.9;text-transform:lowercase}
+.note p{color:var(--ink-2);margin-top:14px}
+.links{padding-top:clamp(40px,5vw,64px)}
+.links h2{font-family:var(--display);font-size:clamp(48px,6vw,76px);line-height:.9;text-transform:lowercase}
+.links > p{color:var(--ink-2);margin:12px 0 28px;max-width:60ch}
+.lrow{display:grid;grid-template-columns:minmax(140px,220px) minmax(0,1fr);gap:8px 24px;padding:22px 0;border-top:1px solid var(--line)}
+.lrow b{font-family:var(--display);font-weight:400;font-size:32px;line-height:1}
+.lrow small{display:block;color:var(--ink-2);font-size:12.5px;margin-top:6px}
+.lrow .ok{color:#1F7A3D}.lrow .no{color:#B4381F}
+@media (prefers-color-scheme: dark){.lrow .ok{color:#6FD08C}.lrow .no{color:#FF8E73}}
+.lurl{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.lurl code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.lurl button{flex:none;min-height:40px;padding:0 16px;border-radius:999px;border:0;background:var(--foil);color:#1A1303;font:600 13px var(--body);cursor:pointer}
+@media (max-width:640px){.lrow{grid-template-columns:1fr}}
+
+footer{background:var(--black);color:rgba(255,255,255,.5);font-size:12px;padding:24px 0 calc(24px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--hair);position:relative;z-index:1}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top" aria-label="Regenerative Revival"><span class="mono" aria-hidden="true">RR</span>regenerative revival</a>
+    <ol class="steps" id="steps" aria-label="Booking steps">
+      <li class="on" data-step="1"><i>1</i><span>About you</span></li>
+      <li data-step="2"><i>2</i><span>Pick a time</span></li>
+    </ol>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <div class="ghost" aria-hidden="true">RR</div>
+    <canvas id="cells" aria-hidden="true"></canvas>
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow" style="color:var(--mist)">Regenerative Revival · Booking</p>
+        <h1 class="display">book your time<span class="script foil-text" id="withline">Two taps and it's yours.</span></h1>
+        <p class="lede" id="lede">Tell us if you're new or already a client, then pick a time.</p>
+      </div>
+      <figure class="rep" id="rep" hidden>
+        <div class="rep-pic" id="reppic"></div>
+        <figcaption class="plate"><small>You're booking with</small><b id="repname"></b><span id="reprole">Regenerative Revival</span></figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div class="sheet">
+    <div class="wrap">
+      <!-- step 1 -->
+      <div class="choices" id="choices" role="group" aria-label="Are you new or already a client?" hidden>
+        <button class="choice" type="button" data-client="new" aria-pressed="false">
+          <span class="n" aria-hidden="true">1</span><h3>I'm new here</h3>
+          <p><b>Free prescreen · 30 min.</b> Find out if you're a candidate.</p>
+          <span class="go" aria-hidden="true">→</span>
+        </button>
+        <button class="choice" type="button" data-client="existing" aria-pressed="false">
+          <span class="n" aria-hidden="true">2</span><h3>I'm already a client</h3>
+          <p><b>Follow-up.</b> Check in on your plan and your next steps.</p>
+          <span class="go" aria-hidden="true">→</span>
+        </button>
+      </div>
+
+      <!-- step 2 -->
+      <section class="book" id="book" hidden>
+        <div class="book-head">
+          <div>
+            <p class="eyebrow" id="bookeyebrow"></p>
+            <h2>pick <em>your</em> time</h2>
+          </div>
+          <p class="zone">Times are shown in <span data-zone>your time zone</span>.<br>It's <b data-time>--:--</b> for you now.</p>
+        </div>
+        <div class="frame"><div class="frame-in" id="framein"></div></div>
+        <p class="under" id="under">Calendar not showing? <a id="newtab" target="_blank" rel="noopener">Open it in a new tab</a>.</p>
+      </section>
+
+      <!-- no rep in the link -->
+      <div class="note" id="norep" hidden>
+        <h2>this link is missing a name</h2>
+        <p>Booking links are personal to each member of our team. Ask your Regenerative Revival contact to resend theirs and you'll land right on their calendar.</p>
+      </div>
+
+      <!-- team helper: add ?links to the address -->
+      <section class="links" id="links" hidden>
+        <h2>team booking links</h2>
+        <p>One link per rep. Send the first one in most cases. The other two skip the "new or existing" step.</p>
+        <div id="linklist"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Regenerative Revival</span>
+    <span>Individual results vary.</span>
+  </div>
+</footer>
+
+<script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script>
+(function(){
+  /* ============================================================
+     THE ONLY PART TO EDIT.
+     One block per rep. The word on the left (noah) is what goes in
+     their link:  .../?rep=noah
+       name      shown on the page
+       role      optional line under the name
+       photo     optional image file in this folder (leave '' for initials)
+       new       Google Calendar booking link for NEW clients (free prescreen)
+       existing  Google Calendar booking link for EXISTING clients (follow-up)
+     Leave a link as '' until you have it. The page shows a
+     "calendar is being set up" message instead of breaking.
+     ============================================================ */
+  var REPS = {
+    noah: {
+      name: 'Noah',
+      role: '',
+      photo: 'noah.webp',
+      new: 'https://calendar.google.com/calendar/appointments/schedules/AcZssZ0G9iD4GxlJCUrjjT0Wx--wXQPfabHq4gxVGpb4f-K6vHqI26AmtWxKelc_c-rdxUVQapoLl8Xl',
+      existing: ''
+    }
+    /* Copy this block for each new rep (keep the comma after the } above it):
+    ,
+    firstname: {
+      name: 'First Last',
+      role: '',
+      photo: '',
+      new: '',
+      existing: ''
+    }
+    */
+  };
+  /* ============================================================ */
+
+  var TYPES = {
+    'new':      { label: 'New client · free prescreen · 30 minutes', title: 'Free prescreen' },
+    'existing': { label: 'Existing client · follow-up', title: 'Follow-up' }
+  };
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
+  function track(name, data){ try { window.va('event', { name: name, data: data || {} }); } catch(e){} }
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  var q = new URLSearchParams(location.search);
+  var key = (q.get('rep') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  var rep = Object.prototype.hasOwnProperty.call(REPS, key) ? REPS[key] : null;
+  var first = rep ? rep.name.split(' ')[0] : '';
+
+  // local clock
+  var zone = '';
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch(e){}
+  if (zone) $$('[data-zone]').forEach(function(el){ el.textContent = zone.split('/').pop().replace(/_/g, ' ') + ' time'; });
+  function tick(){
+    var s = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    $$('[data-time]').forEach(function(el){ el.textContent = s; });
+  }
+  tick(); setInterval(tick, 15000);
+
+  // team helper
+  if (q.has('links')) {
+    var base = location.origin + location.pathname;
+    $('#links').hidden = false;
+    $('#steps').hidden = true;
+    $('#withline').textContent = 'Team links.';
+    $('#lede').textContent = 'Copy a rep\'s link and send it. This page is only reachable by adding ?links to the address.';
+    $('#linklist').innerHTML = Object.keys(REPS).map(function(k){
+      var r = REPS[k];
+      function st(t){ return '<span class="' + (r[t] ? 'ok">ready' : 'no">needs a calendar link') + '</span>'; }
+      function row(u){ return '<div class="lurl"><code>' + esc(u) + '</code><button type="button" data-copy="' + esc(u) + '">Copy</button></div>'; }
+      return '<div class="lrow"><div><b>' + esc(r.name) + '</b><small>New clients: ' + st('new') + '<br>Existing clients: ' + st('existing') + '</small></div><div>' +
+        row(base + '?rep=' + k) + row(base + '?rep=' + k + '&client=new') + row(base + '?rep=' + k + '&client=existing') + '</div></div>';
+    }).join('');
+    document.addEventListener('click', function(e){
+      var b = e.target.closest && e.target.closest('[data-copy]');
+      if (!b) return;
+      var done = function(){ b.textContent = 'Copied'; setTimeout(function(){ b.textContent = 'Copy'; }, 1400); };
+      if (navigator.clipboard) navigator.clipboard.writeText(b.getAttribute('data-copy')).then(done, function(){});
+    });
+  } else if (!rep) {
+    $('#norep').hidden = false;
+    $('#steps').hidden = true;
+    $('#withline').textContent = 'Almost there.';
+    $('#lede').textContent = 'We just need to know who you\'re booking with.';
+    track('Missing rep', { rep: key || 'none' });
+  } else {
+    // rep card
+    document.title = 'Book with ' + first + ' · Regenerative Revival';
+    $('#withline').textContent = 'with ' + first + '.';
+    $('#repname').textContent = rep.name;
+    if (rep.role) $('#reprole').textContent = rep.role;
+    var pic = $('#reppic');
+    if (rep.photo) {
+      var im = new Image(); im.alt = rep.name; im.src = rep.photo; pic.appendChild(im);
+    } else {
+      var ini = document.createElement('b');
+      ini.textContent = rep.name.split(/\s+/).map(function(w){ return w.charAt(0); }).join('').slice(0, 2);
+      pic.appendChild(ini);
+    }
+    $('#rep').hidden = false;
+    $('#choices').hidden = false;
+
+    var choices = $('#choices'), book = $('#book'), framein = $('#framein');
+    function choose(type, scroll){
+      if (!TYPES[type]) return;
+      $$('.choice').forEach(function(b){ b.setAttribute('aria-pressed', String(b.getAttribute('data-client') === type)); });
+      choices.classList.add('picked');
+      $$('#steps li').forEach(function(li){ var two = li.getAttribute('data-step') === '2'; li.className = two ? 'on' : 'done'; });
+      $('#bookeyebrow').textContent = TYPES[type].label + ' · with ' + first;
+      var url = rep[type];
+      framein.className = 'frame-in';
+      if (url) {
+        framein.innerHTML = '<p>Loading ' + esc(first) + '\'s calendar…</p>';
+        var f = document.createElement('iframe');
+        f.title = TYPES[type].title + ' with ' + rep.name;
+        f.addEventListener('load', function(){ framein.classList.add('loaded'); });
+        f.src = url + (url.indexOf('?') < 0 ? '?' : '&') + 'gv=true';
+        framein.appendChild(f);
+        $('#newtab').href = url; $('#under').hidden = false;
+      } else {
+        framein.classList.add('soon');
+        framein.innerHTML = '<h3>this calendar is being set up</h3><p>' + esc(first) + '\'s ' + (type === 'new' ? 'prescreen' : 'follow-up') + ' calendar isn\'t online yet. Reach out to ' + esc(first) + ' directly and they\'ll get you booked.</p>';
+        $('#under').hidden = true;
+      }
+      book.hidden = false;
+      try { history.replaceState(null, '', '?rep=' + key + '&client=' + type); } catch(e){}
+      if (scroll) setTimeout(function(){ book.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); }, 60);
+      track('Client type chosen', { rep: key, client: type, calendar: url ? 'shown' : 'missing' });
+    }
+    $$('.choice').forEach(function(b){ b.addEventListener('click', function(){ choose(b.getAttribute('data-client'), true); }); });
+    $('#newtab').addEventListener('click', function(){ track('Calendar opened in new tab', { rep: key }); });
+    var pre = (q.get('client') || '').toLowerCase();
+    if (TYPES[pre]) choose(pre, false);
+  }
+
+  // gold cells drifting up behind the headline
+  var hero = $('.hero'), cv = $('#cells');
+  if (!calm && cv.getContext) (function(){
+    var c = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1), cells = [], last = 0;
+    function size(){ W = hero.clientWidth; H = hero.clientHeight; cv.width = W * dpr; cv.height = H * dpr; c.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    for (var i = 0; i < 26; i++) cells.push({ x: Math.random(), y: Math.random(), r: 3 + Math.random() * Math.random() * 22, v: .012 + Math.random() * .03, d: Math.random() * 6.28, z: .3 + Math.random() * .9 });
+    function frame(t){
+      var dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
+      if (scrollY < H && !document.hidden) {
+        c.clearRect(0, 0, W, H);
+        cells.forEach(function(o){
+          o.y -= o.v * dt; if (o.y < -.08) { o.y = 1.08; o.x = Math.random(); }
+          var x = o.x * W + Math.sin(t / 2600 + o.d) * 16 * o.z, y = o.y * H;
+          c.beginPath(); c.arc(x, y, o.r, 0, 6.2832);
+          c.fillStyle = 'rgba(241,210,122,' + (.03 + .04 * o.z) + ')'; c.fill();
+          c.lineWidth = 1; c.strokeStyle = 'rgba(241,210,122,' + (.10 + .16 * o.z) + ')'; c.stroke();
+          c.beginPath(); c.arc(x + o.r * .22 * Math.cos(o.d), y + o.r * .22 * Math.sin(o.d), o.r * .3, 0, 6.2832);
+          c.fillStyle = 'rgba(255,244,194,' + (.10 + .14 * o.z) + ')'; c.fill();
+        });
+      }
+      requestAnimationFrame(frame);
+    }
+    size(); addEventListener('resize', size); addEventListener('load', size); requestAnimationFrame(frame);
+  })();
+})();
+</script>
+</body>
+</html>
