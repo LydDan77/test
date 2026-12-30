@@ -1,0 +1,41 @@
+---
+/**
+ * A PHOTOGRAPH, with its caption and credit.
+ *
+ *   <Plate photo="door" sizes="(min-width: 60rem) 40vw, 100vw">
+ *     The door to look for.
+ *   </Plate>
+ *
+ * The photographs and their descriptions live in src/data/photos.js.
+ * `ratio` crops the picture ("4 / 5"); `focus` says which part to keep ("50% 60%").
+ */
+import { Image } from 'astro:assets';
+import { photos } from '../data/photos.js';
+
+const { photo, sizes = '100vw', ratio, focus = '50% 50%', eager = false, credit = true, class: cls } = Astro.props;
+const p = photos[photo];
+if (!p) throw new Error(`<Plate photo="${photo}"> is not in src/data/photos.js`);
+const widths = [360, 560, 760, 1100, 1500, 2048].filter((w) => w <= p.src.width);
+if (!widths.length || widths[widths.length - 1] < p.src.width) widths.push(p.src.width);
+const hasCaption = Astro.slots.has('default');
+---
+
+<figure class:list={['plate', ratio && 'plate--crop', cls]}>
+  <div style={ratio ? `aspect-ratio:${ratio}` : undefined}>
+    <Image
+      src={p.src}
+      alt={p.alt}
+      widths={widths}
+      sizes={sizes}
+      loading={eager ? 'eager' : 'lazy'}
+      fetchpriority={eager ? 'high' : undefined}
+      style={ratio ? `object-position:${focus}` : undefined}
+    />
+  </div>
+  {(hasCaption || (credit && p.credit)) && (
+    <figcaption>
+      <slot />
+      {credit && p.credit && <span class="credit">Photograph: {p.credit}</span>}
+    </figcaption>
+  )}
+</figure>

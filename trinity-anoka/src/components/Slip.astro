@@ -1,0 +1,57 @@
+---
+/**
+ * THE EMAIL SIGN-UP
+ * Drawn as the tear-off slip at the bottom of a printed bulletin.
+ *
+ * Connect it by pasting the form address from the email service into
+ * `forms.newsletter` in src/data/site.js. Until then it runs in demo mode.
+ * `id` keeps the field names unique when the slip appears on more than one page.
+ */
+import Tbc from './Tbc.astro';
+import { site } from '../data/site.js';
+import { DRAFT } from '../data/draft.js';
+const { id = 'news' } = Astro.props;
+const action = site.forms.newsletter;
+---
+
+<div class="slip">
+  <svg class="slip__scissors" viewBox="0 0 40 26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7">
+    <circle cx="8" cy="6.5" r="4.6" /><circle cx="8" cy="19.5" r="4.6" />
+    <path d="M12 9l24 11.5M12 17L36 5.500" />
+  </svg>
+  <div class="sheet-grid">
+    <div class="c-1-5 stack">
+      <h2 class="head">Trinity, by email.</h2>
+      <p>One short letter a week: what Sunday holds, what is happening in the park, and who could use a hand. <Tbc id="newsletter">We call it {site.newsletterName}.</Tbc></p>
+    </div>
+    <div class="c-7-6">
+      <form class="form" data-form="newsletter" action={action || undefined} method="post">
+        <div class="form__row form__row--2">
+          <div class="field">
+            <label for={`${id}-first`}>First name</label>
+            <input id={`${id}-first`} name="first" type="text" autocomplete="given-name" required />
+          </div>
+          <div class="field">
+            <label for={`${id}-email`}>Email address</label>
+            <input id={`${id}-email`} name="email" type="email" autocomplete="email" inputmode="email" required />
+          </div>
+        </div>
+        <p class="hp" aria-hidden="true">
+          <label for={`${id}-company`}>Leave this empty</label>
+          <input id={`${id}-company`} name="company" type="text" tabindex="-1" autocomplete="off" />
+        </p>
+        <div class="btns">
+          <button class="btn" type="submit">Put me on the list</button>
+          <p class="form__fine">One email a week. Every one has a way to stop.</p>
+        </div>
+        {DRAFT && !action && (
+          <p class="form__demo">Draft note: this slip is not connected to an email service yet, so nothing is sent. Try it to see what a visitor will see.</p>
+        )}
+      </form>
+      <div class="form__done" data-form-done="newsletter" hidden>
+        <h3>You are on the list<span data-form-name></span>.</h3>
+        <p>The first letter will tell you what to expect on a Sunday, in case you would like to come and say hello.</p>
+      </div>
+    </div>
+  </div>
+</div>

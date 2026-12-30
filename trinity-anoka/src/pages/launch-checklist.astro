@@ -1,0 +1,146 @@
+---
+/**
+ * LAUNCH CHECKLIST
+ * For Trinity's leaders, not for visitors: hidden from search engines and from
+ * the menu. The questions come from src/data/questions.js, so answering one
+ * there (and deleting it) takes it off this page as well.
+ */
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import { site } from '../data/site.js';
+import { questions, questionCount } from '../data/questions.js';
+import { redirects } from '../data/redirects.js';
+
+const groups = {};
+for (const [id, q] of Object.entries(questions)) (groups[q.area] ||= []).push({ id, ...q });
+
+const switches = [
+  { id: 'email', title: 'Connect the email sign-up', done: !!site.forms.newsletter, how: 'Choose the email service, make the list, and paste its form address into “forms.newsletter” in the facts file. The slip at the bottom of the front page and the calendar starts working at once.' },
+  { id: 'forms', title: 'Connect the contact and visitor forms', done: !!(site.forms.contact && site.forms.visit), how: 'Paste the form addresses into “forms.contact” and “forms.visit”. Messages should land in the church inbox, not in anyone’s personal one.' },
+  { id: 'post', title: 'Add the mailing address', done: !!site.mailingAddress, how: 'One line, “mailingAddress”. It fills in on the Give and Contact pages.' },
+  { id: 'giving', title: 'Add online giving', done: !!site.giving.onlineUrl, how: 'Once a service is chosen, paste its link into “giving.onlineUrl”. The button on the Give page appears by itself.' },
+  { id: 'venmo', title: 'Add the Venmo link', done: !!site.giving.venmoUrl, how: 'Paste the church’s Venmo link into “giving.venmoUrl”.' },
+  { id: 'youtube', title: 'Add the YouTube channel id', done: !!site.social.youtubeChannelId, how: 'The old site points at two different channels. With the right id in “social.youtubeChannelId”, the Worship page can show the live service in place.' },
+  { id: 'photos', title: 'Check the photographs', done: false, how: 'Every picture here came from the old website or the diocese. Each person shown needs to have said yes, and bigger originals of Sunday worship would look better still.' },
+  { id: 'logo', title: 'Decide about the drawing', done: false, how: 'The pen drawing at the top was traced from the small logo on the old site. It looks like the entrance of the building Trinity has left. If so, keep it as a piece of history, or have the Senior Center door drawn in the same hand.' },
+  { id: 'domain', title: 'Point trinityanoka.org at the new site', done: false, how: 'A ten-minute change wherever the domain is registered. The old addresses at the bottom of this page then forward to the new pages automatically.' },
+  { id: 'google', title: 'Update the Google Business Profile', done: false, how: 'Change the address to the Senior Center, check the hours and phone number, and add the website. This is what stops Google Maps sending people to the old building.' },
+  { id: 'calendar', title: 'Tidy the Google Calendar', done: false, how: 'It still says “Vestry” and gives 1415 6th Avenue for Morning Prayer. The Calendar page shows it as it is.' },
+  { id: 'draft', title: 'Turn off draft mode', done: false, how: 'Change DRAFT to false in src/data/draft.js. The yellow Draft notes button and the demo notes on the forms disappear, and search engines are invited in.' },
+  { id: 'search', title: 'Tell Google about the new site', done: false, how: 'Add the site to Google Search Console and submit the sitemap, which the site already produces.' },
+];
+
+const fixes = [
+  ['People could not tell where Trinity meets', 'The address is in the top line and the foot of every page, on the “This Sunday” leaflet, in the photograph of the door, and on a map of the block that shows the old building and the new one. The front page headline is about exactly this.'],
+  ['A newcomer had no next step', 'A first-Sunday guide written around the questions people really ask, a “tell us you are coming” form, a contact form that takes prayer requests, and an email sign-up on the front page.'],
+  ['Google Sites was holding the site back', 'This is a hand-built site that the church owns outright. It is a folder of ordinary files that any web host can serve, several of them for free, and the front page is about half a megabyte on a phone.'],
+  ['Search engines had little to read', 'Every page has one headline, a written description and described photographs, plus the structured details Google uses to show an address and service time in search and Maps.'],
+  ['Giving began with Venmo instructions', 'A Give page that starts with the simplest ways, keeps Venmo as one choice among them, and has a place ready for a proper online giving service.'],
+  ['A personal email address was published', 'Only the church address appears. The forms mean nobody’s own inbox has to be public.'],
+  ['The embedded calendar was the only source of dates', 'The site names this Sunday and lists the coming holy days by itself, in words Google and screen readers can read. The Google Calendar is still there for everything else.'],
+  ['Old information lingered', 'Announcements expire on a date you set. Past dates remove themselves. The season, the Sunday and the forecast update without anyone touching the site.'],
+];
+---
+
+<Base title="Launch checklist" noindex description="Internal working page.">
+  <PageHead>
+    <Fragment slot="title">Before this goes live.</Fragment>
+    <Fragment slot="lede">
+      This page is for Trinity’s leaders, not for visitors. It is left out of the menu and hidden from search engines. It lists every question that still needs an answer and every switch that still needs turning on.
+    </Fragment>
+    <Fragment slot="actions">
+      <button class="btn" type="button" data-print>Print this page</button>
+      <a class="btn btn--line" href="/?review">See the questions in place</a>
+    </Fragment>
+  </PageHead>
+
+  <section class="sec sec--ruled" aria-labelledby="check-questions">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4 stick stack">
+          <h2 class="head" id="check-questions">{questionCount} questions for Fr. Dave and the Church Council.</h2>
+          <p>Nearly everything on the site comes from Trinity’s own website and calendar and the diocese’s two articles. These are the things those did not settle.</p>
+          <p class="rubric">Press “Draft notes” at the bottom of any page to see each one highlighted where it appears. Ticks are remembered on this device.</p>
+        </div>
+        <div class="c-6-7 stack-lg">
+          {Object.entries(groups).map(([area, list]) => (
+            <section>
+              <h3 class="subhead" style="margin-bottom:0.7rem">{area}</h3>
+              <ul class="checks" role="list">
+                {list.map((q) => (
+                  <li>
+                    <label>
+                      <input type="checkbox" data-check={`q-${q.id}`} />
+                      <span>{q.q}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="check-switches">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4 stick stack">
+          <h2 class="head" id="check-switches">{switches.length} things to turn on.</h2>
+          <p>Most are one line in one file, src/data/site.js, which is written in plain English.</p>
+        </div>
+        <ul class="checks c-6-7" role="list">
+          {switches.map((s) => (
+            <li>
+              <label>
+                <input type="checkbox" data-check={`s-${s.id}`} checked={s.done} />
+                <span>{s.title}</span>
+                <small>{s.how}</small>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="check-fixes">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4 stick stack">
+          <h2 class="head" id="check-fixes">What was wrong with the old site.</h2>
+          <p>And what this one does about each.</p>
+        </div>
+        <dl class="c-6-7">
+          {fixes.map(([was, now]) => (
+            <div class="pair">
+              <dt>{was}</dt>
+              <dd>{now}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="check-old">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4 stack">
+          <h2 class="head" id="check-old">Old addresses that forward.</h2>
+          <p>Anyone with an old bookmark, and every old Google result, lands on the right new page.</p>
+        </div>
+        <ul class="forwards c-6-7" role="list">
+          {Object.entries(redirects).map(([from, to]) => (
+            <li><code>{from}</code> goes to <a href={to}>{to}</a></li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  </section>
+</Base>

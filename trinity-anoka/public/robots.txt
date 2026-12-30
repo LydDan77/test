@@ -1,0 +1,6 @@
+# Trinity Episcopal Church, Anoka
+User-agent: *
+Allow: /
+Disallow: /launch-checklist/
+
+Sitemap: https://www.trinityanoka.org/sitemap-index.xml

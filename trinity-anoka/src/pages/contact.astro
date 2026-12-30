@@ -1,0 +1,148 @@
+---
+/**
+ * CONTACT
+ * One form for everything, with a "what is this about?" choice so the message
+ * reaches the right person. Links elsewhere on the site can pre-select a
+ * subject: /contact/?about=prayer, ?about=visit, ?about=vicar, ?about=baptism,
+ * ?about=volunteer, ?about=giving.
+ *
+ * To connect it, paste the form address into `forms.contact` in src/data/site.js.
+ */
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import PlatMap from '../components/PlatMap.astro';
+import Tbc from '../components/Tbc.astro';
+import { site, fullAddress, directionsUrl } from '../data/site.js';
+import { DRAFT } from '../data/draft.js';
+
+const action = site.forms.contact;
+const topics = [
+  { value: 'A question', about: 'question', help: 'Ask anything. If we do not know, we will find out.' },
+  { value: 'I am planning a visit', about: 'visit', help: 'Tell us which Sunday and whether anyone is coming with you, and someone will look out for you.' },
+  { value: 'A prayer request', about: 'prayer', help: 'Say as much or as little as you like. Tell us whether we may share it with the prayer chain, or whether it is for the priests alone.' },
+  { value: 'I would like to talk with a priest', about: 'vicar', help: 'One of our priests will get back to you. Say whether you would like a call or an email, and the best time.' },
+  { value: 'A baptism, wedding or funeral', about: 'baptism', help: 'Tell us what you are hoping for and roughly when. If someone has just died, please telephone as well.' },
+  { value: 'Volunteering or giving', about: 'volunteer giving', help: 'Tell us what you would like to do, or what you need to know about a gift.' },
+];
+---
+
+<Base
+  title="Contact"
+  description="Contact Trinity Episcopal Church in Anoka, Minnesota: write to us, call (763) 421-1196, or ask for prayer. Sunday worship is at the Anoka Senior Center, 1500 6th Avenue."
+>
+  <PageHead>
+    <Fragment slot="title">Write, call, or ask for prayer.</Fragment>
+    <Fragment slot="lede">
+      Trinity has no front office. Messages are read on Wednesday mornings, so that is when you can expect to hear back.
+    </Fragment>
+  </PageHead>
+
+  <section class="sec sec--ruled" aria-labelledby="contact-form">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-5 stack-lg">
+          <h2 class="head" id="contact-details">The particulars.</h2>
+          <dl class="facts">
+            <div>
+              <dt>Sunday</dt>
+              <dd>Holy Eucharist at 10:00 am</dd>
+            </div>
+            <div>
+              <dt>Where</dt>
+              <dd>{site.venue.name}<br />{fullAddress}<br /><a href={directionsUrl} target="_blank" rel="noopener">Get directions</a></dd>
+            </div>
+            <div>
+              <dt>Telephone</dt>
+              <dd><Tbc id="phone"><a href={site.phone.href}>{site.phone.display}</a></Tbc></dd>
+            </div>
+            <div>
+              <dt>Email</dt>
+              <dd><a href={`mailto:${site.email}`}>{site.email}</a></dd>
+            </div>
+            <div>
+              <dt>By mail</dt>
+              <dd>{site.mailingAddress || <Tbc id="mailing-address">New mailing address to come. Please do not send mail to 1415 6th Avenue.</Tbc>}</dd>
+            </div>
+            <div>
+              <dt>Elsewhere</dt>
+              <dd><a href={site.social.youtube} target="_blank" rel="noopener">YouTube</a>, <a href={site.social.facebook} target="_blank" rel="noopener">Facebook</a></dd>
+            </div>
+          </dl>
+          <p class="rubric"><Tbc id="phone">If someone is dying or has died, do not wait for Wednesday. Telephone, and say so in the message.</Tbc></p>
+        </div>
+
+        <div class="c-7-6">
+          <h2 class="head" id="contact-form" style="margin-bottom:clamp(1.3rem,2.6vw,2rem)">Send a message.</h2>
+          <form class="form" data-form="contact" action={action || undefined} method="post">
+            <fieldset>
+              <legend>What is this about?</legend>
+              <div class="choices">
+                {topics.map((t, i) => (
+                  <label class="choice">
+                    <input type="radio" name="topic" value={t.value} data-about={t.about} required={i === 0} />
+                    <span>{t.value}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <p class="form__help" data-topic-help aria-live="polite">
+              {topics.map((t) => <span data-topic={t.value} hidden>{t.help}</span>)}
+            </p>
+            <div class="form__row form__row--2">
+              <div class="field">
+                <label for="contact-name">Your name</label>
+                <input id="contact-name" name="name" type="text" autocomplete="name" required />
+              </div>
+              <div class="field">
+                <label for="contact-email">Email address</label>
+                <input id="contact-email" name="email" type="email" autocomplete="email" inputmode="email" required />
+              </div>
+            </div>
+            <div class="field">
+              <label for="contact-phone">Telephone <span class="hint">Only if you would like a call back.</span></label>
+              <input id="contact-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" />
+            </div>
+            <div class="field">
+              <label for="contact-message">Your message</label>
+              <textarea id="contact-message" name="message" rows="6" required></textarea>
+            </div>
+            <p class="hp" aria-hidden="true">
+              <label for="contact-company">Leave this empty</label>
+              <input id="contact-company" name="company" type="text" tabindex="-1" autocomplete="off" />
+            </p>
+            <div class="btns">
+              <button class="btn" type="submit">Send it</button>
+              <p class="form__fine"><Tbc id="prayer">Prayer requests are shared with the prayer chain only if you say we may.</Tbc></p>
+            </div>
+            {DRAFT && !action && (
+              <p class="form__demo">Draft note: this form is not connected yet, so nothing is sent. Try it to see what a visitor will see.</p>
+            )}
+          </form>
+          <div class="form__done" data-form-done="contact" hidden>
+            <h3>Thank you<span data-form-name></span>.</h3>
+            <p>Your message is with the church. Email is read on Wednesday mornings, and someone will answer you after that. If it cannot wait, please telephone {site.phone.display}.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="contact-find">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4 stack">
+          <h2 class="head" id="contact-find">Or come and find us.</h2>
+          <p>Sundays at ten, in the low tan building at the edge of George Green Park. The red building on the map.</p>
+          <p><a class="btn" href="/plan-your-visit/">What a first Sunday is like</a></p>
+        </div>
+        <div class="c-6-7">
+          <PlatMap id="contact-plat">
+            Drawn to scale. Sixth Avenue ends at South Street. <Tbc id="old-lot">The dashed outline is the corner we left.</Tbc> Map data © OpenStreetMap contributors.
+          </PlatMap>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

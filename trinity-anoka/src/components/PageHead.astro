@@ -1,0 +1,22 @@
+---
+/**
+ * The top of every page except the home page: a title, and a sentence or two.
+ *   <PageHead>
+ *     <Fragment slot="title">A first Sunday</Fragment>
+ *     <Fragment slot="lede">One or two sentences.</Fragment>
+ *   </PageHead>
+ * An optional `aside` slot sits to the right of the words on wide screens.
+ */
+const hasAside = Astro.slots.has('aside');
+---
+
+<section class="sec sec--tight pagehead">
+  <div class="wrap sheet-grid">
+    <div class:list={[hasAside ? 'c-1-7 pagehead__words' : 'c-1-8', 'stack-lg']}>
+      <h1 class="title"><slot name="title" /></h1>
+      {Astro.slots.has('lede') && <p class="lede versal"><slot name="lede" /></p>}
+      {Astro.slots.has('actions') && <div class="btns"><slot name="actions" /></div>}
+    </div>
+    {hasAside && <div class="c-9-4 pagehead__aside"><slot name="aside" /></div>}
+  </div>
+</section>

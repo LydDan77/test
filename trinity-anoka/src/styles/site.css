@@ -1,0 +1,701 @@
+/*
+  TRINITY EPISCOPAL CHURCH, ANOKA
+  The whole look of the site, in one file.
+
+  The idea: this is the next issue of the parish bulletin. White paper, black
+  ink, and one red, used the way a prayer book uses it: for the instructions
+  (the "rubrics") and for the days that matter. The only other color is the
+  ribbon, which changes with the church year.
+
+  The type is Sorts Mill Goudy, a revival of an American face from 1915, close
+  kin to the lettering under the drawing in Trinity's logo. There is no
+  bold. Emphasis is made the old way: size, small capitals, italics and red.
+  Small practical text (labels, captions, forms) is in Atkinson Hyperlegible,
+  drawn by the Braille Institute for readers with low vision.
+
+  Contents
+   1. Type files          7. Leaflet and ribbon    13. Forms and the slip
+   2. Colors and sizes    8. Plates (photographs)  14. People
+   3. The page            9. Order, dialogue, rows 15. Colophon (footer)
+   4. Words              10. The red spread        16. Draft tools
+   5. Dateline, masthead 11. The map               17. Launch checklist
+   6. Buttons and links  12. Kalendar and week     18. Print
+*/
+
+/* ---------- 1. Type files ---------- */
+@font-face {
+  font-family: 'Sorts Mill Goudy';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/sorts-mill-goudy-regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Sorts Mill Goudy';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/sorts-mill-goudy-italic.woff2') format('woff2');
+}
+/* Shown for a moment while the real face loads; sized so the page barely moves. */
+@font-face {
+  font-family: 'Goudy Stand-in';
+  src: local('Georgia');
+  size-adjust: 88%;
+}
+/* Atkinson's zero has a slash through it, which reads oddly in "10:00 am",
+   so the ten numerals come from Figtree. */
+@font-face {
+  font-family: 'Atkinson';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('../assets/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0-2F, U+3A-10FFFF;
+}
+@font-face {
+  font-family: 'Atkinson';
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('../assets/fonts/atkinson-hyperlegible-next-latin-wght-italic.woff2') format('woff2');
+  unicode-range: U+0-2F, U+3A-10FFFF;
+}
+@font-face {
+  font-family: 'Atkinson';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('../assets/fonts/figtree-digits-normal.woff2') format('woff2');
+  unicode-range: U+30-39;
+}
+@font-face {
+  font-family: 'Atkinson';
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('../assets/fonts/figtree-digits-italic.woff2') format('woff2');
+  unicode-range: U+30-39;
+}
+
+/* ---------- 2. Colors and sizes ---------- */
+:root {
+  --paper: #fff;
+  --ink: #17140f;
+  --ink-2: #4a443b;
+  --ink-3: #6a6257;
+  --hair: #d6d0c4;
+  --tint: #f4f1ea;
+  --red: #b3141c;
+  --red-deep: #8d0e15;
+
+  /* the ribbon: white-and-gold seasons by default */
+  --season: #b98a1c;
+
+  --serif: 'Sorts Mill Goudy', 'Goudy Stand-in', 'Goudy Old Style', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --sans: 'Atkinson', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  --body: clamp(1.25rem, 1.17rem + 0.34vw, 1.4375rem);
+  --lede: clamp(1.45rem, 1.2rem + 1.05vw, 2.05rem);
+  --h3: clamp(1.55rem, 1.36rem + 0.8vw, 2.05rem);
+  --h2: clamp(2.3rem, 1.5rem + 3.3vw, 4.4rem);
+  --title: clamp(3rem, 1.3rem + 7vw, 7.25rem);
+  --statement: clamp(3.3rem, 1rem + 9.4vw, 8.5rem);
+
+  --wrap: 82rem;
+  --gutter: clamp(1.25rem, 4.6vw, 4rem);
+  --gap: clamp(1.25rem, 2.6vw, 2.75rem);
+  --section: clamp(3.5rem, 7.5vw, 7.5rem);
+  --measure: 34em;
+}
+:root[data-color='blue'] { --season: #2a4c9c; }
+:root[data-color='green'] { --season: #2f6b4f; }
+:root[data-color='purple'] { --season: #5b3f87; }
+:root[data-color='red'] { --season: #b3141c; }
+
+/* ---------- 3. The page ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html {
+  font-size: calc(100% * var(--text-scale, 1));
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: var(--body);
+  line-height: 1.46;
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-wrap: break-word;
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+[hidden] { display: none !important; }
+img, svg { max-width: 100%; }
+img { height: auto; }
+::selection { background: var(--red); color: #fff; }
+:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+.on-red :focus-visible, .colophon :focus-visible { outline-color: #fff; }
+
+.wrap { width: min(100% - 2 * var(--gutter), var(--wrap)); margin-inline: auto; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.skip {
+  position: absolute; left: 1rem; top: -6rem; z-index: 100;
+  background: var(--ink); color: #fff; padding: 0.8rem 1.1rem; font: 600 1rem var(--sans);
+}
+.skip:focus { top: 1rem; }
+
+/* A section, and the rules between sections. The thick-and-thin "Oxford rule"
+   is the one on the cover of the 1933 anniversary bulletin. */
+.sec { padding-block: var(--section); }
+.sec--tight { padding-block: calc(var(--section) * 0.62); }
+.sec--flush { padding-top: 0; }
+.oxford { height: 8px; border: 0; margin: 0; border-top: 4px solid var(--ink); border-bottom: 1px solid var(--ink); }
+.hair { height: 0; border: 0; margin: 0; border-top: 1px solid var(--ink); }
+.sec > .wrap > .oxford:first-child, .sec > .wrap > .hair:first-child { margin-bottom: clamp(2rem, 4.5vw, 4rem); }
+.sec--ruled { padding-top: 0; }
+
+/* The twelve-column sheet. Below 60rem everything is one column. */
+.sheet-grid { display: grid; gap: var(--gap); }
+@media (min-width: 60rem) {
+  .sheet-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); row-gap: 0; }
+  .c-1-4 { grid-column: 1 / span 4; } .c-1-5 { grid-column: 1 / span 5; } .c-1-6 { grid-column: 1 / span 6; }
+  .c-1-7 { grid-column: 1 / span 7; } .c-1-8 { grid-column: 1 / span 8; }
+  .c-5-8 { grid-column: 5 / span 8; } .c-6-7 { grid-column: 6 / span 7; } .c-7-6 { grid-column: 7 / span 6; }
+  .c-8-5 { grid-column: 8 / span 5; } .c-9-4 { grid-column: 9 / span 4; } .c-2-10 { grid-column: 2 / span 10; }
+  .c-4-9 { grid-column: 4 / span 9; } .c-1-3 { grid-column: 1 / span 3; }
+  .stick { position: sticky; top: 5.5rem; align-self: start; }
+}
+.stack > * + * { margin-top: 1.05em; }
+.stack-lg > * + * { margin-top: clamp(1.6rem, 3vw, 2.6rem); }
+
+/* ---------- 4. Words ---------- */
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure, blockquote { margin: 0; }
+h1, h2, h3, h4 { font-weight: 400; text-wrap: balance; }
+p, li, dd { text-wrap: pretty; }
+b, strong { font-weight: 400; font-variant-caps: all-small-caps; letter-spacing: 0.06em; }
+em, i, cite { font-style: italic; }
+
+/* Browsers drop the fi and fl ligatures as soon as letters are tracked, and this
+   face needs them, so headlines are tightened between words, not letters. */
+.statement {
+  font-size: var(--statement); line-height: 0.88; word-spacing: -0.06em;
+  text-wrap: balance;
+}
+.title { font-size: var(--title); line-height: 0.93; word-spacing: -0.05em; }
+.head { font-size: var(--h2); line-height: 0.98; word-spacing: -0.04em; }
+.subhead { font-size: var(--h3); line-height: 1.1; }
+.lede { font-size: var(--lede); line-height: 1.26; }
+.prose { max-width: var(--measure); }
+.prose > * + * { margin-top: 0.95em; }
+.small { font-size: 0.86em; }
+.muted { color: var(--ink-2); }
+
+/* Small capitals: the bulletin's way of labelling things. */
+.sc { font-variant-caps: all-small-caps; letter-spacing: 0.09em; font-style: normal; }
+.label { font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.08em; line-height: 1.2; }
+.label--red { color: var(--red); }
+
+/* A rubric is an instruction printed in red. Ours are the practical, human asides. */
+.rubric { color: var(--red); font-style: italic; }
+.rubric::before { content: '\00B6'; font-style: normal; margin-right: 0.36em; }
+.rubric--plain::before { content: none; }
+.rubric a { text-decoration-color: currentColor; }
+.on-red .rubric { color: #fff; }
+
+/* The big red first letter. */
+.versal::first-letter {
+  float: left; font-size: 4.55em; line-height: 0.76; padding: 0.075em 0.085em 0 0;
+  color: var(--red); font-style: normal;
+}
+@supports (initial-letter: 3) or (-webkit-initial-letter: 3) {
+  .versal::first-letter {
+    float: none; font-size: inherit; line-height: inherit; padding: 0 0.09em 0 0;
+    -webkit-initial-letter: 3; initial-letter: 3;
+  }
+}
+
+.quote { font-size: var(--lede); line-height: 1.22; font-style: italic; }
+.quote::before { content: '\201C'; margin-left: -0.42em; }
+.quote::after { content: '\201D'; }
+.quote + .by, .by { display: block; margin-top: 0.7em; font: 500 0.95rem/1.35 var(--sans); font-style: normal; }
+.by b { font: inherit; font-weight: 700; letter-spacing: 0; }
+
+.fine { font: 400 0.92rem/1.5 var(--sans); color: var(--ink-2); }
+.fine strong, .fine b { font: inherit; font-weight: 700; letter-spacing: 0; }
+
+/* ---------- 5. Dateline, masthead, menu ---------- */
+.notice { background: var(--red); color: #fff; text-align: center; padding: 0.7rem var(--gutter); font-size: 1.1rem; }
+.notice a { text-decoration-color: #fff; }
+
+.dateline { border-bottom: 1px solid var(--ink); font: 500 0.875rem/1.2 var(--sans); }
+.dateline .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.6rem; }
+.dateline__day { display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
+.dateline__day span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab { flex: none; width: 0.6rem; height: 1.2rem; background: var(--season); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); }
+.dateline__when { display: none; text-decoration: none; }
+.dateline__when:hover { color: var(--red); }
+.textsize { font: inherit; color: inherit; background: none; border: 0; padding: 0.6rem 0; cursor: pointer; white-space: nowrap; }
+.textsize b { font: 700 1rem var(--sans); letter-spacing: 0; font-variant-caps: normal; }
+.textsize:hover { color: var(--red); }
+
+.mast { position: sticky; top: 0; z-index: 30; background: var(--paper); border-bottom: 1px solid var(--ink); }
+.mast__in { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.6rem; min-height: 4.2rem; }
+.mast__brand { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 0.55rem; min-width: 0; text-decoration: none; color: inherit; }
+.mast__mark { grid-row: 1 / span 2; height: clamp(2.1rem, 9.5vw, 3.1rem); width: auto; max-width: none; aspect-ratio: 232 / 196; display: block; }
+.mast__name { font-size: clamp(0.78rem, 3.9vw, 1.22rem); line-height: 1; font-variant-caps: small-caps; letter-spacing: 0.035em; align-self: end; white-space: nowrap; }
+.mast__line { font-style: italic; font-size: 0.98rem; line-height: 1.15; align-self: start; margin-top: 0.14rem; color: var(--ink-2); }
+.mast__line span { display: none; }
+.menu-btn {
+  font: 400 1.15rem/1 var(--serif); font-variant-caps: all-small-caps; letter-spacing: 0.1em;
+  color: var(--ink); background: none; border: 1px solid var(--ink); padding: 0.62rem 0.85rem 0.7rem; cursor: pointer;
+}
+.menu-btn[aria-expanded='true'] { background: var(--ink); color: #fff; }
+.nav { display: none; }
+
+.sheet {
+  position: fixed; inset: 0; z-index: 25; background: var(--paper); overflow-y: auto;
+  padding: calc(4.4rem + 1.5rem) var(--gutter) 2.5rem;
+}
+.sheet__list { list-style: none; padding: 0; margin: 0; border-top: 4px solid var(--ink); }
+.sheet__list li { border-bottom: 1px solid var(--ink); }
+.sheet__list a { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.72rem 0 0.8rem; text-decoration: none; }
+.sheet__list a b { font-variant-caps: normal; letter-spacing: 0; font-size: 1.85rem; line-height: 1.05; }
+.sheet__list a i { flex: 1; border-bottom: 2px dotted var(--ink-3); transform: translateY(-0.28em); min-width: 1rem; }
+.sheet__list a span { font-style: italic; font-size: 1.02rem; color: var(--ink-2); text-align: right; }
+.sheet__list a[aria-current='page'] b { color: var(--red); }
+.sheet__foot { margin-top: 1.6rem; }
+.sheet__foot .btn { width: 100%; }
+.sheet__foot p { margin-top: 0.9rem; font-style: italic; }
+body.menu-open { overflow: hidden; }
+
+@media (min-width: 66rem) {
+  .dateline__when { display: block; }
+  .mast { position: static; border-bottom: 0; text-align: center; padding: 1.5rem 0 1.25rem; }
+  .mast__in { display: block; min-height: 0; }
+  .mast__brand { display: inline-grid; grid-template-columns: auto; justify-items: center; }
+  .mast__mark { grid-row: auto; height: 5.2rem; }
+  .mast__name { font-size: 2.05rem; margin-top: 0.55rem; letter-spacing: 0.045em; }
+  .mast__line { font-size: 1.16rem; margin-top: 0.4rem; color: var(--ink); }
+  .mast__line span { display: inline; }
+  .mast--home { padding: 1.7rem 0 1.4rem; }
+  .mast--home .mast__mark { height: 6.6rem; }
+  .mast--home .mast__name { font-size: 2.6rem; margin-top: 0.62rem; }
+  .mast--home .mast__line { font-size: 1.24rem; }
+  .menu-btn, .sheet { display: none !important; }
+  .nav {
+    display: block; position: sticky; top: 0; z-index: 30; background: var(--paper);
+    border-top: 4px solid var(--ink); border-bottom: 1px solid var(--ink);
+  }
+  .nav::before { content: ''; display: block; margin-top: 3px; border-top: 1px solid var(--ink); }
+  .nav__list { display: flex; justify-content: center; gap: clamp(1.3rem, 2.7vw, 3rem); list-style: none; margin: 0 auto; padding: 0; }
+  .nav a {
+    display: block; padding: 0.6rem 0.1rem 0.72rem; text-decoration: none;
+    font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.22rem; line-height: 1.1;
+  }
+  .nav a:hover { color: var(--red); }
+  .nav a[aria-current='page'] { color: var(--red); box-shadow: inset 0 -3px 0 var(--red); }
+}
+
+/* ---------- 6. Buttons and links ---------- */
+a { color: inherit; text-decoration: underline; text-decoration-thickness: 0.055em; text-underline-offset: 0.17em; text-decoration-color: var(--red); }
+a:hover { color: var(--red); }
+.on-red a, .colophon a { text-decoration-color: currentColor; }
+.on-red a:hover, .colophon a:hover { color: #fff; text-decoration-thickness: 0.12em; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.55em;
+  font: 400 1.28rem/1.05 var(--serif); letter-spacing: 0.005em; text-align: center; text-decoration: none;
+  color: #fff; background: var(--ink); border: 2px solid var(--ink); border-radius: 0;
+  padding: 0.86rem 1.45rem 0.98rem; min-height: 3.3rem; cursor: pointer;
+}
+.btn:hover { background: var(--red); border-color: var(--red); color: #fff; }
+.btn--line { background: transparent; color: var(--ink); }
+.btn--line:hover { background: var(--ink); border-color: var(--ink); color: #fff; }
+.btn--white { background: #fff; color: var(--ink); border-color: #fff; }
+.btn--white:hover { background: var(--ink); border-color: var(--ink); color: #fff; }
+.btn--ghost { background: transparent; color: #fff; border-color: #fff; }
+.btn--ghost:hover { background: #fff; border-color: #fff; color: var(--ink); }
+.btn--sm { font-size: 1.12rem; padding: 0.6rem 1rem 0.7rem; min-height: 2.75rem; }
+.btn[disabled] { opacity: 0.55; cursor: progress; }
+.btns { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
+.linkish { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-thickness: 0.055em; text-underline-offset: 0.17em; text-decoration-color: var(--red); }
+.linkish:hover { color: var(--red); }
+.more { font-size: 1.16em; }
+
+/* ---------- 7. Leaflet and ribbon ---------- */
+/* "This Sunday", set like the cover of a service leaflet: a thick-and-thin
+   frame, and a ribbon in the color of the season. */
+.leaflet {
+  position: relative; background: var(--paper); text-align: center;
+  border: 3px solid var(--ink); box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--ink);
+  padding: clamp(1.9rem, 4vw, 2.6rem) clamp(1.3rem, 3vw, 2.2rem) clamp(1.6rem, 3vw, 2.1rem);
+}
+.ribbon {
+  position: absolute; top: -0.6rem; right: clamp(1.3rem, 3vw, 2rem); width: 1.55rem; height: 3.5rem;
+  background: var(--sunday-color, var(--season));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 0.72rem), 0 100%);
+}
+.leaflet__when { font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.04rem; line-height: 1.2; color: var(--red); padding-inline: 1.9rem; }
+@media (min-width: 30rem) {
+  .leaflet__when { letter-spacing: 0.13em; font-size: 1.14rem; padding-inline: 2.2rem; }
+  .ribbon { height: 4.6rem; }
+}
+.nb { white-space: nowrap; }
+.leaflet__title { font-size: clamp(1.9rem, 1.5rem + 1.5vw, 2.65rem); line-height: 1.02; word-spacing: -0.03em; margin-top: 0.55rem; text-wrap: balance; }
+.leaflet__rule { width: 3.2rem; height: 0; border: 0; border-top: 1px solid var(--ink); margin: 1rem auto; }
+.leaflet__what { font-size: 1.22rem; line-height: 1.3; }
+.leaflet__what b { display: block; font-variant-caps: normal; letter-spacing: 0; font-size: 1.12em; }
+.leaflet__sky { margin-top: 0.75rem; font-size: 1.1rem; line-height: 1.3; }
+.leaflet__do { margin-top: 1.15rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
+
+/* ---------- 8. Plates (photographs) ---------- */
+.plate { position: relative; }
+.plate img { display: block; width: 100%; height: auto; background: var(--tint); }
+.plate--crop img { height: 100%; object-fit: cover; }
+.plate figcaption { margin-top: 0.6rem; font-size: 1.04rem; line-height: 1.32; font-style: italic; max-width: 34em; }
+.plate figcaption b { font-style: normal; }
+.credit { display: block; margin-top: 0.3rem; font: 400 0.78rem/1.3 var(--sans); font-style: normal; color: var(--ink-3); letter-spacing: 0.01em; }
+.on-red .credit { color: #fff; opacity: 0.9; }
+.plate--paper img { background: none; mix-blend-mode: multiply; }
+
+/* ---------- 9. Order, dialogue, rows ---------- */
+/* An order of service: what happens, when, with the rubrics in red. */
+.order { list-style: none; padding: 0; border-top: 1px solid var(--ink); }
+.order > li { display: grid; gap: 0.3rem 1.5rem; padding: 1.15rem 0 1.3rem; border-bottom: 1px solid var(--ink); }
+.order__when { font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.14em; line-height: 1.25; color: var(--red); }
+.order__what > * + * { margin-top: 0.55em; }
+.order__what h3 { font-size: var(--h3); line-height: 1.08; }
+@media (min-width: 44rem) {
+  .order > li { grid-template-columns: 10.5rem 1fr; padding: 1.45rem 0 1.6rem; }
+  .order__when { padding-top: 0.42em; }
+}
+
+/* Questions and answers, set like a call and response. */
+.dialogue { border-top: 1px solid var(--ink); }
+.dialogue > div { padding: 1.3rem 0 1.45rem; border-bottom: 1px solid var(--ink); display: grid; gap: 0.5rem 1.5rem; }
+.dialogue dt { font-size: var(--h3); line-height: 1.12; text-wrap: balance; }
+.dialogue dd > * + * { margin-top: 0.6em; }
+.dialogue .who { display: block; font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.02rem; line-height: 1.2; color: var(--red); margin-bottom: 0.3rem; font-style: normal; }
+@media (min-width: 60rem) {
+  .dialogue > div { grid-template-columns: 5fr 7fr; padding: 1.7rem 0 1.9rem; }
+}
+
+/* A register: a name on the left, the particulars on the right. */
+.rows { list-style: none; padding: 0; border-top: 1px solid var(--ink); }
+.rows > li { display: grid; gap: 0.2rem 1.5rem; padding: 1.05rem 0 1.2rem; border-bottom: 1px solid var(--hair); }
+.rows > li:last-child { border-bottom-color: var(--ink); }
+.rows h3 { font-size: var(--h3); line-height: 1.08; }
+.rows .rows__tag { font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.02rem; line-height: 1.3; color: var(--red); }
+@media (min-width: 44rem) {
+  .rows > li { grid-template-columns: minmax(11rem, 4fr) 8fr; align-items: baseline; }
+}
+.on-red .rows, .on-red .rows > li, .on-red .rows > li:last-child { border-color: rgba(255, 255, 255, 0.55); }
+.on-red .rows .rows__tag { color: #fff; }
+
+/* Plain definition lists for facts (address, phone and so on). */
+.facts { display: grid; gap: 0; border-top: 1px solid var(--ink); }
+.facts > div { display: grid; grid-template-columns: 7.2rem 1fr; gap: 1rem; padding: 0.75rem 0 0.85rem; border-bottom: 1px solid var(--hair); align-items: baseline; }
+.facts > div:last-child { border-bottom-color: var(--ink); }
+.facts dt { font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.05rem; color: var(--red); line-height: 1.3; }
+.facts dd { min-width: 0; }
+
+/* The chronicle: years down the margin. */
+.chronicle { list-style: none; padding: 0; border-top: 4px solid var(--ink); }
+.chronicle > li { display: grid; grid-template-columns: 5.2rem 1fr; gap: 0 1.2rem; padding: 0.95rem 0 1.1rem; border-bottom: 1px solid var(--ink); align-items: baseline; }
+.chronicle__year { font-size: clamp(1.9rem, 1.5rem + 1.6vw, 2.9rem); line-height: 0.95; color: var(--red); letter-spacing: -0.01em; }
+.chronicle__when { font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.02rem; display: block; line-height: 1.2; margin-bottom: 0.15rem; }
+@media (min-width: 44rem) {
+  .chronicle > li { grid-template-columns: 8.5rem 1fr; padding: 1.2rem 0 1.4rem; }
+}
+
+/* Things written about us, as a short bibliography. */
+.cites { list-style: none; padding: 0; }
+.cites li { padding-left: 1.6em; text-indent: -1.6em; }
+.cites li + li { margin-top: 0.7em; }
+
+/* ---------- 10. The red spread ---------- */
+.on-red { background: var(--red); color: #fff; }
+.on-red ::selection { background: #fff; color: var(--red); }
+.on-red .oxford, .on-red .hair { border-color: #fff; }
+.on-red .versal::first-letter { color: #fff; }
+.on-ink { background: var(--ink); color: #fff; }
+
+/* ---------- 11. The map ---------- */
+.plat { position: relative; background: var(--paper); color: var(--ink); border: 3px solid var(--ink); box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--ink); padding: 7px; }
+.on-red .plat { border-color: var(--ink); }
+.plat__window { position: relative; overflow: hidden; aspect-ratio: 5 / 6; }
+.plat svg { position: absolute; top: 0; height: 100%; width: auto; max-width: none; left: 50%; transform: translateX(-47.6%); display: block; }
+@media (min-width: 44rem) {
+  .plat__window { aspect-ratio: 424 / 290; }
+  .plat svg { position: static; width: 100%; height: auto; transform: none; }
+}
+.plat-note { margin-top: 0.6rem; font: 400 0.78rem/1.35 var(--sans); }
+
+/* ---------- 12. Kalendar and week ---------- */
+.kalendar { list-style: none; padding: 0; border-top: 1px solid var(--ink); }
+.kalendar > li { display: grid; grid-template-columns: 4.6rem 1fr; gap: 0 1rem; padding: 0.8rem 0 0.95rem; border-bottom: 1px solid var(--hair); align-items: baseline; }
+.kalendar > li:last-child { border-bottom-color: var(--ink); }
+.kalendar__day { line-height: 1; }
+.kalendar__day small { display: block; font-variant-caps: all-small-caps; letter-spacing: 0.12em; font-size: 0.98rem; }
+.kalendar__day b { font-variant-caps: normal; letter-spacing: -0.02em; font-size: 2.3rem; line-height: 0.95; font-variant-numeric: lining-nums; }
+.kalendar h3 { font-size: 1.5rem; line-height: 1.1; color: var(--red); }
+.kalendar__meta { font-size: 1.02rem; line-height: 1.35; margin-top: 0.15rem; }
+.kalendar__meta .weekday { font: 600 0.9rem/1.3 var(--sans); }
+.kalendar__blurb { display: block; font-style: italic; color: var(--ink-2); }
+.on-red .kalendar h3, .on-red .kalendar__blurb { color: #fff; }
+
+.week { width: 100%; border-collapse: collapse; border-top: 1px solid var(--ink); }
+.week caption { text-align: left; padding-bottom: 0.5rem; }
+.week th, .week td { text-align: left; vertical-align: baseline; padding: 0.72rem 0.9rem 0.85rem 0; border-bottom: 1px solid var(--hair); font-weight: 400; }
+.week tr:last-child th, .week tr:last-child td { border-bottom-color: var(--ink); }
+.week th { font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.08em; color: var(--red); white-space: nowrap; width: 11.6rem; }
+.week .week__time { font: 600 0.98rem/1.3 var(--sans); white-space: nowrap; width: 6rem; font-variant-numeric: tabular-nums; }
+.week .week__name { font-size: 1.14em; line-height: 1.15; }
+.week .week__note { display: block; font-size: 0.9em; font-style: italic; color: var(--ink-2); margin-top: 0.1rem; }
+@media (max-width: 34rem) {
+  .week, .week caption, .week tbody, .week tr { display: block; }
+  .week tr { padding: 0.75rem 0 0.9rem; border-bottom: 1px solid var(--hair); }
+  .week tr:last-child { border-bottom-color: var(--ink); }
+  .week th, .week td { display: inline; border: 0; padding: 0; width: auto; }
+  .week .week__time::before { content: '\00B7'; margin: 0 0.4em 0 0.25em; }
+  .week td.week__what { display: block; margin-top: 0.15rem; }
+}
+
+/* The church year at a glance (Worship page). */
+.year { display: flex; height: 2.6rem; border: 1px solid var(--ink); }
+.year__span { position: relative; min-width: 0.5rem; background: var(--c); border: 0; border-right: 1px solid var(--paper); padding: 0; cursor: pointer; }
+.year__span:last-child { border-right: 0; }
+.year__span[aria-pressed='true'] { box-shadow: inset 0 -5px 0 var(--ink); }
+.year__span.is-now::after {
+  content: ''; position: absolute; top: -0.85rem; left: calc(var(--p, 0.5) * 100%); width: 0; height: 0; transform: translateX(-50%);
+  border: 0.42rem solid transparent; border-top: 0.6rem solid var(--ink);
+}
+.year__key { display: flex; justify-content: space-between; gap: 0.5rem; margin-top: 0.5rem; font: 500 0.8rem/1.2 var(--sans); color: var(--ink-2); }
+.year__detail { margin-top: 1.5rem; padding-left: 1.1rem; border-left: 0.5rem solid var(--c); }
+.year__detail h3 { font-size: var(--h3); line-height: 1.1; }
+.year__dates { font: 600 0.92rem/1.3 var(--sans); margin: 0.2rem 0 0.5rem; }
+
+/* ---------- 13. Forms and the slip ---------- */
+/* The sign-up is a tear-off slip, as at the bottom of a printed bulletin. */
+.slip { position: relative; border-top: 2px dashed var(--ink); padding-top: clamp(2.2rem, 4vw, 3.4rem); }
+.slip__scissors { position: absolute; top: -0.86rem; left: clamp(1rem, 6vw, 5rem); width: 2.5rem; height: 1.7rem; background: var(--paper); padding: 0 0.4rem; color: var(--ink); }
+.on-red .slip { border-color: #fff; }
+
+.form { display: grid; gap: 1.3rem; }
+.form__row { display: grid; gap: 1.3rem; }
+@media (min-width: 40rem) { .form__row--2 { grid-template-columns: 1fr 1fr; } }
+.field label, .field legend, .form legend { display: block; font: 700 0.92rem/1.3 var(--sans); padding: 0; }
+.field .hint { font: 400 0.86rem/1.35 var(--sans); color: var(--ink-2); display: block; margin-top: 0.1rem; }
+.field input, .field textarea, .field select {
+  display: block; width: 100%; font: 400 1.3rem/1.3 var(--serif); color: var(--ink);
+  background: transparent; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0;
+  padding: 0.5rem 0 0.42rem; margin-top: 0.1rem; min-height: 3rem; appearance: none;
+}
+.field textarea { border: 2px solid var(--ink); padding: 0.6rem 0.75rem; min-height: 8.5rem; margin-top: 0.4rem; resize: vertical; }
+.field input:focus-visible, .field textarea:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+.form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.choices { display: grid; gap: 0; margin-top: 0.5rem; border-top: 1px solid var(--ink); }
+.choice { display: flex; align-items: baseline; gap: 0.75rem; padding: 0.62rem 0 0.72rem; border-bottom: 1px solid var(--hair); cursor: pointer; font-size: 1.18rem; line-height: 1.2; }
+.choice:last-child { border-bottom-color: var(--ink); }
+.choice input[type='radio'] { border-radius: 50%; }
+.choice input { flex: none; appearance: none; width: 1.15rem; height: 1.15rem; margin: 0; border: 2px solid var(--ink); border-radius: 0; transform: translateY(0.14rem); cursor: pointer; }
+.choice input:checked { background: var(--red); border-color: var(--red); box-shadow: inset 0 0 0 3px var(--paper); }
+.form__help { font-style: italic; color: var(--red); min-height: 1.5em; }
+.form__fine { font: 400 0.9rem/1.5 var(--sans); color: var(--ink-2); }
+.form__error { color: var(--red); font-weight: 600; }
+.form__demo { font: 400 0.86rem/1.45 var(--sans); background: #fff3b8; color: #3a3000; padding: 0.6rem 0.75rem; }
+.form__done { border: 3px solid var(--ink); box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--ink); padding: 1.9rem 1.6rem 2rem; }
+.form__done h3 { font-size: var(--h3); line-height: 1.1; margin-bottom: 0.5rem; }
+.hp { position: absolute; left: -200vw; width: 1px; height: 1px; overflow: hidden; }
+
+.on-red .field input { border-bottom-color: #fff; color: #fff; }
+.on-red .field input:focus-visible { outline-color: #fff; }
+.on-red .form__fine { color: #fff; }
+
+/* Something that loads from elsewhere (video, map, calendar) only when asked. */
+.embed { border: 1px solid var(--ink); background: var(--tint); display: grid; place-items: center; text-align: center; padding: 2rem 1.25rem; min-height: 14rem; }
+.embed.is-live { padding: 0; display: block; background: none; }
+.embed iframe { display: block; width: 100%; aspect-ratio: 16 / 10; border: 0; }
+.embed--tall iframe { aspect-ratio: auto; height: min(42rem, 85vh); }
+.embed p { max-width: 28em; margin: 0 auto 1.1rem; }
+
+/* ---------- 14. People ---------- */
+.people { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1.4rem, 3vw, 2.5rem) var(--gap); }
+@media (min-width: 60rem) { .people { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.person img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; background: var(--tint); }
+.person__name { margin-top: 0.75rem; font-size: 1.42rem; line-height: 1.08; }
+.person__role { font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 1.04rem; line-height: 1.25; color: var(--red); margin-top: 0.2rem; }
+.person__bio { margin-top: 0.45rem; font-size: 1.04rem; line-height: 1.38; }
+
+.bio { display: grid; gap: 1rem var(--gap); padding: clamp(1.4rem, 3vw, 2.2rem) 0; border-bottom: 1px solid var(--ink); }
+.bio:first-of-type { border-top: 1px solid var(--ink); }
+.bio img { display: block; width: 100%; max-width: 15rem; aspect-ratio: 4 / 5; object-fit: cover; }
+@media (min-width: 44rem) { .bio { grid-template-columns: minmax(9rem, 3fr) 9fr; align-items: start; } }
+
+.names { list-style: none; padding: 0; columns: 2; column-gap: var(--gap); }
+.names li { break-inside: avoid; padding: 0.3rem 0; }
+.names small { display: block; font-variant-caps: all-small-caps; letter-spacing: 0.1em; font-size: 0.98rem; color: var(--red); line-height: 1.1; }
+
+/* ---------- 15. Colophon (footer) ---------- */
+.colophon { background: var(--ink); color: #fff; padding: clamp(3rem, 6vw, 5.5rem) 0 2rem; }
+.colophon__top { display: grid; gap: 2.5rem var(--gap); }
+.colophon__mark { height: 5.2rem; width: auto; filter: invert(1); display: block; }
+.colophon__big { font-size: clamp(2.2rem, 1.6rem + 2.6vw, 3.7rem); line-height: 0.98; word-spacing: -0.04em; margin-top: 1.1rem; }
+.colophon address { font-style: normal; margin-top: 1rem; font-size: 1.2rem; line-height: 1.35; }
+.colophon h2 { font-variant-caps: all-small-caps; letter-spacing: 0.12em; font-size: 1.1rem; line-height: 1.2; padding-bottom: 0.5rem; border-bottom: 1px solid #fff; margin-bottom: 0.2rem; }
+.contents { list-style: none; padding: 0; margin: 0; }
+.contents a { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.42rem 0 0.46rem; text-decoration: none; }
+.contents a b { font-variant-caps: normal; letter-spacing: 0; font-size: 1.22rem; white-space: nowrap; }
+.contents a i { flex: 1; border-bottom: 2px dotted rgba(255, 255, 255, 0.6); transform: translateY(-0.28em); min-width: 1.5rem; }
+.contents a span { font-style: italic; font-size: 1rem; text-align: right; }
+.contents a:hover b { text-decoration: underline; text-decoration-thickness: 0.07em; text-underline-offset: 0.17em; }
+.colophon__list { list-style: none; padding: 0; margin: 0; font-size: 1.14rem; }
+.colophon__list li { padding: 0.42rem 0 0.46rem; }
+.colophon__end { margin-top: clamp(2.5rem, 5vw, 4rem); padding-top: 1.1rem; border-top: 4px solid #fff; position: relative; display: grid; gap: 0.6rem 2rem; font: 400 0.86rem/1.5 var(--sans); }
+.colophon__end::before { content: ''; position: absolute; left: 0; right: 0; top: 3px; border-top: 1px solid #fff; }
+.colophon__end p { max-width: 46em; }
+.colophon__welcome { font: italic 1.2rem/1.2 var(--serif); }
+@media (min-width: 60rem) {
+  .colophon__top { grid-template-columns: 5fr 4fr 3fr; }
+  .colophon__end { grid-template-columns: 1fr auto; align-items: end; }
+}
+
+/* ---------- 16. Draft tools ---------- */
+/* These exist only while DRAFT is true (src/data/draft.js). */
+.tbc { border-bottom: 2px dotted transparent; }
+body.review .tbc { background: #ffe66b; color: #1c1700; box-shadow: 0 0 0 0.12em #ffe66b; border-bottom-color: #6b5a00; cursor: help; }
+body.review .on-red .tbc *, body.review .colophon .tbc * { color: #1c1700; }
+.tbc.is-flash { animation: flash 1.2s ease-out 1; }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 0.5em #ff9d00; } 100% { box-shadow: 0 0 0 0.12em #ffe66b; } }
+.draft { position: fixed; right: 0.8rem; bottom: 0.8rem; z-index: 60; display: grid; justify-items: end; gap: 0.5rem; font: 400 0.9rem/1.4 var(--sans); }
+.draft__btn { font: 700 0.88rem/1 var(--sans); background: #ffe66b; color: #1c1700; border: 2px solid #1c1700; padding: 0.55rem 0.8rem; cursor: pointer; display: flex; gap: 0.45rem; align-items: center; }
+.draft__btn i { font-style: normal; background: #1c1700; color: #ffe66b; min-width: 1.45rem; padding: 0.16rem 0.3rem; text-align: center; }
+.draft__panel { width: min(24rem, calc(100vw - 1.6rem)); max-height: min(30rem, 70vh); overflow: auto; background: #fff; color: #1c1700; border: 2px solid #1c1700; padding: 1rem 1.1rem; }
+.draft__panel h2 { font: 700 1.02rem/1.2 var(--sans); margin-bottom: 0.4rem; }
+.draft__panel ol { margin: 0.6rem 0; padding-left: 1.3rem; }
+.draft__panel li { margin: 0.35rem 0; }
+.draft__panel button { font: inherit; text-align: left; background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
+.draft__panel a { text-decoration-color: currentColor; }
+
+/* ---------- 17. Launch checklist ---------- */
+.checks { list-style: none; padding: 0; border-top: 1px solid var(--ink); }
+.checks > li { border-bottom: 1px solid var(--hair); }
+.checks > li:last-child { border-bottom-color: var(--ink); }
+.checks label { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.9rem; padding: 0.8rem 0 0.9rem; cursor: pointer; align-items: baseline; }
+.checks input { appearance: none; width: 1.2rem; height: 1.2rem; margin: 0; border: 2px solid var(--ink); border-radius: 0; transform: translateY(0.18rem); cursor: pointer; }
+.checks input:checked { background: var(--red); border-color: var(--red); box-shadow: inset 0 0 0 3px var(--paper); }
+.checks input:checked + span { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.checks small { grid-column: 2; font: 400 0.9rem/1.45 var(--sans); color: var(--ink-2); }
+.checks .is-done b { color: var(--ink-3); }
+.pair { display: grid; gap: 0.2rem 1.5rem; padding: 1rem 0 1.15rem; border-bottom: 1px solid var(--hair); }
+.pair:first-child { border-top: 1px solid var(--ink); }
+.pair:last-child { border-bottom-color: var(--ink); }
+.pair dt { font-style: italic; color: var(--ink-2); }
+@media (min-width: 52rem) { .pair { grid-template-columns: 4fr 8fr; } }
+.forwards { list-style: none; padding: 0; font: 400 0.88rem/1.5 var(--sans); columns: 18rem 2; column-gap: var(--gap); }
+.forwards li { break-inside: avoid; padding: 0.3rem 0; border-bottom: 1px solid var(--hair); overflow-wrap: anywhere; }
+.forwards code { font: inherit; font-weight: 700; }
+
+/* ---------- 18. Print ---------- */
+@media print {
+  .dateline, .nav, .menu-btn, .sheet, .draft, .skip, .btn, .embed, .slip form { display: none !important; }
+  .mast { position: static; }
+  body { font-size: 11.5pt; }
+  .sec { padding-block: 1.4rem; }
+  .on-red, .colophon { background: none !important; color: #000 !important; }
+  .colophon__mark { filter: none; }
+  a { text-decoration: none; }
+}
+
+/* ---------- The front page ---------- */
+.hero { padding-block: clamp(2.2rem, 5vw, 4.6rem) var(--section); }
+.hero__grid { display: grid; gap: clamp(2.2rem, 5vw, 3rem) var(--gap); }
+.statement span { display: block; }
+.statement span:nth-child(2) { padding-left: 0.42em; }
+.statement span:nth-child(3) { padding-left: 0.84em; }
+.hero__say > * + * { margin-top: clamp(1.35rem, 2.6vw, 2.1rem); }
+.hero__say .lede { max-width: 21.5em; }
+.hero__see { position: relative; }
+.hero__tag {
+  position: absolute; left: 0; top: 1.1rem; background: var(--paper); padding: 0.32rem 0.85rem 0.48rem 0.75rem;
+  font-variant-caps: all-small-caps; letter-spacing: 0.11em; font-size: 1.1rem; line-height: 1.1;
+}
+.hero__see .leaflet { margin: -2.4rem 0.9rem 0; }
+@media (min-width: 60rem) {
+  .hero__grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+  .statement span:nth-child(2) { padding-left: 0.5em; }
+  .statement span:nth-child(3) { padding-left: 1em; }
+  .hero__see { margin-top: 0.9rem; }
+  .hero__see .leaflet { margin: -4.6rem 1.6rem 0 -3.4rem; }
+}
+
+.move__title { max-width: 12.5em; }
+.move__grid { margin-top: clamp(2rem, 4.5vw, 4rem); }
+.move__second { margin-top: clamp(2.5rem, 5vw, 4.5rem); align-items: center; }
+.move__quote .quote { font-size: clamp(1.9rem, 1.3rem + 2.5vw, 3.4rem); line-height: 1.08; }
+@media (min-width: 60rem) { .move__second { align-items: end; } }
+
+.water { margin-top: clamp(2rem, 4.5vw, 4rem); }
+.water .plate { max-width: 22rem; }
+.redletter { margin-top: 1.5rem; }
+@media (min-width: 60rem) { .redletter { margin-top: 0; padding-top: 0.6rem; } }
+
+/* ---------- Inner pages ---------- */
+.pagehead { padding-top: clamp(2.2rem, 5vw, 4.4rem); }
+.pagehead .title { max-width: 9.5em; }
+.pagehead .lede { max-width: 25em; }
+.pagehead__aside { align-self: end; }
+/* Beside a tall picture, the title holds the top and the opening words sit at
+   the foot, level with the picture's lower edge. */
+@media (min-width: 60rem) {
+  .pagehead__words { display: flex; flex-direction: column; }
+  .pagehead__words .title { margin-bottom: auto; }
+  .pagehead__aside .plate--paper { max-width: 17.5rem; margin-left: auto; }
+}
+/* On a narrower desktop the aside takes five columns, not four, so the leaflet
+   does not grow tall and thin beside a short title. */
+@media (min-width: 60rem) and (max-width: 79.99rem) {
+  .pagehead__aside { grid-column: 8 / span 5; }
+}
+.pagehead__aside .leaflet { margin-top: 0.6rem; }
+@media (max-width: 59.99rem) { .pagehead__aside .plate { max-width: 24rem; } }
+
+/* The invitation to communion, set as a liturgical text. */
+.invitation { text-align: center; }
+.invitation .label { letter-spacing: 0.14em; }
+.invitation__text { margin: clamp(1.6rem, 4vw, 3rem) auto 0; max-width: 21em; font-size: clamp(1.55rem, 1.15rem + 1.9vw, 2.75rem); line-height: 1.16; }
+.invitation__text p + p { margin-top: 0.62em; }
+.invitation__text span { display: block; font-style: italic; }
+.invitation__text p:first-child, .invitation__text p:last-child { font-size: 1.18em; line-height: 1.06; }
+.invitation__text p:last-child { margin-top: 0.9em; }
+
+/* One line from an old bulletin, on black. */
+.ardor__text { font-size: clamp(2.5rem, 1.2rem + 6.2vw, 7rem); line-height: 0.96; word-spacing: -0.05em; max-width: 12.5em; text-wrap: balance; }
+.ardor__text::before { content: '\201C'; margin-left: -0.42em; }
+.ardor__text::after { content: '\201D'; }
+.ardor .by { margin-top: 1.6rem; max-width: 40em; font-weight: 400; }
+
+.people--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 60rem) { .people--two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Phone numbers big enough to read across a room. */
+.facts--wide > div { grid-template-columns: 6.6rem 1fr; padding: 0.95rem 0 1.05rem; }
+.facts .big { display: block; font-variant-caps: normal; letter-spacing: -0.01em; font-size: clamp(1.7rem, 1.4rem + 1.2vw, 2.3rem); line-height: 1.05; font-variant-numeric: lining-nums; margin-bottom: 0.15rem; }
+
+/* The contents list, on white (the 404 page). */
+.contents--ink { border-top: 4px solid var(--ink); }
+.contents--ink li { border-bottom: 1px solid var(--ink); }
+.contents--ink a i { border-bottom-color: var(--ink-3); }
+.contents--ink a { padding: 0.6rem 0 0.66rem; }

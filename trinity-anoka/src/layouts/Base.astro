@@ -1,0 +1,213 @@
+---
+/**
+ * THE PAGE SHELL
+ * Everything that is the same on every page: the dateline, the masthead, the
+ * menu, the footer, and the information search engines read.
+ */
+import '../styles/site.css';
+import { site, nav, directionsUrl } from '../data/site.js';
+import Tbc from '../components/Tbc.astro';
+import { DRAFT } from '../data/draft.js';
+import { describe, todayIn, iso } from '../lib/church-year.js';
+import serifFont from '../assets/fonts/sorts-mill-goudy-regular.woff2?url';
+import italicFont from '../assets/fonts/sorts-mill-goudy-italic.woff2?url';
+
+const { title, description = site.seo.description, home = false, noindex = false } = Astro.props;
+
+const path = Astro.url.pathname;
+const today = describe(todayIn(site.timeZone).date);
+const pageTitle = home
+  ? `${site.name} in Anoka, MN | Sundays at 10 am`
+  : `${title} | ${site.seo.titleSuffix}`;
+const canonical = new URL(path, site.url).href;
+const ogImage = new URL('/og.jpg', site.url).href;
+const isCurrent = (href) => path === href || (href !== '/' && path.startsWith(href));
+// On the home page the church's name is the page's main heading.
+const Name = home ? 'h1' : 'span';
+
+const a = site.announcement;
+const showAnnouncement = a && a.text && (!a.until || a.until >= iso(todayIn(site.timeZone).date));
+
+// What Google reads to show our name, address and Sunday time in search and Maps.
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Church',
+  '@id': `${site.url}/#church`,
+  name: site.name,
+  url: `${site.url}/`,
+  description: site.seo.description,
+  slogan: site.tagline,
+  telephone: site.phone.href.replace('tel:', ''),
+  email: site.email,
+  foundingDate: String(site.founded),
+  image: ogImage,
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: site.venue.street,
+    addressLocality: site.venue.city,
+    addressRegion: site.venue.state,
+    postalCode: site.venue.zip,
+    addressCountry: 'US',
+  },
+  geo: { '@type': 'GeoCoordinates', latitude: site.venue.geo.lat, longitude: site.venue.geo.lon },
+  location: { '@type': 'Place', name: site.venue.name },
+  openingHoursSpecification: [
+    { '@type': 'OpeningHoursSpecification', dayOfWeek: 'Sunday', opens: '10:00', closes: '11:00' },
+  ],
+  sameAs: [site.social.youtube, site.social.facebook],
+  parentOrganization: { '@type': 'Organization', name: site.diocese.name, url: site.diocese.url },
+};
+---
+
+<!doctype html>
+<html lang="en" data-color={today.color} data-season={today.season}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {(DRAFT || noindex) && <meta name="robots" content="noindex, nofollow" />}
+    <meta name="theme-color" content="#ffffff" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={site.name} />
+    <meta property="og:title" content={home ? `${site.name}, Anoka` : title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The church across the street. Trinity Episcopal Church worships on Sundays at ten at the Anoka Senior Center, whose front door is pictured." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="font" type="font/woff2" href={serifFont} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={italicFont} crossorigin />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    <script is:inline>
+      // The reader's text size, put back before the page paints.
+      try {
+        var s = localStorage.getItem('trinity-text');
+        if (s) document.documentElement.style.setProperty('--text-scale', s);
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the main content</a>
+
+    {showAnnouncement && (
+      <p class="notice" data-until={a.until}>
+        {a.href ? <a href={a.href}>{a.text}</a> : a.text}
+      </p>
+    )}
+
+    <div class="dateline">
+      <div class="wrap">
+        <span class="dateline__day" title="Today in the church year">
+          <i class="tab" aria-hidden="true"></i>
+          <span data-church-today>{today.label}</span>
+        </span>
+        <a class="dateline__when" href="/plan-your-visit/#where">
+          Sundays at 10 am · {site.venue.name} · {site.venue.street}
+        </a>
+        <button class="textsize" type="button" data-textsize aria-label="Text size: normal. Press to make the text larger.">
+          <b aria-hidden="true">Aa</b> <span data-textsize-label>Text size</span>
+        </button>
+      </div>
+    </div>
+
+    <header class:list={['mast', home && 'mast--home']} data-header>
+      <div class="wrap mast__in">
+        <a class="mast__brand" href="/" aria-label={home ? undefined : `${site.name}, home`}>
+          <img class="mast__mark" src="/trinity-mark.svg" width="232" height="196" alt="" />
+          <Name class="mast__name">{site.name}{home && <span class="sr-only"> in Anoka, Minnesota</span>}</Name>
+          <span class="mast__line"><span>{site.tagline} · </span>{site.place}</span>
+        </a>
+        <button class="menu-btn" type="button" data-menu-btn aria-expanded="false" aria-controls="menu">
+          <span data-menu-label>Menu</span>
+        </button>
+      </div>
+    </header>
+    <nav class="nav" aria-label="Main">
+      <ul class="nav__list wrap">
+        {nav.map((n) => (
+          <li><a href={n.href} aria-current={isCurrent(n.href) ? 'page' : undefined}>{n.label}</a></li>
+        ))}
+      </ul>
+    </nav>
+
+    <div class="sheet" id="menu" data-menu hidden>
+      <nav aria-label="Menu">
+        <ul class="sheet__list">
+          <li><a href="/" aria-current={path === '/' ? 'page' : undefined}><b>Home</b><i></i><span>The front page</span></a></li>
+          {nav.map((n) => (
+            <li><a href={n.href} aria-current={isCurrent(n.href) ? 'page' : undefined}><b>{n.label}</b><i></i><span>{n.note}</span></a></li>
+          ))}
+        </ul>
+      </nav>
+      <div class="sheet__foot">
+        <a class="btn" href={directionsUrl} target="_blank" rel="noopener">Directions to Sunday worship</a>
+        <p>Sundays at 10 am. {site.venue.name}, {site.venue.street}, {site.venue.city}.</p>
+      </div>
+    </div>
+
+    <main id="main" data-page={path} data-title={pageTitle}>
+      <slot />
+    </main>
+
+    <footer class="colophon">
+      <div class="wrap">
+        <div class="colophon__top">
+          <div>
+            <img class="colophon__mark" src="/trinity-mark.svg" width="232" height="196" alt="" loading="lazy" />
+            <p class="colophon__big">Sundays at ten.<br />All are welcome.</p>
+            <address>
+              {site.venue.name}<br />
+              {site.venue.street}, {site.venue.city}, {site.venue.state} {site.venue.zip}<br />
+              <a href={directionsUrl} target="_blank" rel="noopener">Get directions</a>
+            </address>
+          </div>
+          <div>
+            <h2>Contents</h2>
+            <ul class="contents">
+              {nav.map((n) => (
+                <li><a href={n.href}><b>{n.label}</b><i></i><span>{n.note}</span></a></li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h2>Reach us</h2>
+            <ul class="colophon__list">
+              <li><a href={site.phone.href}>{site.phone.display}</a></li>
+              <li><a href={`mailto:${site.email}`}>{site.email}</a></li>
+              <li><a href={site.social.streams} target="_blank" rel="noopener">YouTube</a>, <a href={site.social.facebook} target="_blank" rel="noopener">Facebook</a></li>
+              <li><a href="/contact/?about=prayer#contact-form">Ask for a prayer</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="colophon__end">
+          <p>
+            © {new Date().getFullYear()} {site.name}, a mission of the
+            <a href={site.diocese.url} target="_blank" rel="noopener">{site.diocese.name}</a>.
+            <Tbc id="logo">The pen drawing is Trinity’s own, carried over from the old website.</Tbc> The type is Sorts Mill Goudy, a revival of an American face of 1915, with Atkinson Hyperlegible for the small print.
+          </p>
+          <p class="colophon__welcome">The Episcopal Church welcomes you.</p>
+        </div>
+      </div>
+    </footer>
+
+    {DRAFT && (
+      <div class="draft" data-draft>
+        <div class="draft__panel" data-draft-panel hidden></div>
+        <button class="draft__btn" type="button" data-draft-toggle aria-expanded="false">
+          <i data-draft-count>0</i> <span data-draft-label>Draft notes</span>
+        </button>
+      </div>
+    )}
+
+    <script>
+      import '../scripts/site.js';
+    </script>
+  </body>
+</html>

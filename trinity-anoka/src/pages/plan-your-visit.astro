@@ -1,0 +1,221 @@
+---
+/**
+ * I'M NEW
+ * Everything a first-time visitor asks, in the order they ask it: where is the
+ * door, what do I do when I get there, and will anyone make it awkward.
+ */
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import Leaflet from '../components/Leaflet.astro';
+import Plate from '../components/Plate.astro';
+import PlatMap from '../components/PlatMap.astro';
+import Tbc from '../components/Tbc.astro';
+import { site, directionsUrl, appleMapsUrl, fullAddress } from '../data/site.js';
+import { DRAFT } from '../data/draft.js';
+
+const action = site.forms.visit;
+---
+
+<Base
+  title="Your first Sunday"
+  description="What to expect on a first Sunday at Trinity Episcopal Church in Anoka: where the door is, where to park, how long it takes, what happens at communion, and what to do with children."
+>
+  <PageHead>
+    <Fragment slot="title">Your first Sunday.</Fragment>
+    <Fragment slot="lede">
+      Walking into a room of strangers is the hard part, so here is what we would want to know first: where the door is, how long it takes, and what happens at communion.
+    </Fragment>
+    <Fragment slot="actions">
+      <a class="btn" href={directionsUrl} target="_blank" rel="noopener">Get directions</a>
+      <a class="btn btn--line" href="#say-hello">Tell us you are coming</a>
+    </Fragment>
+    <Leaflet slot="aside" />
+  </PageHead>
+
+  <section class="sec sec--ruled" id="where" aria-labelledby="visit-where">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-7">
+          <Plate photo="door" sizes="(min-width: 60rem) 55vw, 100vw" eager>
+            The Anoka Senior Center, from Sixth Avenue. <Tbc id="door">The front door is at the top of the ramp.</Tbc>
+          </Plate>
+        </div>
+        <div class="c-9-4 stack">
+          <h2 class="head" id="visit-where">Finding the door.</h2>
+          <p>We worship in a room at the {site.venue.name}, a low tan building under the oaks at the edge of George Green Park.</p>
+          <p class="rubric">Some maps still send people to 1415 6th Avenue, the church we left in 2026. If you can see a big building with our name on the wall, turn around. We are across the street.</p>
+        </div>
+      </div>
+      <div class="sheet-grid" style="margin-top:clamp(2rem,4.5vw,4rem)">
+        <div class="c-1-5">
+          <dl class="facts">
+            <div>
+              <dt>Address</dt>
+              <dd>{site.venue.name}<br />{fullAddress}</dd>
+            </div>
+            <div>
+              <dt>When</dt>
+              <dd>Sundays at 10:00 am. <Tbc id="door">The door is open from about half past nine.</Tbc></dd>
+            </div>
+            <div>
+              <dt>Parking</dt>
+              <dd><Tbc id="parking">Free, in the lot beside the building. Turn in where Washington Street meets Sixth Avenue.</Tbc></dd>
+            </div>
+            <div>
+              <dt>Access</dt>
+              <dd>A ramp to the front door, with accessible parking next to it. <Tbc id="accessibility">The room and restrooms are on one level.</Tbc></dd>
+            </div>
+            <div>
+              <dt>Lost?</dt>
+              <dd>Call <a href={site.phone.href}>{site.phone.display}</a>.</dd>
+            </div>
+          </dl>
+          <p class="btns" style="margin-top:1.4rem">
+            <a class="btn" href={directionsUrl} target="_blank" rel="noopener">Open in Google Maps</a>
+            <a class="btn btn--line" href={appleMapsUrl} target="_blank" rel="noopener">Apple Maps</a>
+          </p>
+        </div>
+        <div class="c-6-7">
+          <PlatMap id="visit-plat">
+            Drawn to scale. Sixth Avenue ends at South Street. <Tbc id="old-lot">The dashed outline is the corner we left.</Tbc> Map data © OpenStreetMap contributors.
+          </PlatMap>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="visit-asks">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid" style="margin-bottom:clamp(1.6rem,3.5vw,2.8rem)">
+        <h2 class="head c-1-6" id="visit-asks">What people ask before they come.</h2>
+        <p class="c-8-5" style="align-self:end">If yours is not here, <a href="/contact/?about=visit#contact-form">ask us</a>. Somebody asked every one of these once.</p>
+      </div>
+      <dl class="dialogue">
+        <div>
+          <dt>How long does it take?</dt>
+          <dd>
+            <p><Tbc id="service-length">About an hour. We start at ten and are pouring coffee by eleven.</Tbc> Come a few minutes early if you would like to settle in first.</p>
+          </dd>
+        </div>
+        <div>
+          <dt>What do people wear?</dt>
+          <dd>
+            <p><Tbc id="dress">What you would wear to a neighbor’s house. A few of us dress up. Most of us do not.</Tbc></p>
+          </dd>
+        </div>
+        <div>
+          <dt>Will anyone single me out?</dt>
+          <dd>
+            <p><Tbc id="no-spotlight">No. Nobody will ask you to stand, wear a sticker or say who you are.</Tbc> Someone will say good morning. If you want company at coffee you will have it, and if you would sooner slip out, that is fine too.</p>
+          </dd>
+        </div>
+        <div>
+          <dt>I will not know when to stand or sit.</dt>
+          <dd>
+            <p>Nobody does at first. <Tbc id="bulletin">The whole service is printed in the bulletin you are handed at the door</Tbc>, and the room moves together, so you can follow along or stay put.</p>
+            <p class="rubric">All may, some should, none must.</p>
+          </dd>
+        </div>
+        <div>
+          <dt>May I take communion?</dt>
+          <dd>
+            <p>Yes. All are welcome at God’s table. You may receive the bread and wine, come forward for a blessing with your hands crossed on your chest, or stay in your seat. The wine is served in small individual cups.</p>
+            <p><Tbc id="gluten">If you need gluten-free bread, tell the priest as you come up.</Tbc></p>
+          </dd>
+        </div>
+        <div>
+          <dt>What about my children?</dt>
+          <dd>
+            <p>Children are welcome in the service, wiggles and noise included, and may come forward with you for communion or a blessing.</p>
+            <p><Tbc id="children">There is no separate Sunday school at the moment. Tell us they are coming and we will have something ready for small hands.</Tbc></p>
+          </dd>
+        </div>
+        <div>
+          <dt>Am I the kind of person you mean by “all”?</dt>
+          <dd>
+            <p><Tbc id="inclusion">Yes. Trinity welcomes all people without exception, whatever their race, age, ethnicity, gender, sexual identity or sexual orientation.</Tbc> That goes for people who are not sure what they believe, and people who have not been inside a church in thirty years.</p>
+          </dd>
+        </div>
+        <div>
+          <dt>Could I watch one first?</dt>
+          <dd>
+            <p><Tbc id="youtube">The Sunday service is live on <a href={site.social.streams} target="_blank" rel="noopener">our YouTube channel</a> at ten, and earlier services stay there.</Tbc> It is a fair way to see the room and hear the music before you come.</p>
+          </dd>
+        </div>
+        <div>
+          <dt>Sunday mornings do not work for me.</dt>
+          <dd>
+            <p><Tbc id="morning-prayer">Morning Prayer is on Wednesdays at 9:30 am.</Tbc> It is short and quiet, with no sermon and no collection. The <a href="/events/">calendar</a> has the rest of the week.</p>
+          </dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="sec on-red" aria-labelledby="visit-front">
+    <div class="wrap sheet-grid" style="align-items:center">
+      <div class="c-1-5">
+        <Plate photo="altar" ratio="4 / 5" focus="50% 30%" sizes="(min-width: 60rem) 36vw, 100vw">
+          Fr. Bob Pierson at the altar in our room at the Senior Center.
+        </Plate>
+      </div>
+      <div class="c-7-6 stack-lg">
+        <h2 class="head" id="visit-front">Who will be at the front.</h2>
+        <div class="stack">
+          <p class="lede">One of two priests: Fr. Dave McEachron, our vicar, or Fr. Bob Pierson. Erin and Stephen Berg lead the music from the keyboard and the guitar.</p>
+          <p>After the service they will be holding coffee like everybody else. Go and say hello, or let one of them find you.</p>
+        </div>
+        <p><a class="btn btn--white" href="/our-story/#people">Meet them</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="say-hello" aria-labelledby="visit-hello">
+    <div class="wrap sheet-grid">
+      <div class="c-1-5 stack">
+        <h2 class="head" id="visit-hello">Tell us you are coming.</h2>
+        <p>Then one of us will watch for you at the door, and you will have a name to ask for.</p>
+        <p class="rubric">You do not have to. Plenty of people just turn up.</p>
+      </div>
+      <div class="c-7-6">
+        <form class="form" data-form="visit" action={action || undefined} method="post">
+          <div class="form__row form__row--2">
+            <div class="field">
+              <label for="visit-name">Your name</label>
+              <input id="visit-name" name="name" type="text" autocomplete="name" required />
+            </div>
+            <div class="field">
+              <label for="visit-email">Email address</label>
+              <input id="visit-email" name="email" type="email" autocomplete="email" inputmode="email" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="visit-when">Which Sunday? <span class="hint">A date, or “not sure yet”.</span></label>
+            <input id="visit-when" name="when" type="text" />
+          </div>
+          <div class="field">
+            <label for="visit-note">Anything we should know? <span class="hint">Children coming, a wheelchair, a question you would like answered first.</span></label>
+            <textarea id="visit-note" name="note" rows="4"></textarea>
+          </div>
+          <p class="hp" aria-hidden="true">
+            <label for="visit-company">Leave this empty</label>
+            <input id="visit-company" name="company" type="text" tabindex="-1" autocomplete="off" />
+          </p>
+          <div class="btns">
+            <button class="btn" type="submit">Send</button>
+            <p class="form__fine">This goes to the church office and nowhere else.</p>
+          </div>
+          {DRAFT && !action && (
+            <p class="form__demo">Draft note: this form is not connected yet, so nothing is sent. Try it to see what a visitor will see.</p>
+          )}
+        </form>
+        <div class="form__done" data-form-done="visit" hidden>
+          <h3>Thank you<span data-form-name></span>.</h3>
+          <p>We will write back, and someone will be looking out for you on Sunday. The door is at the top of the ramp.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

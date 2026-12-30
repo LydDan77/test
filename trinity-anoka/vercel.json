@@ -1,0 +1,296 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "trailingSlash": true,
+  "redirects": [
+    {
+      "source": "/home",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/home/",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/services",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/liturgy",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/liturgy/",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/liturgy/seasons",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/liturgy/seasons/",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/liturgy/seasons/ordinary-time",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/liturgy/seasons/ordinary-time/",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/bulletins",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/bulletins/",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/stations-of-the-cross",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/services/stations-of-the-cross/",
+      "destination": "/worship/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us",
+      "destination": "/our-story/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/",
+      "destination": "/our-story/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/our-history",
+      "destination": "/our-story/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/our-history/",
+      "destination": "/our-story/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/trinitys-history",
+      "destination": "/our-story/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/trinitys-history/",
+      "destination": "/our-story/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/we-believe",
+      "destination": "/our-story/#episco-what",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/we-believe/",
+      "destination": "/our-story/#episco-what",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/episco-what",
+      "destination": "/our-story/#episco-what",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/episco-what/",
+      "destination": "/our-story/#episco-what",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/episcopal-church-in-minnesota",
+      "destination": "/our-story/#episco-what",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/episcopal-church-in-minnesota/",
+      "destination": "/our-story/#episco-what",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/staff",
+      "destination": "/our-story/#people",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/staff/",
+      "destination": "/our-story/#people",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/lay-leaders",
+      "destination": "/our-story/#people",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/lay-leaders/",
+      "destination": "/our-story/#people",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/vestry",
+      "destination": "/our-story/#people",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/vestry/",
+      "destination": "/our-story/#people",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/children-youth",
+      "destination": "/plan-your-visit/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/children-youth/",
+      "destination": "/plan-your-visit/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/community-life",
+      "destination": "/neighbors/#community-life",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/community-life/",
+      "destination": "/neighbors/#community-life",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/community-life/ministries",
+      "destination": "/neighbors/#community-life",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/community-life/ministries/",
+      "destination": "/neighbors/#community-life",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/community-life/mission",
+      "destination": "/neighbors/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/community-life/mission/",
+      "destination": "/neighbors/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/community-life/video-celebration-who-we-are",
+      "destination": "/our-story/",
+      "permanent": true
+    },
+    {
+      "source": "/about-us/community-life/video-celebration-who-we-are/",
+      "destination": "/our-story/",
+      "permanent": true
+    },
+    {
+      "source": "/current-news",
+      "destination": "/events/",
+      "permanent": true
+    },
+    {
+      "source": "/current-news/",
+      "destination": "/events/",
+      "permanent": true
+    },
+    {
+      "source": "/current-news/calendar",
+      "destination": "/events/",
+      "permanent": true
+    },
+    {
+      "source": "/current-news/calendar/",
+      "destination": "/events/",
+      "permanent": true
+    },
+    {
+      "source": "/current-news/events",
+      "destination": "/events/",
+      "permanent": true
+    },
+    {
+      "source": "/current-news/events/",
+      "destination": "/events/",
+      "permanent": true
+    },
+    {
+      "source": "/current-news/e-news",
+      "destination": "/events/",
+      "permanent": true
+    },
+    {
+      "source": "/current-news/e-news/",
+      "destination": "/events/",
+      "permanent": true
+    },
+    {
+      "source": "/contact-us",
+      "destination": "/contact/",
+      "permanent": true
+    },
+    {
+      "source": "/contact-us/",
+      "destination": "/contact/",
+      "permanent": true
+    },
+    {
+      "source": "/venmo",
+      "destination": "/give/",
+      "permanent": true
+    },
+    {
+      "source": "/venmo/",
+      "destination": "/give/",
+      "permanent": true
+    },
+    {
+      "source": "/privacy-policy",
+      "destination": "/contact/",
+      "permanent": true
+    },
+    {
+      "source": "/privacy-policy/",
+      "destination": "/contact/",
+      "permanent": true
+    },
+    {
+      "source": "/terms-conditions",
+      "destination": "/contact/",
+      "permanent": true
+    },
+    {
+      "source": "/terms-conditions/",
+      "destination": "/contact/",
+      "permanent": true
+    }
+  ]
+}

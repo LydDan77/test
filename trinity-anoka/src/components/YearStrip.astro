@@ -1,0 +1,47 @@
+---
+/**
+ * THE CHURCH YEAR AT A GLANCE
+ * A bar showing the seasons from one Advent to the next, with a marker for
+ * today. Press a season to read about it. It is drawn from the calendar, and
+ * the marker is moved to today's date in the visitor's browser, so it never
+ * needs editing.
+ */
+import { site } from '../data/site.js';
+import { yearMap, todayIn, monthDay, addDays } from '../lib/church-year.js';
+
+const swatch = { white: '#b98a1c', blue: '#2a4c9c', green: '#2f6b4f', purple: '#5b3f87', red: '#b3141c' };
+const spans = yearMap(todayIn(site.timeZone).date);
+const now = spans.find((s) => s.current) || spans[0];
+const dates = (s) => `${monthDay(s.from)} to ${monthDay(addDays(s.to, -1))}`;
+---
+
+<div class="year-wrap">
+  <div class="year" data-year role="group" aria-label="The seasons of the church year. Press one to read about it.">
+    {spans.map((s) => (
+      <button
+        class:list={['year__span', s.current && 'is-now']}
+        type="button"
+        data-year-span
+        style={`flex:${s.days} 1 0;--c:${swatch[s.color]};--p:${s.progress ?? 0.5}`}
+        aria-pressed={s.current ? 'true' : 'false'}
+        data-name={s.name}
+        data-dates={dates(s)}
+        data-blurb={s.blurb}
+      >
+        <span class="sr-only">{s.name}, {dates(s)}</span>
+      </button>
+    ))}
+  </div>
+  <div class="year__key" aria-hidden="true">
+    <span>Advent</span>
+    <span>Christmas</span>
+    <span>Lent</span>
+    <span>Easter</span>
+    <span>The long green season</span>
+  </div>
+  <div class="year__detail" data-year-detail style={`--c:${swatch[now.color]}`} aria-live="polite">
+    <h3 data-year-name>{now.name}</h3>
+    <p class="year__dates" data-year-dates>{dates(now)}</p>
+    <p data-year-blurb>{now.blurb}</p>
+  </div>
+</div>

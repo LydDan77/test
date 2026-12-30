@@ -1,0 +1,104 @@
+---
+/**
+ * GIVE
+ * Four plain ways, in the order most people will want them. The online and
+ * Venmo buttons appear by themselves once their links are added to
+ * `giving` in src/data/site.js.
+ */
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import Tbc from '../components/Tbc.astro';
+import { site } from '../data/site.js';
+import { DRAFT } from '../data/draft.js';
+
+const g = site.giving;
+---
+
+<Base
+  title="Give"
+  description="Ways to give to Trinity Episcopal Church in Anoka, Minnesota: in person on Sunday, by mail, or by Venmo."
+>
+  <PageHead>
+    <Fragment slot="title">Giving.</Fragment>
+    <Fragment slot="lede">
+      Trinity has no building to keep up any more. Setting that down, in our own words, “released time, energy, and resources for worship and discipleship.” That is where a gift goes now.
+    </Fragment>
+  </PageHead>
+
+  <section class="sec sec--ruled" aria-labelledby="give-ways">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4 stick stack">
+          <h2 class="head" id="give-ways">Ways to give.</h2>
+          <p>Use whichever is easiest. They all arrive at the same place.</p>
+          <p class="rubric">If you are visiting, you are our guest. Nobody expects a gift from you.</p>
+        </div>
+        <ol class="order c-6-7">
+          <li>
+            <p class="order__when">On Sunday</p>
+            <div class="order__what">
+              <h3>Bring it with you.</h3>
+              <p>Cash or a check made out to {site.name}, handed in at the ten o’clock service.</p>
+            </div>
+          </li>
+          <li>
+            <p class="order__when">By mail</p>
+            <div class="order__what">
+              <h3>Send a check.</h3>
+              {site.mailingAddress
+                ? <p>{site.name}<br />{site.mailingAddress}</p>
+                : <p><Tbc id="mailing-address">We are settling our new mailing address now that we have left the building. Until it is here, please ask us where to send it.</Tbc></p>}
+              {!site.mailingAddress && <p><a class="more" href="/contact/?about=giving#contact-form">Ask for the address</a></p>}
+            </div>
+          </li>
+          <li>
+            <p class="order__when">By Venmo</p>
+            <div class="order__what">
+              <h3>From your phone.</h3>
+              <p>In the Venmo app, search for <b>{g.venmoName}</b>. Say in the note what the gift is for if it is for something in particular.</p>
+              {g.venmoUrl && <p><a class="btn" href={g.venmoUrl} target="_blank" rel="noopener">Open Venmo</a></p>}
+              {DRAFT && !g.venmoUrl && <p class="form__demo"><Tbc id="venmo">Draft note: with the church’s Venmo link, a button that opens the profile directly appears here.</Tbc></p>}
+              <p class="rubric">You are not required to use Venmo.</p>
+            </div>
+          </li>
+          {g.onlineUrl && (
+            <li>
+              <p class="order__when">Online</p>
+              <div class="order__what">
+                <h3>By card or bank transfer.</h3>
+                <p>One gift, or the same amount every month.</p>
+                <p><a class="btn" href={g.onlineUrl} target="_blank" rel="noopener">Give online</a></p>
+              </div>
+            </li>
+          )}
+        </ol>
+        {DRAFT && !g.onlineUrl && (
+          <p class="form__demo c-6-7" style="margin-top:1rem"><Tbc id="online-giving">Draft note: there is no card or bank giving yet. When a service is chosen and its link is added, a fourth way, “Online”, appears in this list by itself.</Tbc></p>
+        )}
+      </div>
+    </div>
+  </section>
+
+  <section class="sec on-red" aria-labelledby="give-where">
+    <div class="wrap sheet-grid">
+      <h2 class="title c-1-7" id="give-where">Where it goes.</h2>
+      <div class="c-8-5 stack" style="align-self:end">
+        <p class="lede">To Sunday worship, and to our neighbors.</p>
+        <p>That means a room in the park, music, and a priest. It also means <Tbc id="acbc">$600 a month to the ACBC food shelf</Tbc>, a collection every quarter for our sister church in Liberia, and whatever the park asks of us next.</p>
+        <p><a class="btn btn--white" href="/neighbors/">See the work</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="give-fine">
+    <div class="wrap sheet-grid">
+      <h2 class="head c-1-5" id="give-fine">The small print.</h2>
+      <div class="c-7-6 stack">
+        <p><Tbc id="ein">{site.name} is a tax-exempt church. Our federal tax ID (EIN) is {g.ein}, and gifts are deductible as the law allows.</Tbc></p>
+        <p>If you would rather give time than money, <a href="/neighbors/#join">there is plenty to do</a>.</p>
+        <p class="fine">Questions about a gift, a pledge or a year-end statement go to our treasurer. <a href="/contact/?about=giving#contact-form">Write to us</a> and it will reach the right person.</p>
+      </div>
+    </div>
+  </section>
+</Base>

@@ -1,0 +1,35 @@
+---
+/**
+ * THIS SUNDAY
+ * Set like the cover of a service leaflet. It names the coming Sunday, says
+ * where and when, and shows the forecast for ten o'clock. The ribbon takes the
+ * color of that Sunday in the church year.
+ *
+ * Nobody has to edit this. It is worked out from the calendar when the site is
+ * built and checked again in the visitor's browser.
+ */
+import { site, directionsUrl, fullAddress } from '../data/site.js';
+import { describe, upcomingSunday, monthName, iso } from '../lib/church-year.js';
+
+const sunday = upcomingSunday(site.timeZone);
+const info = describe(sunday);
+const swatch = { white: '#b98a1c', blue: '#2a4c9c', green: '#2f6b4f', purple: '#5b3f87', red: '#b3141c' };
+---
+
+<aside class="leaflet" data-sunday data-iso={iso(sunday)} style={`--sunday-color:${swatch[info.color]}`} aria-label="This Sunday at Trinity">
+  <i class="ribbon" aria-hidden="true"></i>
+  <p class="leaflet__when">
+    <span data-sunday-kicker>This Sunday</span>, <span data-sunday-date>{monthName(sunday)} {sunday.getUTCDate()}</span>
+  </p>
+  <p class="leaflet__title" data-sunday-title>{info.title}</p>
+  <hr class="leaflet__rule" />
+  <p class="leaflet__what">
+    <b>Holy Eucharist at ten o’clock</b>
+    <span class="nb">{site.venue.name},</span> <span class="nb">{site.venue.street}</span>
+  </p>
+  <p class="rubric leaflet__sky" data-forecast hidden><span data-forecast-text></span></p>
+  <p class="leaflet__do">
+    <a class="btn btn--sm" href={directionsUrl} target="_blank" rel="noopener">Get directions</a>
+    <button class="btn btn--sm btn--line" type="button" data-ics data-location={`${site.venue.name}\\, ${fullAddress.replace(/,/g, '\\,')}`}>Add to my calendar</button>
+  </p>
+</aside>

@@ -1,0 +1,78 @@
+---
+/**
+ * CALENDAR
+ * What happens every week and every month, the holy days coming up, and the
+ * parish's own Google Calendar for everything else.
+ *
+ * The weekly and monthly lists come from src/data/site.js. The holy days are
+ * worked out from the calendar and remove themselves once they have passed.
+ */
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import Leaflet from '../components/Leaflet.astro';
+import Week from '../components/Week.astro';
+import Kalendar from '../components/Kalendar.astro';
+import Slip from '../components/Slip.astro';
+import Tbc from '../components/Tbc.astro';
+import { calendarEmbedUrl, calendarSubscribeUrl } from '../data/site.js';
+---
+
+<Base
+  title="Calendar"
+  description="What is on at Trinity Episcopal Church, Anoka: Holy Eucharist every Sunday at 10 am, Morning Prayer on Wednesdays, monthly gatherings, and the holy days ahead."
+>
+  <PageHead>
+    <Fragment slot="title">The calendar.</Fragment>
+    <Fragment slot="lede">
+      Every week, every month, and the holy days ahead. Nobody has to remember to update this page. It reads the date and works out the rest.
+    </Fragment>
+    <Fragment slot="actions">
+      <a class="btn" href="/plan-your-visit/">Plan a first visit</a>
+      <a class="btn btn--line" href="#cal-parish">The parish calendar</a>
+    </Fragment>
+    <Leaflet slot="aside" />
+  </PageHead>
+
+  <section class="sec sec--ruled" aria-labelledby="cal-week">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-7">
+          <h2 class="head" id="cal-week" style="margin-bottom:clamp(1.5rem,3vw,2.4rem)">The standing order.</h2>
+          <Week />
+          <p class="rubric" style="margin-top:1.3rem">Sunday worship is at the Anoka Senior Center. For anything else, the parish calendar below has the place.</p>
+        </div>
+        <div class="c-9-4 redletter">
+          <h2 class="subhead" style="margin-bottom:1rem">Red-letter days</h2>
+          <Kalendar show={7} />
+          <p class="fine" style="margin-top:0.8rem">Feasts and fasts were once printed in red in the church’s calendar, which is where the phrase comes from.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="cal-parish">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4 stack">
+          <h2 class="head" id="cal-parish">Everything else.</h2>
+          <p><Tbc id="calendar-upkeep">Meetings, one-off events and changes of plan go on the parish calendar, which is kept in Google Calendar.</Tbc></p>
+          <p><a class="more" href={calendarSubscribeUrl} target="_blank" rel="noopener">Add the parish calendar to your own</a></p>
+        </div>
+        <div class="c-6-7">
+          <div class="embed embed--tall" data-embed-holder>
+            <p data-embed-hide>The calendar comes from Google, which sets its own cookies. It loads only when you ask for it.</p>
+            <button class="btn btn--line" type="button" data-embed={calendarEmbedUrl} data-title="Trinity’s parish calendar">Show the calendar here</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--flush" aria-label="Sign up for our email">
+    <div class="wrap">
+      <Slip id="cal-news" />
+    </div>
+  </section>
+</Base>

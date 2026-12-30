@@ -1,0 +1,163 @@
+---
+/**
+ * OUR STORY
+ * 1858 to now, in the church's own dates and, where it has them, its own words.
+ * People and governance are at #people; "what is an Episcopal church" at #episco-what.
+ */
+import { Image } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import Plate from '../components/Plate.astro';
+import Tbc from '../components/Tbc.astro';
+import { photos } from '../data/photos.js';
+import { site, clergy, musicians, council, press, chronicle } from '../data/site.js';
+---
+
+<Base
+  title="Our story"
+  description="Trinity Episcopal Church has been in Anoka, Minnesota since September 1858. The story of two church buildings, a move across Sixth Avenue in 2026, and the people who lead Trinity now."
+>
+  <PageHead>
+    <Fragment slot="title">Since 1858.</Fragment>
+    <Fragment slot="lede">
+      Trinity is four months younger than the State of Minnesota. In that time we have met in a schoolhouse, built two churches, and moved into a room across the street from the second one.
+    </Fragment>
+    <Fragment slot="actions">
+      <a class="btn" href="#people">Meet the people who lead</a>
+      <a class="btn btn--line" href="#episco-what">What Episcopal means</a>
+    </Fragment>
+    <Plate slot="aside" photo="anniversary" sizes="(min-width: 60rem) 26vw, 70vw" class="plate--paper" eager>
+      The cover of our seventy-fifth anniversary bulletin, September 1933, with an engraving of the first church. The double rules on this website are borrowed from it.
+    </Plate>
+  </PageHead>
+
+  <section class="sec sec--flush" aria-labelledby="story-chronicle">
+    <div class="wrap sheet-grid">
+      <div class="c-1-4 stick stack">
+        <h2 class="head" id="story-chronicle">A short chronicle.</h2>
+        <p>The dates are from the parish’s own history. The longer version of the last three entries is below.</p>
+      </div>
+      <ol class="chronicle c-6-7">
+        {chronicle.map((c) => (
+          <li>
+            <p class="chronicle__year">{c.year}</p>
+            <div>
+              {c.when && <span class="chronicle__when">{c.when}</span>}
+              <p>{c.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  <section class="sec on-red" id="the-move" aria-labelledby="story-move">
+    <div class="wrap">
+      <h2 class="title" id="story-move" style="max-width:11em">A church plant with 160 years of history.</h2>
+      <div class="sheet-grid" style="margin-top:clamp(2rem,4.5vw,4rem)">
+        <div class="c-1-6 stack">
+          <p class="lede"><Tbc id="plant-quote">That is how we describe ourselves now, and we mean both halves of it.</Tbc></p>
+          <p><Tbc id="story-approval">In the fall of 2024 the budget made us ask how Trinity was going to live as a church. The building at Sixth Avenue and South Street had been ours since 1965, and looking after it had become more than a small congregation could carry.</Tbc></p>
+          <p>We took more than a year over the answer. Our leaders and our people discerned a continued call to worship and serve in the Anoka area, rather than closing or merging with another church. In January 2026 we began getting the building ready to turn over to the trustees of the diocese, and went looking for a room to rent.</p>
+          <p>We found one right across the street. The City of Anoka’s staff and leaders have been deeply welcoming, and we have worshipped at the Senior Center every week since.</p>
+        </div>
+        <div class="c-8-5 stack-lg">
+          <figure>
+            <blockquote class="quote">Setting aside responsibility for the building has released time, energy, and resources for worship and discipleship.</blockquote>
+            <figcaption class="by">From Trinity’s own account of the move, 2026</figcaption>
+          </figure>
+          <div class="stack">
+            <p>Belva Williams, one of our two wardens, wrote that the smaller room has brought new energy: people set up for the service together, the worship is more intimate, and coffee hour came with us.</p>
+            <p>Since the move we have held services outdoors in the park next door. The summer before, seven of us had carried cold water to a concert there, which is <a href="/neighbors/">a story of its own</a>.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec on-ink ardor" aria-label="From an old parish bulletin">
+    <div class="wrap">
+      <figure>
+        <blockquote class="ardor__text"><Tbc id="bulletin-quote">As long as that ardor persists there will be a church in Anoka.</Tbc></blockquote>
+        <figcaption class="by">From an old Trinity bulletin, writing about the “good churchmen and churchwomen” of the congregation. The original is in the archives of the Minnesota Historical Society.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec" id="episco-what" aria-labelledby="story-episcopal">
+    <div class="wrap sheet-grid">
+      <div class="c-1-5 stack">
+        <h2 class="head" id="story-episcopal">Episcopal, briefly.</h2>
+        <p class="rubric">It is pronounced eh-PISS-kuh-pull, and it means “having bishops”.</p>
+      </div>
+      <div class="c-7-6 stack">
+        <p class="lede">The Episcopal Church is the American branch of the Anglican family of churches. It has bishops, an old prayer book, and a long habit of weighing scripture, tradition and reason together.</p>
+        <p>At Trinity we believe in a loving, liberating and life-giving God. <Tbc id="inclusion">We believe in the inclusion of all in the life of the church, and we welcome all people, whatever their race, age, ethnicity, gender, sexual identity or sexual orientation.</Tbc></p>
+        <p>Trinity is a mission of the <a href={site.diocese.url} target="_blank" rel="noopener">{site.diocese.name}</a>, whose bishop is the Rt. Rev. Craig Loya. Being a mission means the bishop and our elected lay leaders share the leading with our vicar.</p>
+        <figure>
+          <blockquote class="quote">If it is not about love, it is not about God.</blockquote>
+          <figcaption class="by"><b>Bishop Michael Curry</b>, quoted on the front page of our old website</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" id="people" aria-labelledby="story-people">
+    <div class="wrap">
+      <hr class="oxford" />
+      <h2 class="head" id="story-people" style="margin-bottom:clamp(1.6rem,3.5vw,2.8rem)">The people who lead.</h2>
+      {[...clergy, ...musicians].map((p) => (
+        <article class="bio" id={p.id}>
+          <Image src={photos[p.photo].src} alt={p.alt} widths={[240, 360, 480]} sizes="(min-width: 44rem) 15rem, 60vw" loading="lazy" />
+          <div class="stack">
+            <div>
+              <h3 class="subhead">{p.name}</h3>
+              <p class="person__role">{p.role}</p>
+            </div>
+            <p><Tbc id="clergy-bios">{p.bio}</Tbc></p>
+            {p.invite && <p>{p.invite}</p>}
+            {p.id === 'dave' && <p><a class="more" href="/contact/?about=vicar#contact-form">Write to Fr. Dave</a></p>}
+          </div>
+        </article>
+      ))}
+
+      <div class="sheet-grid" style="margin-top:clamp(2.5rem,5vw,4.5rem)">
+        <div class="c-1-5 stack">
+          <h3 class="head">The Church Council.</h3>
+          <p>Officially it is the Bishop’s Committee. Its members are elected by the congregation for three-year terms and meet every month. The two wardens meet with the vicar every week.</p>
+        </div>
+        <div class="c-7-6">
+          <p class="label label--red" style="margin-bottom:0.6rem">Serving in {council.year}</p>
+          <Tbc id="council">
+            <ul class="names" role="list">
+              {council.members.map((m) => (
+                <li>{m.name}{m.role && <small>{m.role}</small>}</li>
+              ))}
+            </ul>
+          </Tbc>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="story-print">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <h2 class="head c-1-5" id="story-print">In print.</h2>
+        <div class="c-7-6 stack-lg">
+          <Tbc id="press-links">
+            <ul class="cites" role="list">
+              {press.map((a) => (
+                <li>
+                  {a.author && `${a.author}, `}“{a.href ? <a href={a.href} target="_blank" rel="noopener">{a.title}</a> : a.title},” <i>{a.source}</i>, {a.date}.
+                </li>
+              ))}
+            </ul>
+          </Tbc>
+          <p class="fine"><Tbc id="land">Trinity’s buildings, old and new, stand on the homelands of the Dakota and Anishinaabe peoples.</Tbc></p>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

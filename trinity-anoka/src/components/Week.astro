@@ -1,0 +1,45 @@
+---
+/**
+ * THE REGULAR WEEK
+ * What happens every week and every month. The times live in src/data/site.js
+ * (`weekly` and `monthly`), which matches the church's Google Calendar.
+ */
+import Tbc from './Tbc.astro';
+import { weekly, monthly } from '../data/site.js';
+const { which = 'both' } = Astro.props;
+---
+
+{which !== 'monthly' && (
+  <table class="week">
+    <caption class="label">Every week</caption>
+    <tbody>
+      {weekly.map((s) => (
+        <tr>
+          <th scope="row">{s.when}</th>
+          <td class="week__time">{s.time}</td>
+          <td class="week__what">
+            <span class="week__name">{s.name}</span>
+            <span class="week__note">{s.tbc ? <Tbc id={s.tbc}>{s.note}</Tbc> : s.note}</span>
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+)}
+{which !== 'weekly' && (
+  <table class="week" style={which === 'both' ? 'margin-top:2rem' : undefined}>
+    <caption class="label">Every month</caption>
+    <tbody>
+      {monthly.map((s) => (
+        <tr>
+          <th scope="row">{s.when}</th>
+          <td class="week__time">{s.time}</td>
+          <td class="week__what">
+            <span class="week__name">{s.name}</span>
+            <span class="week__note">{s.note}</span>
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+)}

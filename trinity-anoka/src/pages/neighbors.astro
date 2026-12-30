@@ -1,0 +1,183 @@
+---
+/**
+ * NEIGHBORS
+ * What Trinity does in Anoka, how to join in, the smaller gatherings that hold
+ * the congregation together (#community-life), and where to turn if you are
+ * the one who needs help (#need-help).
+ */
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import Plate from '../components/Plate.astro';
+import Tbc from '../components/Tbc.astro';
+import { site, partners } from '../data/site.js';
+---
+
+<Base
+  title="Neighbors"
+  description="How Trinity Episcopal Church serves Anoka: Meals on Wheels since 1976, the ACBC food shelf, Family Promise, and cold water at the concerts in George Green Park. Plus where to find help with food and housing."
+>
+  <PageHead>
+    <Fragment slot="title">Neighbors.</Fragment>
+    <Fragment slot="lede">
+      Trinity’s mission work has long been about “meeting the needs of people living on the margins, particularly the homeless and the hungry.” Since we moved into the park, it also means the people we can see from our windows.
+    </Fragment>
+    <Fragment slot="actions">
+      <a class="btn" href="#join">Join in</a>
+      <a class="btn btn--line" href="#need-help">I need a hand</a>
+    </Fragment>
+  </PageHead>
+
+  <section class="sec sec--ruled" aria-labelledby="nb-park">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4">
+          <Plate photo="popsicles" sizes="(min-width: 60rem) 30vw, 100vw">
+            July 27, 2025, in the parking lot of the church we have since left.
+          </Plate>
+        </div>
+        <div class="c-6-7 stack-lg">
+          <h2 class="head" id="nb-park">The George Green Park experiment.</h2>
+          <div class="prose">
+            <p class="lede">On a Sunday evening in July 2025, seven of us walked across the street to a six o’clock concert at the band shell, carrying forty-eight bottles of water and a couple of bags of popsicles.</p>
+            <p>People warmed up once we said we were from the church across the street. A storm ended the concert an hour early.</p>
+            <figure>
+              <blockquote class="quote">The tiniest little gesture can make a seemingly invisible building/person/thing - visible.</blockquote>
+              <figcaption class="by"><b>Julie Schoephoerster</b></figcaption>
+            </figure>
+            <figure>
+              <blockquote class="quote">I feel ready to try some other sort of experiment now!</blockquote>
+              <figcaption class="by"><b>Belva Williams</b></figcaption>
+            </figure>
+            <p>Six months later we moved into the park ourselves. Since then we have held services outdoors there. <Tbc id="whats-next">Still on the list: Morning Prayer at a local coffee shop, hospitality at the community concerts, and a blessing for the neighborhood’s pets.</Tbc></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="nb-work">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid" style="margin-bottom:clamp(1.6rem,3.5vw,2.8rem)">
+        <h2 class="head c-1-6" id="nb-work">The standing commitments.</h2>
+        <p class="c-8-5" style="align-self:end">The oldest of these goes back to 1976. None of them needs a building.</p>
+      </div>
+      <ul class="rows" role="list">
+        {partners.map((p) => (
+          <li>
+            <div>
+              <h3>{p.href ? <a href={p.href} target="_blank" rel="noopener">{p.name}</a> : p.name}</h3>
+              <p class="rows__tag">{p.since}</p>
+            </div>
+            <p>{p.tbc ? <Tbc id={p.tbc}>{p.text}</Tbc> : p.text}</p>
+          </li>
+        ))}
+        <li>
+          <div>
+            <h3>Headwaters Relief</h3>
+            <p class="rows__tag">When disaster strikes</p>
+          </div>
+          <p>We support Headwaters Relief Organization, a Minnesota group that sends volunteers to communities after a disaster.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec on-red" id="join" aria-labelledby="nb-join">
+    <div class="wrap sheet-grid">
+      <div class="c-1-6 stack">
+        <h2 class="title" id="nb-join">Join in.</h2>
+        <p class="lede">You do not have to be a member, or an Episcopalian, or sure about God, to carry a case of water.</p>
+      </div>
+      <div class="c-8-5 stack" style="align-self:end">
+        <p>The Mission Team plans all of this on the fourth Wednesday of the month at 10:00 am. Fr. Bob Pierson chairs it.</p>
+        <p><Tbc id="meals-on-wheels">Meals on Wheels always needs drivers for our week.</Tbc> The March food drive needs groceries. The park needs people willing to say hello.</p>
+        <p><a class="btn btn--white" href="/contact/?about=volunteer#contact-form">Tell us what you would like to do</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="community-life" aria-labelledby="nb-life">
+    <div class="wrap sheet-grid">
+      <div class="c-1-7 stack-lg">
+        <h2 class="head" id="nb-life">And each other.</h2>
+        <ul class="rows" role="list">
+          <li>
+            <div>
+              <h3>Coffee hour</h3>
+              <p class="rows__tag">Every Sunday</p>
+            </div>
+            <p>After the service. It is the easiest place to meet us, and nobody will mind if you only came for the coffee.</p>
+          </li>
+          <li>
+            <div>
+              <h3>Trinity Guild</h3>
+              <p class="rows__tag">Third Wednesday, September to May</p>
+            </div>
+            <p>All are welcome. Bring a bag lunch; beverages and dessert are provided. The Guild also funds a scholarship every year. <Tbc id="guild">Ask us where it is meeting this month.</Tbc></p>
+          </li>
+          <li>
+            <div>
+              <h3>Circle of Care</h3>
+              <p class="rows__tag">Monthly</p>
+            </div>
+            <p><Tbc id="circle-of-care">A monthly gathering led by Fr. Bob Pierson.</Tbc></p>
+          </li>
+          <li>
+            <div>
+              <h3>The prayer chain</h3>
+              <p class="rows__tag">Whenever it is needed</p>
+            </div>
+            <p>Trinity is a praying church. <a href="/contact/?about=prayer#contact-form">Ask us to pray</a> for you or for someone you love.</p>
+          </li>
+        </ul>
+      </div>
+      <div class="c-9-4">
+        <Plate photo="guild" sizes="(min-width: 60rem) 28vw, 80vw">
+          Trinity Guild members Kay Stickney, Patti Hawkinson and Marya Hage.
+        </Plate>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" id="need-help" aria-labelledby="nb-help">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-5 stack">
+          <h2 class="head" id="nb-help">If you are the one who needs a hand.</h2>
+          <p>Trinity is a small church and cannot always help directly. These are the people we would send a member of our own family to.</p>
+          <p class="rubric">If you are in danger right now, call 911.</p>
+          <p>If you would like someone to listen, or to pray with you, <a href="/contact/?about=vicar#contact-form">write to one of our priests</a>.</p>
+        </div>
+        <div class="c-7-6">
+          <Tbc id="help-resources">
+            <dl class="facts facts--wide">
+              <div>
+                <dt>Any need</dt>
+                <dd><b class="big">Call 211</b> United Way 211 answers day and night and knows what is open near you: food, rent, heat, a bed. Or text your ZIP code to 898-211.</dd>
+              </div>
+              <div>
+                <dt>Food</dt>
+                <dd><b class="big"><a href="tel:+17634220046">763-422-0046</a></b> <a href="https://www.acbcfoodshelf.com/" target="_blank" rel="noopener">ACBC Food Shelf</a>, 2615 9th Avenue North, Anoka.</dd>
+              </div>
+              <div>
+                <dt>A bed tonight</dt>
+                <dd><b class="big"><a href="tel:+17633237006">763-323-7006</a></b> Stepping Stone Emergency Housing, Anoka.</dd>
+              </div>
+              <div>
+                <dt>Families</dt>
+                <dd><a href="https://www.familypromiseanoka.org/" target="_blank" rel="noopener">Family Promise in Anoka County</a> works with families who have lost their housing, or are about to.</dd>
+              </div>
+              <div>
+                <dt>A crisis</dt>
+                <dd><b class="big"><a href="tel:988">Call or text 988</a></b> The Suicide and Crisis Lifeline, free, at any hour.</dd>
+              </div>
+            </dl>
+          </Tbc>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

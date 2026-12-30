@@ -1,0 +1,33 @@
+---
+/**
+ * PAGE NOT FOUND
+ * Old links from the Google Sites version are forwarded automatically
+ * (src/data/redirects.js). This is what anything else gets.
+ */
+import Base from '../layouts/Base.astro';
+import { nav, site } from '../data/site.js';
+---
+
+<Base title="Page not found" noindex description="That page is not here.">
+  <section class="sec">
+    <div class="wrap sheet-grid">
+      <div class="c-1-7 stack-lg">
+        <p class="label label--red">Page not found</p>
+        <h1 class="title">We have moved, and so has this page.</h1>
+        <p class="lede">In 2026 Trinity crossed Sixth Avenue, and then rebuilt its website. The link you followed points at something from before.</p>
+        <p class="btns">
+          <a class="btn" href="/">Go to the front page</a>
+          <a class="btn btn--line" href="/plan-your-visit/">Plan a first visit</a>
+        </p>
+      </div>
+      <div class="c-9-4" style="align-self:end">
+        <ul class="contents contents--ink" role="list">
+          {nav.map((n) => (
+            <li><a href={n.href}><b>{n.label}</b><i></i><span>{n.note}</span></a></li>
+          ))}
+        </ul>
+        <p class="fine" style="margin-top:1rem">Still stuck? Call {site.phone.display}.</p>
+      </div>
+    </div>
+  </section>
+</Base>

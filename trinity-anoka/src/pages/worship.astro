@@ -1,0 +1,193 @@
+---
+/**
+ * WORSHIP
+ * What happens on a Sunday and why, in the church's own words where it has
+ * them. The invitation to communion is the one Trinity uses.
+ */
+import { Image } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/PageHead.astro';
+import Plate from '../components/Plate.astro';
+import YearStrip from '../components/YearStrip.astro';
+import Week from '../components/Week.astro';
+import Tbc from '../components/Tbc.astro';
+import { photos } from '../data/photos.js';
+import { site, musicians } from '../data/site.js';
+
+const channel = site.social.youtubeChannelId;
+const liveEmbed = channel ? `https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}` : null;
+---
+
+<Base
+  title="Worship"
+  description="Sunday worship at Trinity Episcopal Church, Anoka: Holy Eucharist at 10 am with scripture, a sermon, prayers and communion open to all. In person at the Anoka Senior Center or live on YouTube."
+>
+  <PageHead>
+    <Fragment slot="title">How we worship.</Fragment>
+    <Fragment slot="lede">
+      Sunday at Trinity is Holy Eucharist: scripture, a sermon, prayers and communion, in an order Christians have kept for a very long time. We keep it in a rented room with a keyboard, a guitar, and a quilted cross between the windows.
+    </Fragment>
+    <Fragment slot="actions">
+      <a class="btn" href="/plan-your-visit/">Plan a first visit</a>
+      <a class="btn btn--line" href={site.social.streams} target="_blank" rel="noopener">Watch on YouTube</a>
+    </Fragment>
+    <Plate slot="aside" photo="room" sizes="(min-width: 60rem) 30vw, 100vw" eager>
+      A Sunday morning at the Senior Center.
+    </Plate>
+  </PageHead>
+
+  <section class="sec sec--ruled" aria-labelledby="worship-order">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4 stick stack">
+          <h2 class="head" id="worship-order">The order of service.</h2>
+          <p>Episcopal worship is participatory. The congregation has lines, and you are part of the congregation the moment you sit down.</p>
+          <p class="rubric">All may, some should, none must.</p>
+        </div>
+        <ol class="order c-6-7">
+          <li>
+            <p class="order__when">We gather</p>
+            <div class="order__what">
+              <h3>A hymn and an opening prayer.</h3>
+              <p>Erin and Stephen Berg lead the singing. The words are in front of you, and enthusiasm counts for more than pitch.</p>
+            </div>
+          </li>
+          <li>
+            <p class="order__when">We listen</p>
+            <div class="order__what">
+              <h3>Scripture, a psalm, a sermon.</h3>
+              <p>Readings from the Hebrew and Christian scriptures, with a psalm between them. Then one of the priests preaches on what we have just heard.</p>
+            </div>
+          </li>
+          <li>
+            <p class="order__when">We answer</p>
+            <div class="order__what">
+              <h3>An affirmation of faith, and prayers.</h3>
+              <p>We say together what the church believes, and then the congregation prays, for the world and for people by name.</p>
+            </div>
+          </li>
+          <li>
+            <p class="order__when">We are fed</p>
+            <div class="order__what">
+              <h3>Communion.</h3>
+              <p>All are welcome to God’s table to receive the bread and wine, or a blessing. If you would like a blessing, cross your hands on your chest. The wine comes in individual compostable cups. You may also choose not to leave your seat at all.</p>
+            </div>
+          </li>
+          <li>
+            <p class="order__when">Prayers for healing</p>
+            <div class="order__what">
+              <h3>The healing team is at the altar.</h3>
+              <p><Tbc id="healing">On Sundays our healing team gathers at the altar to pray with anyone who asks, and four times a year a healing service is part of the Eucharist.</Tbc></p>
+            </div>
+          </li>
+          <li>
+            <p class="order__when">We are sent</p>
+            <div class="order__what">
+              <h3>A blessing, a last hymn, coffee.</h3>
+              <p>The service ends by sending us out into the world. In practice most of us get as far as the coffee.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec on-red invitation" aria-labelledby="worship-invitation">
+    <div class="wrap">
+      <p class="label" id="worship-invitation">The invitation to communion, as we say it</p>
+      <blockquote class="invitation__text">
+        <p>The table of bread and wine is now made ready.</p>
+        <p>It is the table of company with Jesus, <span>and all who love him.</span></p>
+        <p>It is the table of sharing with the poor of the world, <span>with whom Jesus identified himself.</span></p>
+        <p>It is the table of communion with the earth, <span>in which Christ became incarnate.</span></p>
+        <p>So come to this table,</p>
+        <p>you who have much faith, <span>and you who would like to have more;</span></p>
+        <p>you who have been here often, <span>and you who have not been for a long time;</span></p>
+        <p>you who have tried to follow Jesus, <span>and you who have failed.</span></p>
+        <p>Come. It is Christ who invites us to meet him here.</p>
+      </blockquote>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="worship-music">
+    <div class="wrap sheet-grid">
+      <div class="c-1-5 stack">
+        <h2 class="head" id="worship-music">The music.</h2>
+        <p>Hymns, and whatever else Erin and Stephen bring that week. Between them they play piano, harp, guitar, bass, drums, lute and Irish bouzouki, though not all on the same Sunday.</p>
+      </div>
+      <ul class="people people--two c-7-6" role="list">
+        {musicians.map((p) => (
+          <li class="person">
+            <Image src={photos[p.photo].src} alt={p.alt} widths={[280, 420, 640]} sizes="(min-width: 60rem) 22vw, 46vw" loading="lazy" />
+            <h3 class="person__name">{p.name}</h3>
+            <p class="person__role">{p.role}</p>
+            <p class="person__bio"><Tbc id="clergy-bios">{p.bio}</Tbc></p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="worship-year">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-5 stack">
+          <h2 class="head" id="worship-year">The church keeps its own calendar.</h2>
+          <p>The year begins in Advent, four Sundays before Christmas, and each season has a color that turns up on the altar and on the priest. The ribbon at the top of this website changes with it.</p>
+          <p class="rubric">The black marker is today. Press any season to read about it.</p>
+        </div>
+        <div class="c-7-6" style="align-self:center">
+          <YearStrip />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" id="watch" aria-labelledby="worship-watch">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-5 stack">
+          <h2 class="head" id="worship-watch">From your kitchen table.</h2>
+          <p><Tbc id="youtube">The Sunday service is streamed live on YouTube at ten o’clock, and the recordings stay up.</Tbc> It is there for anyone who is ill, traveling, snowed in, or not ready to walk into a room yet.</p>
+          <p><a class="btn" href={site.social.streams} target="_blank" rel="noopener">Open our YouTube channel</a></p>
+        </div>
+        <div class="c-7-6">
+          {liveEmbed ? (
+            <div class="embed" data-embed-holder>
+              <p data-embed-hide>The video comes from YouTube, which sets its own cookies. It loads only when you ask for it.</p>
+              <button class="btn btn--line" type="button" data-embed={liveEmbed} data-title="Trinity’s Sunday service on YouTube">Show the video here</button>
+            </div>
+          ) : (
+            <Plate photo="altar" ratio="16 / 11" focus="50% 28%" sizes="(min-width: 60rem) 45vw, 100vw">
+              Fr. Bob Pierson at the altar at the Senior Center.
+            </Plate>
+          )}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="worship-week">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-7">
+          <h2 class="head" id="worship-week" style="margin-bottom:clamp(1.5rem,3vw,2.4rem)">Other times we pray.</h2>
+          <Week which="weekly" />
+          <div class="stack" style="margin-top:1.6rem">
+            <p><Tbc id="park-services">In the warm months we hold a service outdoors in George Green Park about once a month.</Tbc></p>
+            <p>Trinity is a praying church. When someone asks for prayer, our prayer chain is set going. <a href="/contact/?about=prayer#contact-form">Ask us to pray</a> for you or for someone you love.</p>
+          </div>
+        </div>
+        <div class="c-9-4 stack">
+          <h2 class="subhead">Baptisms, weddings, funerals</h2>
+          <p><Tbc id="sacraments">We baptize, marry and bury, in our room at the Senior Center or wherever suits the family. You do not need to be a member to ask.</Tbc></p>
+          <p><a class="more" href="/contact/?about=baptism#contact-form">Talk with a priest</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

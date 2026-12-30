@@ -1,0 +1,47 @@
+---
+/**
+ * RED-LETTER DAYS
+ * The big days of the church year that are coming up, worked out from the
+ * calendar. Past days drop off by themselves. To add a service time for one of
+ * them, add it to `holyDayTimes` below, for example:
+ *   'ash-wednesday': '7:00 pm'
+ */
+import Tbc from './Tbc.astro';
+import { site } from '../data/site.js';
+import { holyDaysFrom, todayIn, shortMonth, iso } from '../lib/church-year.js';
+
+const { show = 4 } = Astro.props;
+
+const holyDayTimes = {
+  // 'ash-wednesday': '7:00 pm',
+};
+
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// We list a whole year's worth so the page stays right between rebuilds:
+// past days hide themselves and the next ones step forward.
+const days = holyDaysFrom(todayIn(site.timeZone).date, 11);
+---
+
+<ul class="kalendar" data-keep={show}>
+  {days.map((d, i) => {
+    const isSunday = d.date.getUTCDay() === 0;
+    const time = holyDayTimes[d.key] || (isSunday ? '10:00 am' : null);
+    return (
+      <li data-date={iso(d.date)} hidden={i >= show}>
+        <div class="kalendar__day">
+          <small>{shortMonth(d.date)}</small>
+          <b>{d.date.getUTCDate()}</b>
+        </div>
+        <div>
+          <h3>{d.name}</h3>
+          <p class="kalendar__meta">
+            {time
+              ? <span class="weekday">{weekdays[d.date.getUTCDay()]}, {time}</span>
+              : <Tbc id="holy-day-times"><span class="weekday">{weekdays[d.date.getUTCDay()]}, time to be announced</span></Tbc>}
+            <span class="kalendar__blurb">{d.blurb}</span>
+          </p>
+        </div>
+      </li>
+    );
+  })}
+</ul>
