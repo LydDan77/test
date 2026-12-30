@@ -100,7 +100,9 @@
   --h3: clamp(1.55rem, 1.36rem + 0.8vw, 2.05rem);
   --h2: clamp(2.3rem, 1.5rem + 3.3vw, 4.4rem);
   --title: clamp(3rem, 1.3rem + 7vw, 7.25rem);
-  --statement: clamp(3.3rem, 1rem + 9.4vw, 8.5rem);
+  /* the front-page headline: its longest line is about five ems, so the size is
+     also held to a share of the screen, and it stays on three lines */
+  --statement: min(clamp(3.3rem, 1rem + 9.4vw, 8.5rem), 16.8vw);
 
   --wrap: 82rem;
   --gutter: clamp(1.25rem, 4.6vw, 4rem);
@@ -240,13 +242,16 @@ em, i, cite { font-style: italic; }
 .notice a { text-decoration-color: #fff; }
 
 .dateline { border-bottom: 1px solid var(--ink); font: 500 0.875rem/1.2 var(--sans); }
-.dateline .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.6rem; }
-.dateline__day { display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
+.dateline .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; min-height: 2.6rem; }
+.dateline__day { display: flex; align-items: center; gap: 0.55rem; min-width: 0; flex: 1 1 0; }
 .dateline__day span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab { flex: none; width: 0.6rem; height: 1.2rem; background: var(--season); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); }
-.dateline__when { display: none; text-decoration: none; }
+/* When and where, on every page. On a phone it gets a line of its own under the date. */
+.dateline__when { order: 3; flex: 0 0 100%; display: block; text-align: center; padding: 0.5rem 0 0.55rem; border-top: 1px solid var(--hair); text-decoration: none; }
+.dateline__street { display: none; }
+@media (min-width: 30rem) { .dateline__street { display: inline; } }
 .dateline__when:hover { color: var(--red); }
-.textsize { font: inherit; color: inherit; background: none; border: 0; padding: 0.6rem 0; cursor: pointer; white-space: nowrap; }
+.textsize { flex: none; font: inherit; color: inherit; background: none; border: 0; padding: 0.6rem 0; cursor: pointer; white-space: nowrap; }
 .textsize b { font: 700 1rem var(--sans); letter-spacing: 0; font-variant-caps: normal; }
 .textsize:hover { color: var(--red); }
 
@@ -257,6 +262,13 @@ em, i, cite { font-style: italic; }
 .mast__name { font-size: clamp(0.78rem, 3.9vw, 1.22rem); line-height: 1; font-variant-caps: small-caps; letter-spacing: 0.035em; align-self: end; white-space: nowrap; }
 .mast__line { font-style: italic; font-size: 0.98rem; line-height: 1.15; align-self: start; margin-top: 0.14rem; color: var(--ink-2); }
 .mast__line span { display: none; }
+/* the narrowest phones: keep the name clear of the Menu button */
+@media (max-width: 21.99rem) {
+  .mast__in { gap: 0.4rem; }
+  .mast__brand { column-gap: 0.4rem; }
+  .mast__mark { height: 1.85rem; }
+  .menu-btn { padding-inline: 0.6rem; letter-spacing: 0.06em; }
+}
 .menu-btn {
   font: 400 1.15rem/1 var(--serif); font-variant-caps: all-small-caps; letter-spacing: 0.1em;
   color: var(--ink); background: none; border: 1px solid var(--ink); padding: 0.62rem 0.85rem 0.7rem; cursor: pointer;
@@ -281,7 +293,9 @@ em, i, cite { font-style: italic; }
 body.menu-open { overflow: hidden; }
 
 @media (min-width: 66rem) {
-  .dateline__when { display: block; }
+  .dateline .wrap { flex-wrap: nowrap; }
+  .dateline__day { flex: 0 1 auto; }
+  .dateline__when { order: 0; flex: 0 1 auto; padding: 0; border-top: 0; }
   .mast { position: static; border-bottom: 0; text-align: center; padding: 1.5rem 0 1.25rem; }
   .mast__in { display: block; min-height: 0; }
   .mast__brand { display: inline-grid; grid-template-columns: auto; justify-items: center; }
@@ -638,27 +652,53 @@ body.review .on-red .tbc *, body.review .colophon .tbc * { color: #1c1700; }
 .statement span:nth-child(3) { padding-left: 0.84em; }
 .hero__say > * + * { margin-top: clamp(1.35rem, 2.6vw, 2.1rem); }
 .hero__say .lede { max-width: 21.5em; }
-.hero__see { position: relative; }
+.hero__see, .hero__photo { position: relative; }
 .hero__tag {
   position: absolute; left: 0; top: 1.1rem; background: var(--paper); padding: 0.32rem 0.85rem 0.48rem 0.75rem;
-  font-variant-caps: all-small-caps; letter-spacing: 0.11em; font-size: 1.1rem; line-height: 1.1;
+  font-variant-caps: all-small-caps; letter-spacing: 0.11em; font-size: clamp(0.92rem, 4.2vw, 1.1rem); line-height: 1.1;
 }
-.hero__see .leaflet { margin: -2.4rem 0.9rem 0; }
+.hero__credit { margin-top: 0.55rem; }
+/* On a phone or tablet the photograph comes straight after the headline, ahead of
+   the words, and the "This Sunday" leaflet closes the section. Only the look
+   changes: the page itself stays in reading order. */
+@media (max-width: 59.99rem) {
+  .hero__grid { gap: 0; }
+  .hero__say, .hero__see { display: contents; }
+  .hero__say > .statement { order: 1; }
+  .hero__photo { order: 2; margin-top: clamp(1.5rem, 5vw, 2.4rem); }
+  .hero__credit { order: 3; }
+  .hero__say > .lede { order: 4; }
+  .hero__say > .btns { order: 5; }
+  .hero__say > .rubric { order: 6; }
+  .hero__see > .leaflet { order: 7; margin-top: clamp(2.2rem, 6vw, 3rem); }
+  /* the leaflet just below has the same button */
+  .hero__dir { display: none; }
+}
 @media (min-width: 60rem) {
   .hero__grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+  /* beside the photograph the headline has seven twelfths of the page to itself */
+  .statement { font-size: min(var(--statement), 9.6vw); }
   .statement span:nth-child(2) { padding-left: 0.5em; }
   .statement span:nth-child(3) { padding-left: 1em; }
   .hero__see { margin-top: 0.9rem; }
-  .hero__see .leaflet { margin: -4.6rem 1.6rem 0 -3.4rem; }
+  /* the leaflet lies over the foot of the photograph and reaches into the gutter
+     between the columns, but never into the words on the left */
+  .hero__see .leaflet { margin: -4.6rem 1.6rem 0 calc(0.5rem - var(--gap)); }
+  .hero__credit { text-align: right; padding-right: 1.6rem; }
 }
 
 .move__title { max-width: 12.5em; }
 .move__grid { margin-top: clamp(2rem, 4.5vw, 4rem); }
-.move__second { margin-top: clamp(2.5rem, 5vw, 4.5rem); align-items: center; }
-.move__quote .quote { font-size: clamp(1.9rem, 1.3rem + 2.5vw, 3.4rem); line-height: 1.08; }
-@media (min-width: 60rem) { .move__second { align-items: end; } }
 
-.water { margin-top: clamp(2rem, 4.5vw, 4rem); }
+.water { align-items: start; }
+.first__door { max-width: 26rem; }
+/* "Who you will meet": the heading beside one row of faces */
+.meet { align-items: start; row-gap: clamp(1.6rem, 4vw, 2.4rem); }
+@media (min-width: 60rem) {
+  .meet .people { gap: var(--gap) clamp(1rem, 1.8vw, 1.75rem); }
+  .meet .person__name { font-size: 1.22rem; }
+  .meet .person__role { font-size: 0.96rem; }
+}
 .water .plate { max-width: 22rem; }
 .redletter { margin-top: 1.5rem; }
 @media (min-width: 60rem) { .redletter { margin-top: 0; padding-top: 0.6rem; } }
