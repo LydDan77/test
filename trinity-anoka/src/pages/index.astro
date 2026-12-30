@@ -1,8 +1,11 @@
 ---
 /**
  * THE FRONT PAGE
- * In order: where and when, what a first Sunday is like, why we moved, what we
- * do with our neighbors, who you will meet, the week ahead, and the sign-up.
+ * In order: where and when, what a first Sunday is like, what we believe, why
+ * we moved, what we do with our neighbors, who you will meet, the week ahead,
+ * and the sign-up. The vicar's brief: a visitor should be able to decide to
+ * come, and for that they need the time, what we believe, and what a service
+ * is like. Those three come first.
  */
 import { Image } from 'astro:assets';
 import Base from '../layouts/Base.astro';
@@ -50,6 +53,7 @@ const people = [...clergy, ...musicians];
           <p>Episcopal worship follows a printed order, so you always know what comes next. This is ours.</p>
           <p class="rubric">All may, some should, none must. It is an old Anglican saying, and it covers everything on this list.</p>
           <p><a class="more" href="/plan-your-visit/">Everything else a first-timer asks</a></p>
+          <p><a class="more" href="/plan-your-visit/#with-children">If you are bringing children</a></p>
         </div>
         <ol class="order c-6-7">
           <li>
@@ -84,6 +88,30 @@ const people = [...clergy, ...musicians];
             </div>
           </li>
         </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--ruled" aria-labelledby="home-believe">
+    <div class="wrap">
+      <hr class="oxford" />
+      <div class="sheet-grid">
+        <div class="c-1-4 stick stack">
+          <h2 class="head" id="home-believe">What we believe.</h2>
+          <p><Tbc id="who-we-are">We are faithful Episcopalians who know and care for one another, and we worship God through the traditional liturgy. We are open to change and to new possibilities, and committed to God, to this church community and to one another.</Tbc></p>
+          <p class="rubric">The long version is the catechism in the <a href="https://www.bcponline.org/" target="_blank" rel="noopener">Book of Common Prayer</a>.</p>
+          <p><a class="more" href="/our-story/#episco-what">What “Episcopal” means</a></p>
+        </div>
+        <div class="c-6-7 stack-lg">
+          <ul class="creed" role="list">
+            <li><b>We believe</b> in a loving, liberating and life-giving God: Father, Son and Holy Spirit.</li>
+            <li><b>We believe</b> in following the teachings of Jesus Christ, whose life, death and resurrection saved the world.</li>
+            <li><b>We believe</b> that God loves all people and calls us all to do the same, without exception.</li>
+            <li><b>We believe</b> <Tbc id="inclusion">in the inclusion of all in the life of the church, and we welcome all people, whatever their race, age, ethnicity, gender, sexual identity or sexual orientation.</Tbc></li>
+            <li><b>We believe</b> that leadership is a gift from God and can be expressed by all people in the church, lay or ordained.</li>
+          </ul>
+          <p><Tbc id="who-we-are">People who visit tell us much the same thing afterward: the welcome was warm, the liturgy meant something, and these are people who know and look after each other.</Tbc> If it has been a long time since you were in a church, or a church was hard on you, <a href="/plan-your-visit/#coming-back">there is a note for you</a>.</p>
+        </div>
       </div>
     </div>
   </section>

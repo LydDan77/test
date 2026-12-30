@@ -49,7 +49,15 @@ export const questions = {
   },
   children: {
     area: 'A first visit',
-    q: 'The old site describes Godly Play and a play table in the old building (2022). What is there for children in the Senior Center room today?',
+    q: 'The old site describes Godly Play and a play table in the old building (2022). The site now says there is no separate Sunday school at the moment. What is there for children in the Senior Center room today, and is there anything you would like families to know about what is planned?',
+  },
+  'who-we-are': {
+    area: 'A first visit',
+    q: 'This description of Trinity, and what visitors say afterward, are adapted from Fr. Dave’s answers to the website questions. Is it how the congregation would put it?',
+  },
+  'coming-back': {
+    area: 'A first visit',
+    q: 'These three answers are for people coming back to church after a long time or a hard experience, and for people who grew up Catholic or evangelical. Is the tone right, and is anything here more than Trinity can promise?',
   },
   gluten: {
     area: 'A first visit',
@@ -99,7 +107,7 @@ export const questions = {
   // ---- Our story
   'story-approval': {
     area: 'Our story',
-    q: 'May we tell the story of the move this way? Anything to change, soften or add?',
+    q: 'May we tell the story of the move this way? It matches Fr. Dave’s answers to the website questions. Anything to change, soften or add?',
   },
   'plant-quote': {
     area: 'Our story',
@@ -111,7 +119,7 @@ export const questions = {
   },
   'press-links': {
     area: 'Our story',
-    q: 'Please send the link to the Living Church article, and anything else written about the move.',
+    q: 'The Living Church article of October 2026 is listed without a link. Please send it, and anything else written about the move.',
   },
   photos: {
     area: 'Our story',

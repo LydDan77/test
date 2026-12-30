@@ -382,6 +382,11 @@ a:hover { color: var(--red); }
   .order__when { padding-top: 0.42em; }
 }
 
+/* What we believe: the church's own five lines, set as a litany. */
+.creed { list-style: none; padding: 0; border-top: 4px solid var(--ink); }
+.creed > li { padding: 1rem 0 1.15rem; border-bottom: 1px solid var(--ink); font-size: var(--h3); line-height: 1.16; text-wrap: pretty; }
+.creed b { color: var(--red); letter-spacing: 0.08em; margin-right: 0.12em; }
+
 /* Questions and answers, set like a call and response. */
 .dialogue { border-top: 1px solid var(--ink); }
 .dialogue > div { padding: 1.3rem 0 1.45rem; border-bottom: 1px solid var(--ink); display: grid; gap: 0.5rem 1.5rem; }
