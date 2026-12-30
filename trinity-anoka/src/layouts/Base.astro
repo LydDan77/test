@@ -96,6 +96,12 @@ const jsonLd = {
   <body>
     <a class="skip" href="#main">Skip to the main content</a>
 
+    {DRAFT && (
+      <p class="draftstrip">
+        <b>Draft for review.</b> This is not Trinity’s live website yet. That is still at <a href="https://www.trinityanoka.org/" target="_blank" rel="noopener">www.trinityanoka.org</a>.
+      </p>
+    )}
+
     {showAnnouncement && (
       <p class="notice" data-until={a.until}>
         {a.href ? <a href={a.href}>{a.text}</a> : a.text}

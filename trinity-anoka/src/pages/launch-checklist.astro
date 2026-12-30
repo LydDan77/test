@@ -61,7 +61,7 @@ const fixes = [
         <div class="c-1-4 stick stack">
           <h2 class="head" id="check-questions">{questionCount} questions for Fr. Dave and the Church Council.</h2>
           <p>Nearly everything on the site comes from Trinity’s own website and calendar and the diocese’s two articles. These are the things those did not settle.</p>
-          <p class="rubric">Press “Draft notes” at the bottom of any page to see each one highlighted where it appears. Ticks are remembered on this device.</p>
+          <p class="rubric">Press “Draft notes” at the bottom of any page to see each one highlighted where it appears. <span data-ticks-note>Ticks are remembered on this device.</span></p>
         </div>
         <div class="c-6-7 stack-lg">
           {Object.entries(groups).map(([area, list]) => (
@@ -71,7 +71,7 @@ const fixes = [
                 {list.map((q) => (
                   <li>
                     <label>
-                      <input type="checkbox" data-check={`q-${q.id}`} />
+                      <input type="checkbox" id={`tick-q-${q.id}`} data-check={`q-${q.id}`} />
                       <span>{q.q}</span>
                     </label>
                   </li>
@@ -96,7 +96,7 @@ const fixes = [
           {switches.map((s) => (
             <li>
               <label>
-                <input type="checkbox" data-check={`s-${s.id}`} checked={s.done} />
+                <input type="checkbox" id={`tick-s-${s.id}`} data-check={`s-${s.id}`} checked={s.done} />
                 <span>{s.title}</span>
                 <small>{s.how}</small>
               </label>

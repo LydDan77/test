@@ -80,7 +80,7 @@ const topics = [
               <div class="choices">
                 {topics.map((t, i) => (
                   <label class="choice">
-                    <input type="radio" name="topic" value={t.value} data-about={t.about} required={i === 0} />
+                    <input type="radio" name="topic" id={`contact-topic-${t.about.split(' ')[0]}`} value={t.value} data-about={t.about} required={i === 0} />
                     <span>{t.value}</span>
                   </label>
                 ))}

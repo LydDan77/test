@@ -234,6 +234,13 @@ function forms() {
         }
       }
       if (done) {
+        if (!send && !$('.form__demo', done)) {
+          // Not connected yet: say so, so nobody thinks a message has gone anywhere.
+          const note = document.createElement('p');
+          note.className = 'form__demo';
+          note.textContent = 'Draft note: nothing was sent. Below is what a visitor will see once this form is connected.';
+          done.prepend(note);
+        }
         $$('[data-form-name]', done).forEach((el) => (el.textContent = first ? `, ${first}` : ''));
         form.hidden = true;
         done.hidden = false;
@@ -351,6 +358,15 @@ function review() {
 
 /* ---------- the launch checklist remembers its ticks ---------- */
 function checklist() {
+  // Where the browser will keep nothing (a shared preview, some private windows), say so.
+  let keeps = true;
+  try {
+    localStorage.setItem('trinity-check-test', '1');
+    localStorage.removeItem('trinity-check-test');
+  } catch (e) {
+    keeps = false;
+  }
+  if (!keeps) $$('[data-ticks-note]').forEach((el) => (el.textContent = 'This view cannot remember ticks once it is closed.'));
   $$('[data-check]').forEach((box) => {
     const key = `trinity-check-${box.dataset.check}`;
     try {

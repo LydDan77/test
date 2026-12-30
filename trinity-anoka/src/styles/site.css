@@ -518,6 +518,7 @@ a:hover { color: var(--red); }
 .form__demo { font: 400 0.86rem/1.45 var(--sans); background: #fff3b8; color: #3a3000; padding: 0.6rem 0.75rem; }
 .form__done { border: 3px solid var(--ink); box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 5px var(--ink); padding: 1.9rem 1.6rem 2rem; }
 .form__done h3 { font-size: var(--h3); line-height: 1.1; margin-bottom: 0.5rem; }
+.form__done .form__demo { margin-bottom: 1.1rem; }
 .hp { position: absolute; left: -200vw; width: 1px; height: 1px; overflow: hidden; }
 
 .on-red .field input { border-bottom-color: #fff; color: #fff; }
@@ -579,6 +580,11 @@ body.review .tbc { background: #ffe66b; color: #1c1700; box-shadow: 0 0 0 0.12em
 body.review .on-red .tbc *, body.review .colophon .tbc * { color: #1c1700; }
 .tbc.is-flash { animation: flash 1.2s ease-out 1; }
 @keyframes flash { 0%, 40% { box-shadow: 0 0 0 0.5em #ff9d00; } 100% { box-shadow: 0 0 0 0.12em #ffe66b; } }
+/* The strip across the top of every page while the site is a draft. */
+.draftstrip { margin: 0; padding: 0.5rem var(--gutter); background: #ffe66b; color: #1c1700; text-align: center; font: 400 0.875rem/1.4 var(--sans); }
+.draftstrip b { font-weight: 700; }
+.draftstrip a { color: inherit; text-decoration-color: currentColor; }
+@media print { .draftstrip { display: none; } }
 .draft { position: fixed; right: 0.8rem; bottom: 0.8rem; z-index: 60; display: grid; justify-items: end; gap: 0.5rem; font: 400 0.9rem/1.4 var(--sans); }
 .draft__btn { font: 700 0.88rem/1 var(--sans); background: #ffe66b; color: #1c1700; border: 2px solid #1c1700; padding: 0.55rem 0.8rem; cursor: pointer; display: flex; gap: 0.45rem; align-items: center; }
 .draft__btn i { font-style: normal; background: #1c1700; color: #ffe66b; min-width: 1.45rem; padding: 0.16rem 0.3rem; text-align: center; }
@@ -586,7 +592,7 @@ body.review .on-red .tbc *, body.review .colophon .tbc * { color: #1c1700; }
 .draft__panel h2 { font: 700 1.02rem/1.2 var(--sans); margin-bottom: 0.4rem; }
 .draft__panel ol { margin: 0.6rem 0; padding-left: 1.3rem; }
 .draft__panel li { margin: 0.35rem 0; }
-.draft__panel button { font: inherit; text-align: left; background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
+.draft__panel button { vertical-align: top; font: inherit; text-align: left; background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
 .draft__panel a { text-decoration-color: currentColor; }
 
 /* ---------- 17. Launch checklist ---------- */

@@ -35,6 +35,12 @@ flash drive and opened with a double-click. Its forms are in demonstration mode
 and it asks search engines not to list it. The file is made from everything
 else here, so it is not kept in the repository.
 
+The same file can be put up as a shared page that opens from a link. Shown that
+way it sits inside a frame that cannot save files, print, load other websites
+or remember ticks on the checklist, so those parts say so where a button would
+otherwise do nothing. Each page has a name in the address (`#worship`,
+`#launch-checklist`), so a link can open on any of them.
+
 ## The idea
 
 Trinity left its building in January 2026 and now worships in a rented room
