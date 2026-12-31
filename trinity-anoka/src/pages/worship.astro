@@ -14,6 +14,8 @@ import Tbc from '../components/Tbc.astro';
 import { photos } from '../data/photos.js';
 import { site, musicians } from '../data/site.js';
 
+// Musicians are shown with a portrait once there is one in photos.js.
+const withPortraits = musicians.filter((p) => p.photo);
 const channel = site.social.youtubeChannelId;
 const liveEmbed = channel ? `https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}` : null;
 ---
@@ -25,7 +27,7 @@ const liveEmbed = channel ? `https://www.youtube-nocookie.com/embed/live_stream?
   <PageHead>
     <Fragment slot="title">How we worship.</Fragment>
     <Fragment slot="lede">
-      Sunday at Trinity is Holy Eucharist: scripture, a sermon, prayers and communion, in an order Christians have kept for a very long time. We keep it in a rented room with a keyboard, a guitar, and a quilted cross between the windows.
+      Sunday at Trinity is Holy Eucharist: scripture, a sermon, prayers and communion, in an order Christians have kept for a very long time. We keep it in a rented room, with the words on a large screen and a quilted cross between the windows.
     </Fragment>
     <Fragment slot="actions">
       <a class="btn" href="/plan-your-visit/">Plan a first visit</a>
@@ -42,7 +44,7 @@ const liveEmbed = channel ? `https://www.youtube-nocookie.com/embed/live_stream?
       <div class="sheet-grid">
         <div class="c-1-4 stick stack">
           <h2 class="head" id="worship-order">The order of service.</h2>
-          <p>Episcopal worship is participatory. The congregation has lines, and you are part of the congregation the moment you sit down.</p>
+          <p>The congregation sings and says parts of the prayers. You are welcome to join in as much, or as little, as you feel comfortable.</p>
           <p class="rubric">All may, some should, none must.</p>
         </div>
         <ol class="order c-6-7">
@@ -50,7 +52,7 @@ const liveEmbed = channel ? `https://www.youtube-nocookie.com/embed/live_stream?
             <p class="order__when">We gather</p>
             <div class="order__what">
               <h3>A hymn and an opening prayer.</h3>
-              <p>Erin and Stephen Berg lead the singing. The words are in front of you, and enthusiasm counts for more than pitch.</p>
+              <p>We begin by singing. The words are up on the screen, and enthusiasm counts for more than pitch.</p>
             </div>
           </li>
           <li>
@@ -71,14 +73,14 @@ const liveEmbed = channel ? `https://www.youtube-nocookie.com/embed/live_stream?
             <p class="order__when">We are fed</p>
             <div class="order__what">
               <h3>Communion.</h3>
-              <p>All are welcome to God’s table to receive the bread and wine, or a blessing. If you would like a blessing, cross your hands on your chest. The wine comes in individual compostable cups. You may also choose not to leave your seat at all.</p>
+              <p>All are welcome to God’s table to receive the bread and wine, or a blessing. If you would like a blessing, cross your hands on your chest. The wine is shared from a common cup, and you are welcome to sip or to refrain. Be assured that communion in the bread alone is still full communion. You may also choose not to leave your seat at all.</p>
             </div>
           </li>
           <li>
-            <p class="order__when">Prayers for healing</p>
+            <p class="order__when">Healing prayer</p>
             <div class="order__what">
-              <h3>The healing team is at the altar.</h3>
-              <p><Tbc id="healing">On Sundays our healing team gathers at the altar to pray with anyone who asks, and four times a year a healing service is part of the Eucharist.</Tbc></p>
+              <h3>Toward the back of the room, during communion.</h3>
+              <p><Tbc id="healing">While communion is being shared, our healing team is toward the back of the room to pray with anyone who asks. Four times a year a healing service is part of the Eucharist.</Tbc></p>
             </div>
           </li>
           <li>
@@ -114,18 +116,23 @@ const liveEmbed = channel ? `https://www.youtube-nocookie.com/embed/live_stream?
     <div class="wrap sheet-grid">
       <div class="c-1-5 stack">
         <h2 class="head" id="worship-music">The music.</h2>
-        <p>Hymns, and whatever else Erin and Stephen bring that week. Between them they play piano, harp, guitar, bass, drums, lute and Irish bouzouki, though not all on the same Sunday.</p>
       </div>
-      <ul class="people people--two c-7-6" role="list">
-        {musicians.map((p) => (
-          <li class="person">
-            <Image src={photos[p.photo].src} alt={p.alt} widths={[280, 420, 640]} sizes="(min-width: 60rem) 22vw, 46vw" loading="lazy" />
-            <h3 class="person__name">{p.name}</h3>
-            <p class="person__role">{p.role}</p>
-            <p class="person__bio"><Tbc id="clergy-bios">{p.bio}</Tbc></p>
-          </li>
-        ))}
-      </ul>
+      <div class="c-7-6 stack">
+        <p class="lede">We sing hymns, all of us together.</p>
+        <p>The words are on the screen, and there are hymnals for anyone who would like one in their hands. {musicians.length > 0 && <Tbc id="music">{`${musicians.map((p) => p.name).join(' and ')} ${musicians.length > 1 ? 'are' : 'is'} leading our music for now.`}</Tbc>}</p>
+        {withPortraits.length > 0 && (
+          <ul class="people people--two" role="list">
+            {withPortraits.map((p) => (
+              <li class="person">
+                <Image src={photos[p.photo].src} alt={p.alt} widths={[280, 420, 640]} sizes="(min-width: 60rem) 22vw, 46vw" loading="lazy" />
+                <h3 class="person__name">{p.name}</h3>
+                <p class="person__role">{p.role}</p>
+                {p.bio && <p class="person__bio">{p.bio}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   </section>
 

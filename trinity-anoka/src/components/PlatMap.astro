@@ -3,8 +3,13 @@
  * THE MAP
  * A plat of the block, drawn to scale from OpenStreetMap's survey data: Sixth
  * Avenue, the park, the Senior Center where we worship now, and the corner we
- * left. Every number below is metres east (x) and north (y) of the Senior
- * Center, so a street or building can be corrected by editing its points.
+ * left. Every number below is metres east (x) and north (y) of one fixed point
+ * on the block (45.1916229 north, 93.3811658 west), so a street or building
+ * can be corrected by editing its points.
+ *
+ * Which building is the Senior Center comes from Fr. Dave, who corrected the
+ * first draft: it is the one set back from Sixth Avenue, not the one beside
+ * the avenue. The church's own map link for 1500 6th Avenue lands on it too.
  *
  * The one thing that is NOT surveyed is the outline of the old church lot,
  * which is not on the public map. It is drawn where the church's own history
@@ -35,9 +40,9 @@ const paths = [
   [[112, 36], [109, 21], [106, 15], [101, -2], [95, -7], [80, -17], [81, -22], [83, -27], [85, -34], [75, -57], [70, -74], [69, -83], [60, -91], [48, -91], [38, -97], [26, -101], [-3, -101], [-9, -103], [-12, -108]],
   [[89, -11], [74, 6], [64, 15], [53, 22], [46, 22], [43, 18], [43, 5], [49, -14], [48, -21], [38, -22]],
 ];
-const seniorCenter = [[-9, -10], [-8, 12], [4, 12], [3, 4], [16, 3], [15, -11]];
+const seniorCenter = [[23, 20], [35, 20], [34, -1], [22, -1]];
 const buildings = [
-  [[23, 20], [35, 20], [34, -1], [22, -1]],
+  [[-9, -10], [-8, 12], [4, 12], [3, 4], [16, 3], [15, -11]], // the building between the Senior Center and the avenue
   [[123, 15], [135, 15], [136, 17], [143, 17], [143, 15], [150, 15], [149, -3], [142, -3], [142, -4], [135, -4], [135, -3], [127, -3], [127, 7], [123, 8]],
   [[155, 5], [167, 5], [167, 1], [165, 1], [165, -5], [154, -5]],
   [[-229, -36], [-228, -21], [-223, -21], [-223, -19], [-207, -20], [-207, -37], [-223, -37], [-223, -36]], // Hans Bakery
@@ -55,7 +60,7 @@ const pool = [[147, -49], [147, -63], [124, -62], [125, -41], [129, -30], [133, 
 const courts = [[100, -97, 12, 24], [115, -97, 11, 24], [129, -97, 12, 23]];
 // Where the church's history places the building we left (see the note above).
 const oldLot = [[-112, -105], [-30, -107.6], [-28.2, -34], [-112, -31]];
-const trees = [[128, 52], [160, 40], [174, 60], [171, -6], [58, -74], [30, -68], [88, -104], [160, -100], [150, -78], [100, -45], [88, 28], [150, 62]];
+const trees = [[6, 42], [160, 40], [174, 60], [171, -6], [58, -74], [30, -68], [88, -104], [160, -100], [150, -78], [100, -45], [66, -6], [158, 65]];
 ---
 
 <figure class="plat-figure">
@@ -64,7 +69,7 @@ const trees = [[128, 52], [160, 40], [174, 60], [171, -6], [58, -74], [30, -68],
       <svg viewBox="-212 -125 424 290" role="img" aria-labelledby={`${id}-title ${id}-desc`}>
         <title id={`${id}-title`}>Map: where Trinity worships now, and the corner it left</title>
         <desc id={`${id}-desc`}>
-          Sixth Avenue runs north to south and ends at South Street. The Anoka Senior Center, where Trinity worships, is on the east side of Sixth Avenue at the edge of George Green Park, where Washington Street meets the avenue. Its parking is just south of the building. The church building Trinity left in 2026 was on the west side of Sixth Avenue at South Street, a short walk away. The park’s band shell is between the two.
+          Sixth Avenue runs north to south and ends at South Street. The Anoka Senior Center, where Trinity worships, is on the east side of Sixth Avenue at the edge of George Green Park. A short drive leaves the avenue where Washington Street meets it, and the Senior Center is the second building along that drive, with parking in front of it. The church building Trinity left in 2026 was on the west side of Sixth Avenue at South Street, a short walk away. The park’s band shell is between the two.
         </desc>
         <defs>
           <pattern id={`${id}-hatch`} width="2.6" height="2.6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -104,7 +109,7 @@ const trees = [[128, 52], [160, 40], [174, 60], [171, -6], [58, -74], [30, -68],
 
         {/* buildings */}
         {buildings.map((b) => <path d={Z(b)} fill={`url(#${id}-hatch)`} class="thin" />)}
-        {/* parking beside the Senior Center */}
+        {/* parking in front of the Senior Center, along the drive */}
         <path d="M-3 25.5v6M2 25.5v6M7 25.5v6M12 25.5v6M17 25.5v6M22 25.5v6M27 25.5v6M32 25.5v6M37 25.5v6M-3 31.5h40" class="thin" fill="none" />
         {/* the band shell */}
         <path d="M2 79.5a6 6 0 0 1 0 11z" fill="#17140f" />
@@ -115,8 +120,8 @@ const trees = [[128, 52], [160, 40], [174, 60], [171, -6], [58, -74], [30, -68],
         <path d="M-71 39.5v9.5M-74.6 42.6h7.2" class="cross" />
 
         {/* the walk across the street, January 2026 */}
-        <path d="M-27 34C-24 22-19 13-11.5 8.5" class="walk" />
-        <path d="M-10.2 7.6l-6.6-.2 3.4 5.4z" fill="#b3141c" />
+        <path d="M-27 34Q-19 16.5-7 15.2L14 15Q25.5 15 27 9.5" class="walk" />
+        <path d="M27.9 3.9L30 9.9L24 9.1Z" fill="#b3141c" />
 
         {/* where we worship now */}
         <path d={Z(seniorCenter)} fill="#b3141c" />
@@ -125,8 +130,8 @@ const trees = [[128, 52], [160, 40], [174, 60], [171, -6], [58, -74], [30, -68],
         <g class="st">
           <text class="sixth" transform="translate(-2.4 -17) rotate(-90)">6TH AVENUE</text>
           <text x="34" y="138.5">SOUTH STREET</text>
-          <text x="-116" y="9.5">WASHINGTON ST.</text>
-          <text x="-116" y="-93">BRISBIN STREET</text>
+          <text x="-114" y="9.5">WASHINGTON ST.</text>
+          <text x="-114" y="-93">BRISBIN STREET</text>
           <text transform="translate(203 -52) rotate(90)">7TH AVENUE</text>
           <text transform="translate(-181 -20) rotate(-90)">5TH AVENUE</text>
         </g>
@@ -137,17 +142,15 @@ const trees = [[128, 52], [160, 40], [174, 60], [171, -6], [58, -74], [30, -68],
           <text x="-71" y="78" text-anchor="middle">1965 to 2026</text>
           <text x="13" y="88.5">band shell</text>
           <text x="43" y="32.5">parking</text>
-          <text x="150" y="-22" text-anchor="middle">Aquatic Center</text>
+          <text x="123" y="14" text-anchor="middle" class="wide-only">Aquatic Center</text>
           <text x="-22" y="153">school</text>
         </g>
         <g class="park-name">
-          <text x="57" y="-55" text-anchor="middle">GEORGE GREEN</text>
-          <text x="57" y="-42.5" text-anchor="middle">PARK</text>
+          <text x="12" y="-58">GEORGE GREEN PARK</text>
         </g>
         <g class="here">
-          <text x="-31" y="-53" text-anchor="end" class="here__name">SENIOR CENTER</text>
-          <text x="-31" y="-40.5" text-anchor="end" class="here__line">We worship here.</text>
-          <path d="M-29 -43.5L-10 -13.5" />
+          <text x="19" y="-36" class="here__name">SENIOR CENTER</text>
+          <text x="19" y="-24" class="here__line">We worship here.</text>
         </g>
 
         {/* north, and a scale */}
@@ -182,7 +185,13 @@ const trees = [[128, 52], [160, 40], [174, 60], [171, -6], [58, -74], [30, -68],
   .st text { font-size: 7.4px; letter-spacing: 1.5px; fill: #17140f; }
   .st text.sixth { font-size: 7px; letter-spacing: 1px; }
   .it text { font-size: 10px; font-style: italic; fill: #17140f; paint-order: stroke; stroke: #fff; stroke-width: 3.2px; stroke-linejoin: round; }
-  .park-name text { font-size: 9px; letter-spacing: 2px; fill: #17140f; paint-order: stroke; stroke: #fff; stroke-width: 3.6px; stroke-linejoin: round; }
+  /* On a phone the map is cropped to the middle of the block, so the park's name is set smaller to fit, and the pool's label, which would be cut in half, is left off. */
+  .park-name text { font-size: 7.4px; letter-spacing: 1px; fill: #17140f; paint-order: stroke; stroke: #fff; stroke-width: 3.6px; stroke-linejoin: round; }
+  .wide-only { display: none; }
+  @media (min-width: 44rem) {
+    .park-name text { font-size: 9px; letter-spacing: 2px; }
+    .wide-only { display: inline; }
+  }
   .here text { paint-order: stroke; stroke: #fff; stroke-width: 3.6px; stroke-linejoin: round; fill: #b3141c; }
   .here__name { font-size: 10.2px; letter-spacing: 1px; }
   .here__line { font-size: 10.6px; font-style: italic; }

@@ -1,9 +1,9 @@
 ---
 /**
  * GIVE
- * Four plain ways, in the order most people will want them. The online and
- * Venmo buttons appear by themselves once their links are added to
- * `giving` in src/data/site.js.
+ * Plain ways to give, in the order most people will want them. Online giving
+ * is about to change: its button appears by itself once the new link is added
+ * to `giving` in src/data/site.js.
  */
 import Base from '../layouts/Base.astro';
 import PageHead from '../components/PageHead.astro';
@@ -58,7 +58,6 @@ const g = site.giving;
               <h3>From your phone.</h3>
               <p>In the Venmo app, search for <b>{g.venmoName}</b>. Say in the note what the gift is for if it is for something in particular.</p>
               {g.venmoUrl && <p><a class="btn" href={g.venmoUrl} target="_blank" rel="noopener">Open Venmo</a></p>}
-              {DRAFT && !g.venmoUrl && <p class="form__demo"><Tbc id="venmo">Draft note: with the church’s Venmo link, a button that opens the profile directly appears here.</Tbc></p>}
               <p class="rubric">You are not required to use Venmo.</p>
             </div>
           </li>
@@ -74,7 +73,7 @@ const g = site.giving;
           )}
         </ol>
         {DRAFT && !g.onlineUrl && (
-          <p class="form__demo c-6-7" style="margin-top:1rem"><Tbc id="online-giving">Draft note: there is no card or bank giving yet. When a service is chosen and its link is added, a fourth way, “Online”, appears in this list by itself.</Tbc></p>
+          <p class="form__demo c-6-7" style="margin-top:1rem"><Tbc id="online-giving">Draft note: online giving is changing in the next few weeks. When the new service is ready and its link is added, a fourth way, “Online”, appears in this list by itself, and the Venmo instructions can come down.</Tbc></p>
         )}
       </div>
     </div>

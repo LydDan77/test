@@ -54,7 +54,7 @@ const topics = [
             </div>
             <div>
               <dt>Telephone</dt>
-              <dd><Tbc id="phone"><a href={site.phone.href}>{site.phone.display}</a></Tbc></dd>
+              <dd><a href={site.phone.href}>{site.phone.display}</a></dd>
             </div>
             <div>
               <dt>Email</dt>
@@ -62,11 +62,11 @@ const topics = [
             </div>
             <div>
               <dt>By mail</dt>
-              <dd>{site.mailingAddress || <Tbc id="mailing-address">New mailing address to come. Please do not send mail to 1415 6th Avenue.</Tbc>}</dd>
+              <dd>{site.mailingAddress || <Tbc id="mailing-address">Our mailing address is about to change. Please ask us before you send anything.</Tbc>}</dd>
             </div>
             <div>
               <dt>Elsewhere</dt>
-              <dd><a href={site.social.youtube} target="_blank" rel="noopener">YouTube</a>, <a href={site.social.facebook} target="_blank" rel="noopener">Facebook</a></dd>
+              <dd><Tbc id="social"><a href={site.social.youtube} target="_blank" rel="noopener">YouTube</a>, <a href={site.social.facebook} target="_blank" rel="noopener">Facebook</a></Tbc></dd>
             </div>
           </dl>
           <p class="rubric"><Tbc id="phone">If someone is dying or has died, do not wait for Wednesday. Telephone, and say so in the message.</Tbc></p>
@@ -139,7 +139,7 @@ const topics = [
         </div>
         <div class="c-6-7">
           <PlatMap id="contact-plat">
-            Drawn to scale. Sixth Avenue ends at South Street. <Tbc id="old-lot">The dashed outline is the corner we left.</Tbc> Map data © OpenStreetMap contributors.
+            Drawn to scale. Sixth Avenue ends at South Street. The dashed outline is the corner we left. <Tbc id="map">The red building is where we worship now.</Tbc> Map data © OpenStreetMap contributors.
           </PlatMap>
         </div>
       </div>

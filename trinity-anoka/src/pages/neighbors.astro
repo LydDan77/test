@@ -61,7 +61,10 @@ import { site, partners } from '../data/site.js';
       <hr class="oxford" />
       <div class="sheet-grid" style="margin-bottom:clamp(1.6rem,3.5vw,2.8rem)">
         <h2 class="head c-1-6" id="nb-work">The standing commitments.</h2>
-        <p class="c-8-5" style="align-self:end">The oldest of these goes back to 1976. None of them needs a building.</p>
+        <div class="c-8-5 stack" style="align-self:end">
+          <p>The oldest of these goes back to 1976. None of them needs a building.</p>
+          <p><Tbc id="story-approval">That is part of why we gave ours up. We did not want to be supporting a building. We wanted to support people with real needs. If you are looking for a church that puts its money into people instead of property, come and see us.</Tbc></p>
+        </div>
       </div>
       <ul class="rows" role="list">
         {partners.map((p) => (
@@ -150,6 +153,7 @@ import { site, partners } from '../data/site.js';
           <p>Trinity is a small church and cannot always help directly. These are the people we would send a member of our own family to.</p>
           <p class="rubric">If you are in danger right now, call 911.</p>
           <p>If you would like someone to listen, or to pray with you, <a href="/contact/?about=vicar#contact-form">write to one of our priests</a>.</p>
+          <p id="recovery"><Tbc id="recovery">People in recovery are always welcome with us. Narcotics Anonymous, Gamblers Anonymous and Alcoholics Anonymous all met in our old building, with our support.</Tbc></p>
         </div>
         <div class="c-7-6">
           <Tbc id="help-resources">

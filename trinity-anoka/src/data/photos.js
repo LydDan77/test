@@ -16,8 +16,6 @@ import popsicles from '../assets/photos/popsicles.jpg';
 import altar from '../assets/photos/at-the-altar.jpg';
 import dave from '../assets/photos/dave-mceachron.jpg';
 import bob from '../assets/photos/bob-pierson.jpg';
-import erin from '../assets/photos/erin-berg.jpg';
-import stephen from '../assets/photos/stephen-berg.jpg';
 import guild from '../assets/photos/trinity-guild.jpg';
 import anniversary from '../assets/photos/anniversary-1933.jpg';
 
@@ -44,8 +42,6 @@ export const photos = {
   },
   dave: { src: dave, alt: 'Fr. Dave McEachron, smiling, in a gray jacket and clerical collar.', credit: null },
   bob: { src: bob, alt: 'Fr. Bob Pierson, smiling, in a black clerical shirt.', credit: null },
-  erin: { src: erin, alt: 'Erin Berg singing at the keyboard in the room at the Senior Center.', credit: null },
-  stephen: { src: stephen, alt: 'Stephen Berg playing guitar at a microphone in the room at the Senior Center.', credit: null },
   guild: {
     src: guild,
     alt: 'Three women of the Trinity Guild at a round table set with green decorations.',

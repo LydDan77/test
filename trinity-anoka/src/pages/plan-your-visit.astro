@@ -18,7 +18,7 @@ const action = site.forms.visit;
 
 <Base
   title="Your first Sunday"
-  description="What to expect on a first Sunday at Trinity Episcopal Church in Anoka: where the door is, where to park, how long it takes, what happens at communion, and what to do with children."
+  description="What to expect on a first Sunday at Trinity Episcopal Church in Anoka: where the door is, where to park, how long it takes, what happens at communion and what to do with children."
 >
   <PageHead>
     <Fragment slot="title">Your first Sunday.</Fragment>
@@ -38,7 +38,7 @@ const action = site.forms.visit;
       <div class="sheet-grid">
         <div class="c-1-7">
           <Plate photo="door" sizes="(min-width: 60rem) 55vw, 100vw" eager>
-            The Anoka Senior Center, from Sixth Avenue. <Tbc id="door">The front door is at the top of the ramp.</Tbc>
+            The Anoka Senior Center. The front door is at the top of the ramp.
           </Plate>
         </div>
         <div class="c-9-4 stack">
@@ -56,15 +56,15 @@ const action = site.forms.visit;
             </div>
             <div>
               <dt>When</dt>
-              <dd>Sundays at 10:00 am. <Tbc id="door">The door is open from about half past nine.</Tbc></dd>
+              <dd>Sundays at 10:00 am. The door is open by nine, and most people arrive about ten minutes before the service.</dd>
             </div>
             <div>
               <dt>Parking</dt>
-              <dd><Tbc id="parking">Free, in the lot beside the building. Turn in where Washington Street meets Sixth Avenue.</Tbc></dd>
+              <dd>In the lot in front of the building, or on the street. <Tbc id="parking">Turn in where Washington Street meets Sixth Avenue.</Tbc></dd>
             </div>
             <div>
               <dt>Access</dt>
-              <dd>A ramp to the front door, with accessible parking next to it. <Tbc id="accessibility">The room and restrooms are on one level.</Tbc></dd>
+              <dd>A ramp to the front door, with accessible parking next to it. The restrooms are accessible, and the words of the service are on a large screen. <Tbc id="accessibility">There are no steps between the door and the room.</Tbc></dd>
             </div>
             <div>
               <dt>Lost?</dt>
@@ -78,7 +78,7 @@ const action = site.forms.visit;
         </div>
         <div class="c-6-7">
           <PlatMap id="visit-plat">
-            Drawn to scale. Sixth Avenue ends at South Street. <Tbc id="old-lot">The dashed outline is the corner we left.</Tbc> Map data © OpenStreetMap contributors.
+            Drawn to scale. Sixth Avenue ends at South Street. The dashed outline is the corner we left. <Tbc id="map">The red building is where we worship now.</Tbc> Map data © OpenStreetMap contributors.
           </PlatMap>
         </div>
       </div>
@@ -96,7 +96,7 @@ const action = site.forms.visit;
         <div>
           <dt>How long does it take?</dt>
           <dd>
-            <p><Tbc id="service-length">About an hour. We start at ten and are pouring coffee by eleven.</Tbc> Come a few minutes early if you would like to settle in first.</p>
+            <p>About an hour. We start at ten and are pouring coffee by eleven, or ten past. Come a few minutes early if you would like to settle in first.</p>
           </dd>
         </div>
         <div id="with-children">
@@ -121,21 +121,22 @@ const action = site.forms.visit;
         <div>
           <dt>I will not know when to stand or sit.</dt>
           <dd>
-            <p>Nobody does at first. <Tbc id="bulletin">The whole service is printed in the bulletin you are handed at the door</Tbc>, and the room moves together, so you can follow along or stay put.</p>
+            <p>Nobody does at first. Every word of the service is up on a large screen, and there are hymnals if you would like one in your hands. The room moves together, so you can follow along or stay put.</p>
             <p class="rubric">All may, some should, none must.</p>
           </dd>
         </div>
         <div>
           <dt>May I take communion?</dt>
           <dd>
-            <p>Yes. All are welcome at God’s table. You may receive the bread and wine, come forward for a blessing with your hands crossed on your chest, or stay in your seat. The wine is served in small individual cups.</p>
-            <p><Tbc id="gluten">If you need gluten-free bread, tell the priest as you come up.</Tbc></p>
+            <p>Yes. All are welcome at God’s table. You may receive the bread and wine, come forward for a blessing with your hands crossed on your chest, or stay in your seat.</p>
+            <p>The wine is shared from a common cup, and you are welcome to sip or to refrain. Be assured that communion in the bread alone is still full communion. That is also the way to receive if you do not drink alcohol.</p>
+            <p><Tbc id="gluten">If you need gluten-free bread, please tell us before you come and we will have some ready.</Tbc></p>
           </dd>
         </div>
         <div>
           <dt>Am I the kind of person you mean by “all”?</dt>
           <dd>
-            <p><Tbc id="inclusion">Yes. Trinity welcomes all people without exception, whatever their race, age, ethnicity, gender, sexual identity or sexual orientation.</Tbc> That goes for people who are not sure what they believe, and people who have not been inside a church in thirty years.</p>
+            <p><Tbc id="inclusion">Yes. Trinity welcomes all people without exception, whatever their race, age, ethnicity, gender, sexual identity or sexual orientation.</Tbc> That goes for people who are not sure what they believe, people in recovery and people who have not been inside a church in thirty years.</p>
           </dd>
         </div>
         <div id="coming-back">
@@ -156,6 +157,12 @@ const action = site.forms.visit;
           <dd>
             <p><Tbc id="coming-back">Probably more than you expect.</Tbc> Anglicans have long described their way as a middle way between Catholic and Protestant. If you grew up Catholic, you will know the shape of the service: scripture, a sermon, prayers, and communion every Sunday. If you come from an evangelical church, you will hear a good deal of the Bible read aloud, and a sermon on what was read.</p>
             <p>Either way, you are welcome at communion from your first Sunday.</p>
+          </dd>
+        </div>
+        <div id="meet-the-vicar">
+          <dt>Could I talk with the priest before I come?</dt>
+          <dd>
+            <p><Tbc id="meet-vicar">Yes. Fr. Dave, our vicar, would love to meet with you, for a general chat about faith or about what is going on in your life.</Tbc> <a href="/contact/?about=vicar#contact-form">Ask for a time</a> and say whether you would like a call or an email.</p>
           </dd>
         </div>
         <div>
@@ -184,10 +191,13 @@ const action = site.forms.visit;
       <div class="c-7-6 stack-lg">
         <h2 class="head" id="visit-front">Who will be at the front.</h2>
         <div class="stack">
-          <p class="lede">One of two priests: Fr. Dave McEachron, our vicar, or Fr. Bob Pierson. Erin and Stephen Berg lead the music from the keyboard and the guitar.</p>
+          <p class="lede">One of two priests: Fr. Dave McEachron, our vicar, or Fr. Bob Pierson. <Tbc id="music">Jeff Kidder is leading the music for now.</Tbc></p>
           <p>After the service they will be holding coffee like everybody else. Go and say hello, or let one of them find you.</p>
         </div>
-        <p><a class="btn btn--white" href="/our-story/#people">Meet them</a></p>
+        <p class="btns">
+          <a class="btn btn--white" href="/our-story/#people">Meet them</a>
+          <a class="more" href="#meet-the-vicar">Or meet the vicar before you come</a>
+        </p>
       </div>
     </div>
   </section>
@@ -195,9 +205,9 @@ const action = site.forms.visit;
   <section class="sec" id="say-hello" aria-labelledby="visit-hello">
     <div class="wrap sheet-grid">
       <div class="c-1-5 stack">
-        <h2 class="head" id="visit-hello">Tell us you are coming.</h2>
-        <p>Then one of us will watch for you at the door, and you will have a name to ask for.</p>
-        <p class="rubric">You do not have to. Plenty of people just turn up.</p>
+        <h2 class="head" id="visit-hello">Tell us you are coming, if you like.</h2>
+        <p class="rubric">You do not have to. Plenty of people just turn up, and that is fine.</p>
+        <p>If you do, one of us will watch for you at the door and you will have a name to ask for. <Tbc id="children">Tell us about children and we can have something ready for them.</Tbc></p>
       </div>
       <div class="c-7-6">
         <form class="form" data-form="visit" action={action || undefined} method="post">

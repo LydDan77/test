@@ -39,8 +39,9 @@ export const site = {
     landmark: 'in George Green Park',
     // What we hand to Google Maps and Apple Maps for directions.
     mapsQuery: 'Anoka Senior Center, 1500 6th Ave, Anoka, MN 55303',
-    // From the map link on the church's own website.
-    geo: { lat: 45.1916229, lon: -93.3811658 },
+    // From the map link the church's own website uses for 1500 6th Avenue.
+    // It lands on the building Fr. Dave confirmed is the Senior Center.
+    geo: { lat: 45.1916802, lon: -93.3807725 },
   },
   // Our home from Christmas 1965 until January 2026. People still drive here.
   formerBuilding: { street: '1415 6th Avenue', corner: 'Sixth Avenue and South Street' },
@@ -67,7 +68,8 @@ export const site = {
 
   // ---- Giving ---------------------------------------------------------------
   giving: {
-    // Paste the link from the online giving service here once one is chosen.
+    // Online giving is about to change. Paste the new service's link here when
+    // it is ready, and the Give page shows an "Online" button by itself.
     onlineUrl: null,
     // How the church appears in the Venmo app.
     venmoName: 'Trinity Episcopal Anoka',
@@ -172,22 +174,17 @@ export const clergy = [
     invite: 'He chairs the Mission Outreach Team, leads the monthly Circle of Care, and presides at the altar about twice a month.',
   },
 ];
+// Who leads the music. Add `photo` (a name from photos.js), `alt` and `bio`
+// when there is a portrait and a few lines to go with it, and the Worship and
+// Our story pages will show them.
 export const musicians = [
   {
-    id: 'erin',
-    name: 'Erin Berg',
-    role: 'Music Director',
-    photo: 'erin',
-    alt: 'Erin Berg singing at the keyboard in the room at the Senior Center.',
-    bio: 'Music Director since September 2019. Erin taught elementary music for 35 years, has sung with the Minnesota Chorale since 1996, and plays piano and harp.',
-  },
-  {
-    id: 'stephen',
-    name: 'Stephen Berg',
-    role: 'Music Assistant',
-    photo: 'stephen',
-    alt: 'Stephen Berg playing guitar at a microphone in the room at the Senior Center.',
-    bio: 'With us since 2019. Stephen plays guitar, bass, drums, lute and Irish bouzouki, and writes songs.',
+    id: 'jeff',
+    name: 'Jeff Kidder',
+    role: 'Interim musician',
+    photo: null,
+    alt: null,
+    bio: null,
   },
 ];
 // Trinity is a mission of the diocese, so its elected leaders are a Church
@@ -256,7 +253,7 @@ export const press = [
     title: 'A Centuries-Old Minnesota Parish Starts Afresh',
     source: 'The Living Church',
     date: 'October 10, 2026',
-    href: null,
+    href: 'https://livingchurch.org/news/news-episcopal-church/a-centuries-old-minnesota-parish-starts-afresh/',
   },
 ];
 

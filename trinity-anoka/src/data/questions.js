@@ -2,8 +2,9 @@
  * OPEN QUESTIONS
  *
  * Nearly everything on the site comes from the church's own website, its public
- * calendar, and the diocese's two articles about Trinity. This is the list of
- * what those did not settle. Each one is tagged in the pages with
+ * calendar, the diocese's two articles about Trinity, and the answers Fr. Dave
+ * and the Church Council gave to the first round of questions. This is the list
+ * of what those did not settle. Each one is tagged in the pages with
  * <Tbc id="...">. Press "Draft notes" at the bottom of any page to see them
  * highlighted in place.
  *
@@ -13,32 +14,20 @@
 
 export const questions = {
   // ---- Finding us
+  map: {
+    area: 'Finding us',
+    q: 'The map now shows the Senior Center as the building Fr. Dave pointed to, the one set back from Sixth Avenue, with parking drawn in front of it. Is the red building right now, and is the parking in the right place?',
+  },
   parking: {
     area: 'Finding us',
-    q: 'Where should people park on Sunday, and is it free? The photograph shows spaces by the front door.',
-  },
-  door: {
-    area: 'Finding us',
-    q: 'Is the front door on 6th Avenue the one to use, and from what time is it open on Sunday?',
-  },
-  'old-lot': {
-    area: 'Finding us',
-    q: 'The old church is not on the public map, so its place on our map is drawn from the history page (west side of 6th Avenue at South Street). Is the dashed outline in the right spot?',
+    q: 'Parking is now described as the lot in front of the building, or the street. Is the lot free on Sunday mornings, and is the turn where Washington Street meets Sixth Avenue the way in?',
   },
   accessibility: {
     area: 'Finding us',
-    q: 'The photo shows a ramp and accessible parking. Inside: are the restrooms accessible, and is there large print or any hearing assistance?',
+    q: 'Thank you for confirming the restrooms. Are there any steps between the front door and the room? Is there large print or any hearing assistance?',
   },
 
   // ---- A first visit
-  'service-length': {
-    area: 'A first visit',
-    q: 'About how long does the Sunday service run? The site says it ends around eleven.',
-  },
-  bulletin: {
-    area: 'A first visit',
-    q: 'Is the whole service printed in a bulletin each week, or do people use the prayer book and hymnal?',
-  },
   'no-spotlight': {
     area: 'A first visit',
     q: 'We promise newcomers they will not be asked to stand up or introduce themselves. Is that right?',
@@ -49,23 +38,23 @@ export const questions = {
   },
   children: {
     area: 'A first visit',
-    q: 'The old site describes Godly Play and a play table in the old building (2022). The site now says there is no separate Sunday school at the moment. What is there for children in the Senior Center room today, and is there anything you would like families to know about what is planned?',
-  },
-  'who-we-are': {
-    area: 'A first visit',
-    q: 'This description of Trinity, and what visitors say afterward, are adapted from Fr. Dave’s answers to the website questions. Is it how the congregation would put it?',
+    q: 'The old site describes Godly Play and a play table in the old building (2022). The site now says there is no separate Sunday school at the moment, and that with notice something will be ready for children. What is there for children in the Senior Center room today, and is there anything you would like families to know about what is planned?',
   },
   'coming-back': {
     area: 'A first visit',
     q: 'These three answers are for people coming back to church after a long time or a hard experience, and for people who grew up Catholic or evangelical. Is the tone right, and is anything here more than Trinity can promise?',
   },
+  'meet-vicar': {
+    area: 'A first visit',
+    q: 'As suggested, the I’m new page now offers a one-to-one with the vicar before a first visit. Is Fr. Dave happy with the wording, and how will people hear back?',
+  },
   gluten: {
     area: 'A first visit',
-    q: 'Is gluten-free bread available at communion, and is there an alcohol-free option?',
+    q: 'Gluten-free bread: the site now asks people to tell us beforehand, as Fr. Dave suggested. Once the Altar Guild keeps some on hand, should it say to ask at the altar instead?',
   },
   inclusion: {
     area: 'A first visit',
-    q: 'Are you happy with this wording about who is welcome, including at weddings? It follows the “We Believe” page of the old site.',
+    q: 'Fr. Dave is generally happy with this wording about who is welcome, including at weddings, and expects to adjust it. What should change?',
   },
 
   // ---- Worship
@@ -87,7 +76,7 @@ export const questions = {
   },
   healing: {
     area: 'Worship',
-    q: 'Does the healing team still pray with people at the altar each Sunday, with a healing service every quarter?',
+    q: 'The site now says the healing team prays with people toward the back of the room during communion. Is that every Sunday, and is there still a healing service every quarter?',
   },
   sacraments: {
     area: 'Worship',
@@ -97,7 +86,11 @@ export const questions = {
   // ---- People
   'clergy-bios': {
     area: 'People',
-    q: 'Dave, Bob, Erin and Stephen: these short biographies are trimmed from the old staff page. Please check them, and say if you would like a different photograph.',
+    q: 'Dave and Bob: these short biographies are trimmed from the old staff page. Please check them, and say if you would like a different photograph.',
+  },
+  music: {
+    area: 'People',
+    q: 'The site now names Jeff Kidder as our interim musician. How would you like the change in the music described, if at all? What is Jeff’s title, what does he play, and may we have a photograph he is happy with?',
   },
   council: {
     area: 'People',
@@ -107,11 +100,15 @@ export const questions = {
   // ---- Our story
   'story-approval': {
     area: 'Our story',
-    q: 'May we tell the story of the move this way? It matches Fr. Dave’s answers to the website questions. Anything to change, soften or add?',
+    q: 'The story of the move now says what the first round of feedback asked for: the building was taking money and energy that belonged with our neighbors, and the members chose people over property on purpose. Is the wording right, here, on the front page and on the Neighbors page?',
   },
   'plant-quote': {
     area: 'Our story',
     q: 'The old history page says “a church plant with 160 years of history.” Trinity is now 168. Keep the line as written, or update the number?',
+  },
+  history: {
+    area: 'Our story',
+    q: 'It was suggested that the history say more about Trinity’s community work, especially Family Table and Family Promise. What was Trinity’s part in starting each, and in what years? A few sentences from someone who was there would do.',
   },
   'bulletin-quote': {
     area: 'Our story',
@@ -119,7 +116,7 @@ export const questions = {
   },
   'press-links': {
     area: 'Our story',
-    q: 'The Living Church article of October 2026 is listed without a link. Please send it, and anything else written about the move.',
+    q: 'The Living Church article is linked now. Is there anything else written about the move that should be listed?',
   },
   photos: {
     area: 'Our story',
@@ -127,7 +124,7 @@ export const questions = {
   },
   logo: {
     area: 'Our story',
-    q: 'The drawing at the top was traced from the small logo on the old site. Is there an original, and who drew it? It looks like the entrance of the old building. Keep it, or commission a new one?',
+    q: 'A new logo is planned. The drawing at the top stays until it is ready, and it is one file to replace. Who is making the new one, and when is it expected?',
   },
   land: {
     area: 'Our story',
@@ -135,6 +132,10 @@ export const questions = {
   },
 
   // ---- Neighbors
+  recovery: {
+    area: 'Neighbors',
+    q: 'The Neighbors page now says that Narcotics Anonymous, Gamblers Anonymous and Alcoholics Anonymous met in the old building, and that people in recovery are always welcome. We read “GA” as Gamblers Anonymous: is that right? Where do those groups meet now, in case someone asks?',
+  },
   'meals-on-wheels': {
     area: 'Neighbors',
     q: 'Is the Meals on Wheels rhythm still a week about every six weeks? Who should a new volunteer contact?',
@@ -163,15 +164,11 @@ export const questions = {
   // ---- Giving
   'online-giving': {
     area: 'Giving',
-    q: 'Do you want card and bank giving online, with recurring gifts? Does the diocese offer a service?',
-  },
-  venmo: {
-    area: 'Giving',
-    q: 'What is the link to the church’s Venmo profile, so the button can open it directly?',
+    q: 'Online giving is changing in the next few weeks. When the new service is ready, please send its link, and say whether the Venmo instructions should come down at the same time.',
   },
   'mailing-address': {
     area: 'Giving',
-    q: 'Where should checks and letters be sent now that the building has been handed over?',
+    q: 'The mailing address is about to change, so the site asks people to write to us before sending anything. Please send the new address once it is settled.',
   },
   ein: {
     area: 'Giving',
@@ -181,7 +178,11 @@ export const questions = {
   // ---- Contact and email
   phone: {
     area: 'Contact and email',
-    q: 'Is (763) 421-1196 still the number, and who answers it now?',
+    q: 'The telephone number is confirmed. Is this note right about telephoning when someone is dying or has died, and what should a caller expect to reach?',
+  },
+  social: {
+    area: 'Contact and email',
+    q: 'The site links to YouTube and Facebook. Is there an Instagram account to add, and who will keep each of them active?',
   },
   prayer: {
     area: 'Contact and email',

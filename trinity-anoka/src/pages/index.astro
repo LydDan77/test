@@ -24,7 +24,8 @@ import Tbc from '../components/Tbc.astro';
 import { photos } from '../data/photos.js';
 import { site, directionsUrl, clergy, musicians } from '../data/site.js';
 
-const people = [...clergy, ...musicians];
+// Faces on the front page: everyone who has a portrait.
+const people = [...clergy, ...musicians].filter((p) => p.photo);
 ---
 
 <Base home>
@@ -58,7 +59,7 @@ const people = [...clergy, ...musicians];
       <div class="sheet-grid">
         <div class="c-1-4 stack">
           <h2 class="head" id="home-first">A first Sunday, in order.</h2>
-          <p>Episcopal worship follows a printed order, so you always know what comes next. This is ours.</p>
+          <p>Episcopal worship follows a set order, so you always know what comes next. This is ours.</p>
           <p><a class="more" href="/plan-your-visit/">Everything else a first-timer asks</a></p>
           <p><a class="more" href="/plan-your-visit/#with-children">If you are bringing children</a></p>
           <Plate photo="door" class="first__door" ratio="5 / 4" focus="46% 60%" sizes="(min-width: 60rem) 30vw, 100vw">
@@ -70,7 +71,7 @@ const people = [...clergy, ...musicians];
             <p class="order__when">A little before ten</p>
             <div class="order__what">
               <h3>Come in by the front door.</h3>
-              <p>The Senior Center is the low tan building under the oaks, on the park side of Sixth Avenue. There is a ramp up to the door, and <Tbc id="parking">parking right beside it</Tbc>.</p>
+              <p>The Senior Center is the low tan building under the oaks, on the park side of Sixth Avenue. There is a ramp up to the door. Park in the lot in front of the building, or on the street.</p>
               <p class="rubric">If you find yourself at the church building on the corner of South Street, you are across the street from us. We left that one in 2026.</p>
             </div>
           </li>
@@ -78,7 +79,7 @@ const people = [...clergy, ...musicians];
             <p class="order__when">Ten o’clock</p>
             <div class="order__what">
               <h3>Scripture, a sermon, prayers.</h3>
-              <p>We sing. We hear readings from the Hebrew and Christian scriptures and say a psalm. One of the priests preaches. Then come an affirmation of faith and the prayers of the congregation.</p>
+              <p>We sing. We hear readings from the Hebrew and Christian scriptures and say a psalm. One of the priests preaches. Then come an affirmation of faith and the prayers of the congregation. Every word is up on a large screen.</p>
               <p class="rubric">Stand, sit and sing when the room does, or stay as you are and listen. Nobody is keeping score.</p>
             </div>
           </li>
@@ -86,12 +87,12 @@ const people = [...clergy, ...musicians];
             <p class="order__when">Then communion</p>
             <div class="order__what">
               <h3>All are welcome at God’s table.</h3>
-              <p>Receive the bread and wine, or come forward for a blessing with your hands crossed on your chest, or stay in your seat. The wine is served in small individual cups.</p>
+              <p>Receive the bread and wine, or come forward for a blessing with your hands crossed on your chest, or stay in your seat. The wine is shared from a common cup, and you are welcome to sip or to refrain.</p>
               <p class="rubric">The invitation we use says: come, you who have much faith, and you who would like to have more.</p>
             </div>
           </li>
           <li>
-            <p class="order__when"><Tbc id="service-length">About eleven</Tbc></p>
+            <p class="order__when">About eleven</p>
             <div class="order__what">
               <h3>Coffee and treats.</h3>
               <p>One of our wardens calls it “our highly valued coffee hour,” which is accurate. Stay five minutes or an hour.</p>
@@ -108,7 +109,7 @@ const people = [...clergy, ...musicians];
       <div class="sheet-grid">
         <div class="c-1-4 stick stack">
           <h2 class="head" id="home-believe">What we believe.</h2>
-          <p><Tbc id="who-we-are">We are faithful Episcopalians who know and care for one another, and we worship God through the traditional liturgy. We are open to change and to new possibilities, and committed to God, to this church community and to one another.</Tbc></p>
+          <p>We are faithful Episcopalians who know and care for one another, and we worship God through the traditional liturgy. We are open to change and to new possibilities, and committed to God, to this church community and to one another.</p>
           <p class="rubric">The long version is the catechism in the <a href="https://www.bcponline.org/" target="_blank" rel="noopener">Book of Common Prayer</a>.</p>
           <p><a class="more" href="/our-story/#episco-what">What “Episcopal” means</a></p>
         </div>
@@ -120,7 +121,7 @@ const people = [...clergy, ...musicians];
             <li><b>We believe</b> <Tbc id="inclusion">in the inclusion of all in the life of the church, and we welcome all people, whatever their race, age, ethnicity, gender, sexual identity or sexual orientation.</Tbc></li>
             <li><b>We believe</b> that leadership is a gift from God and can be expressed by all people in the church, lay or ordained.</li>
           </ul>
-          <p><Tbc id="who-we-are">People who visit tell us much the same thing afterward: the welcome was warm, the liturgy meant something, and these are people who know and look after each other.</Tbc> If it has been a long time since you were in a church, or a church was hard on you, <a href="/plan-your-visit/#coming-back">there is a note for you</a>.</p>
+          <p>People who visit tell us much the same thing afterward: the welcome was warm, the liturgy meant something, and these are people who know and look after each other. If it has been a long time since you were in a church, or a church was hard on you, <a href="/plan-your-visit/#coming-back">there is a note for you</a>.</p>
         </div>
       </div>
     </div>
@@ -131,13 +132,13 @@ const people = [...clergy, ...musicians];
       <h2 class="title move__title" id="home-move">In January 2026 we crossed Sixth Avenue.</h2>
       <div class="sheet-grid move__grid">
         <div class="c-1-4 stack">
-          <p>Our old building was finished for Christmas 1965, with a sanctuary built to hold three hundred. Sixty years on, a small congregation was looking after a very large roof.</p>
-          <p>We could have closed, or merged with another parish. We chose to stay in Anoka, hand the building to the diocese and rent a room from the city, right across the street. What used to go into the building now goes into worship and into the neighborhood.</p>
+          <p>Our old building was finished for Christmas 1965, with a sanctuary built to hold three hundred. Sixty years on, a small congregation was looking after a very large roof, <Tbc id="story-approval">and the money and energy it took were not reaching our neighbors.</Tbc></p>
+          <p>We could have closed, or merged with another parish. <Tbc id="story-approval">Our members chose, deliberately, to stay in Anoka, hand the building to the diocese and rent a room from the city, right across the street. We would sooner put what we have into people than into property.</Tbc></p>
           <p><a class="more" href="/our-story/">The whole story, from 1858</a></p>
         </div>
         <div class="c-6-7">
           <PlatMap id="home-plat">
-            The block, drawn to scale. Sixth Avenue ends at South Street, and the Senior Center stands on the park side, where Washington Street comes in. <Tbc id="old-lot">The dashed outline is the corner we left.</Tbc> Map data © OpenStreetMap contributors.
+            The block, drawn to scale. Sixth Avenue ends at South Street, and the Senior Center stands on the park side, where Washington Street comes in. The dashed outline is the corner we left. <Tbc id="map">The red building is where we worship now.</Tbc> Map data © OpenStreetMap contributors.
           </PlatMap>
         </div>
       </div>
@@ -177,9 +178,10 @@ const people = [...clergy, ...musicians];
       <div class="sheet-grid meet">
         <div class="c-1-4 stack">
           <h2 class="head" id="home-people">Who you will meet.</h2>
-          <p>Two priests and two musicians, all of them easy to talk to. <a href="/our-story/#people">The elected Church Council</a> does the rest of the leading.</p>
+          <p>Two priests, both easy to talk to. <Tbc id="music">Jeff Kidder is leading the music for now</Tbc>, and <a href="/our-story/#people">the elected Church Council</a> does the rest of the leading.</p>
+          <p><a class="more" href="/plan-your-visit/#meet-the-vicar">Meet the vicar before you come</a></p>
         </div>
-        <ul class="people c-6-7" role="list">
+        <ul class="people people--two meet__faces c-6-7" role="list">
           {people.map((p) => (
             <li class="person">
               <Image src={photos[p.photo].src} alt={p.alt} widths={[200, 320, 480]} sizes="(min-width: 60rem) 12vw, 44vw" loading="lazy" />

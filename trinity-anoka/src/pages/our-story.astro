@@ -57,8 +57,8 @@ import { site, clergy, musicians, council, press, chronicle } from '../data/site
       <div class="sheet-grid" style="margin-top:clamp(2rem,4.5vw,4rem)">
         <div class="c-1-6 stack">
           <p class="lede"><Tbc id="plant-quote">That is how we describe ourselves now, and we mean both halves of it.</Tbc></p>
-          <p><Tbc id="story-approval">In the fall of 2024 the budget made us ask how Trinity was going to live as a church. The building at Sixth Avenue and South Street had been ours since 1965, and looking after it had become more than a small congregation could carry.</Tbc></p>
-          <p>We took more than a year over the answer. Our leaders and our people discerned a continued call to worship and serve in the Anoka area, rather than closing or merging with another church. In January 2026 we began getting the building ready to turn over to the trustees of the diocese, and went looking for a room to rent.</p>
+          <p>In the fall of 2024 the budget made us ask how Trinity was going to live as a church. The building at Sixth Avenue and South Street had been ours since 1965, and looking after it had become more than a small congregation could carry. <Tbc id="story-approval">Our resources and energy were being spent on caring for the building rather than on connecting with our neighbors through outreach, mission and service.</Tbc></p>
+          <p>We took more than a year over the answer. Our leaders and our people discerned a continued call to worship and serve in the Anoka area, rather than closing or merging with another church. <Tbc id="story-approval">It was a conscious decision of the members. We did not want to be supporting a building when there were people with real needs to support.</Tbc> In January 2026 we began getting the building ready to turn over to the trustees of the diocese, and went looking for a room to rent.</p>
           <p>We found one right across the street. The City of Anoka’s staff and leaders have been deeply welcoming, and we have worshipped at the Senior Center every week since.</p>
         </div>
         <div class="c-8-5 stack-lg">
@@ -69,6 +69,7 @@ import { site, clergy, musicians, council, press, chronicle } from '../data/site
           <div class="stack">
             <p>Belva Williams, one of our two wardens, wrote that the smaller room has brought new energy: people set up for the service together, the worship is more intimate, and coffee hour came with us. “And our new worship space has windows which look out on our neighbors!”</p>
             <p>Since the move we have held services outdoors in the park next door. The summer before, seven of us had carried cold water to a concert there, which is <a href="/neighbors/">a story of its own</a>.</p>
+            <p><Tbc id="history">Serving the neighborhood is an old habit here. Trinity helped found Meals on Wheels in Anoka in 1976, and we are still active with Family Promise.</Tbc></p>
           </div>
         </div>
       </div>
@@ -107,14 +108,16 @@ import { site, clergy, musicians, council, press, chronicle } from '../data/site
       <hr class="oxford" />
       <h2 class="head" id="story-people" style="margin-bottom:clamp(1.6rem,3.5vw,2.8rem)">The people who lead.</h2>
       {[...clergy, ...musicians].map((p) => (
-        <article class="bio" id={p.id}>
-          <Image src={photos[p.photo].src} alt={p.alt} widths={[240, 360, 480]} sizes="(min-width: 44rem) 15rem, 60vw" loading="lazy" />
+        <article class:list={['bio', !p.photo && 'bio--plain']} id={p.id}>
+          {p.photo && <Image src={photos[p.photo].src} alt={p.alt} widths={[240, 360, 480]} sizes="(min-width: 44rem) 15rem, 60vw" loading="lazy" />}
           <div class="stack">
             <div>
               <h3 class="subhead">{p.name}</h3>
               <p class="person__role">{p.role}</p>
             </div>
-            <p><Tbc id="clergy-bios">{p.bio}</Tbc></p>
+            {p.bio
+              ? <p><Tbc id="clergy-bios">{p.bio}</Tbc></p>
+              : <p><Tbc id="music">{p.name.split(' ')[0]} is leading our music on Sundays for now.</Tbc></p>}
             {p.invite && <p>{p.invite}</p>}
             {p.id === 'dave' && <p><a class="more" href="/contact/?about=vicar#contact-form">Write to Fr. Dave</a></p>}
           </div>
